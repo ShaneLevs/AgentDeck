@@ -4,9 +4,9 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ccconfig-mcp-security-home-'))
-const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'ccconfig-mcp-security-data-'))
-process.env.CCCONFIG_DATA_DIR = DATA
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-mcp-security-home-'))
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-mcp-security-data-'))
+process.env.AGENTDECK_DATA_DIR = DATA
 process.env.CLAUDE_CONFIG_DIR = path.join(HOME, '.claude')
 process.env.OPENCODE_CONFIG_DIR = path.join(HOME, '.config', 'opencode')
 process.env.CLINE_DIR = path.join(HOME, '.cline')

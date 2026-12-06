@@ -3,7 +3,7 @@
 //   1. 只统计 stats/<日期>.jsonl 的结算行（upload/、.append.lock、损坏行都不能被误解析）
 //   2. 口径：prompt 含缓存（cache_hit + cache_miss），output 单列；日期按本地时区
 //   3. 模型名只在「前缀确实是配置里的供应商名」时去掉，避免误删命名空间
-//   4. 源统计文件被清理后回放落库历史（ccconfig_agent_usage_reasonix_<nativeId>），不归零
+//   4. 源统计文件被清理后回放落库历史（agentdeck_agent_usage_reasonix_<nativeId>），不归零
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -143,8 +143,8 @@ check('CLI 与桌面版共用同一目录，来源不拆分统计', () => {
 
 // ==================== 落库 / 历史回放 ====================
 
-check('解析后落库 ccconfig_agent_usage_reasonix_test', () => {
-  const doc = dbDocs.get('ccconfig_agent_usage_reasonix_test')
+check('解析后落库 agentdeck_agent_usage_reasonix_test', () => {
+  const doc = dbDocs.get('agentdeck_agent_usage_reasonix_test')
   assert.ok(doc, '应写入 agent usage 文档')
   assert.strictEqual(doc.agent, 'reasonix')
   assert.strictEqual(doc.nativeId, 'test')

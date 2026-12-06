@@ -124,7 +124,7 @@ check('usage.localDayKey 支持 ISO 串 / 毫秒 / Date', () => {
 })
 
 check('落库文档包含今天（否则「通用」统计页的今日也是 0）', () => {
-  const doc = dbDocs.get('ccconfig_agent_usage_pi_test')
+  const doc = dbDocs.get('agentdeck_agent_usage_pi_test')
   assert.ok(doc, '已落库')
   assert.ok(doc.days[todayKey], `落库含 ${todayKey}`)
   assert.strictEqual(doc.days[todayKey].tokens, 480)

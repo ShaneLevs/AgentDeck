@@ -4,7 +4,7 @@
 // 真正打接口（open-design）的路径不在单测里跑 —— 它依赖本机浏览器 Cookie 与网络，
 // 用手工脚本验证（见 docs/architecture.md「订阅用量」小节）。
 const path = require('node:path')
-process.env.CCCONFIG_LOCALE = process.env.CCCONFIG_LOCALE || 'zh-CN'
+process.env.AGENTDECK_LOCALE = process.env.AGENTDECK_LOCALE || 'zh-CN'
 
 // ---- window.utools 内存桩（在 require 服务模块之前就位）----
 const store = new Map()
@@ -302,7 +302,7 @@ eq(adapterForCommonProvider({ baseUrl: 'https://api.anthropic.com' }), null, '�
 eq(adapterForCommonProvider({ baseUrl: '' }), null, '空 baseUrl 不关联')
 
 // 通用供应商主数据：apiKey 明文时 crypto.decrypt 原样返回，测试里不必真加密
-const PROVIDERS_DOC = 'ccconfig_common_providers'
+const PROVIDERS_DOC = 'agentdeck_common_providers'
 const setCommonProviders = (providers) =>
   store.set(PROVIDERS_DOC, { _id: PROVIDERS_DOC, data: { providers } })
 
@@ -430,7 +430,7 @@ writeDoc(kept)
 
 // ==================== 5. 名称修改不联网 ====================
 console.log('5. 名称修改')
-const docId = `ccconfig_subscriptions_test-native-id`
+const docId = `agentdeck_subscriptions_test-native-id`
 const beforeUpdatedAt = readDoc().find((i) => i.id === 's1').updatedAt
 subs
   .updateSubscription({ id: 's1', label: '我的 Open Design' })

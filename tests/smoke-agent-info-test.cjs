@@ -19,7 +19,7 @@ const check = async (name, fn) => {
   catch (e) { results.push(['FAIL', name + ' — ' + e.message]) }
 }
 
-const MISSING = 'ccconfig-no-such-command-xyz'
+const MISSING = 'agentdeck-no-such-command-xyz'
 const env = process.env
 
 const main = async () => {
@@ -83,7 +83,7 @@ const main = async () => {
     tempRoots.push(dir)
     return dir
   }
-  const fakeRoot = makeRoot('ccconfig-oc-apps-')
+  const fakeRoot = makeRoot('agentdeck-oc-apps-')
   const fakeApp = path.join(fakeRoot, 'OpenCode.app')
   const makeFakeApp = (version) => {
     fs.rmSync(fakeApp, { recursive: true, force: true })
@@ -107,7 +107,7 @@ const main = async () => {
 
   await check('OpenCode：CLI 在、桌面版不在 → 已安装，仅 CLI 一段有版本', async () => {
     // 空目录：伪造 app 不存在，真实 /Applications 也不参与
-    const emptyRoot = makeRoot('ccconfig-oc-empty-')
+    const emptyRoot = makeRoot('agentdeck-oc-empty-')
     const r = await probeOpenCode(['node'], [emptyRoot])
     assert.strictEqual(r.installed, true)
     assert.strictEqual(r.forms.cli.installed, true)
@@ -138,7 +138,7 @@ const main = async () => {
   })
 
   await check('OpenCode：两者都不在 → 未安装，forms 带两段且都是 false', async () => {
-    const emptyRoot = makeRoot('ccconfig-oc-none-')
+    const emptyRoot = makeRoot('agentdeck-oc-none-')
     const r = await probeOpenCode([MISSING], [emptyRoot])
     assert.strictEqual(r.installed, false)
     assert.strictEqual(r.version, '')
@@ -147,7 +147,7 @@ const main = async () => {
   })
 
   await check('OpenCode 桌面版只认完整 App Bundle：空壳目录不算安装', async () => {
-    const shellRoot = makeRoot('ccconfig-oc-shell-')
+    const shellRoot = makeRoot('agentdeck-oc-shell-')
     fs.mkdirSync(path.join(shellRoot, 'OpenCode.app', 'Contents'), { recursive: true })
     const r = await probeOpenCode([MISSING], [shellRoot])
     assert.strictEqual(r.forms.desktop.installed, false)
@@ -157,7 +157,7 @@ const main = async () => {
   await check('OpenCode 配置目录与 CLI/桌面版来源无关：始终是 HOME 下的同一份', () => {
     // 配置读取用 window.utools.getPath('home')，与探测到哪种形态无关（两种形态共用一份配置）
     global.window = global.window || {}
-    const fakeHome = makeRoot('ccconfig-oc-home-')
+    const fakeHome = makeRoot('agentdeck-oc-home-')
     window.utools = { getPath: () => fakeHome }
     const opencode = require('../public/preload/services/opencode.js')
     assert.strictEqual(

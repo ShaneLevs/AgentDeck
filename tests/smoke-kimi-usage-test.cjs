@@ -3,7 +3,7 @@
 //   1. 只统计 wire.jsonl 的 usage.record（super-long tool/systemPrompt 行不能被误解析）
 //   2. 输入含缓存（inputOther + cacheRead + cacheCreation），输出单列；日期按本地时区
 //   3. 子 agent（agents/<id>/wire.jsonl）用量一并汇总；无 usage 的会话不计 sessionCount
-//   4. 源会话被清理后回放落库历史（ccconfig_agent_usage_kimi_<nativeId>），不归零
+//   4. 源会话被清理后回放落库历史（agentdeck_agent_usage_kimi_<nativeId>），不归零
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -143,8 +143,8 @@ check('usageScope=session（压缩/标题等）同样计入', () => {
 
 // ==================== 落库 / 历史回放 ====================
 
-check('解析后落库 ccconfig_agent_usage_kimi_test', () => {
-  const doc = dbDocs.get('ccconfig_agent_usage_kimi_test')
+check('解析后落库 agentdeck_agent_usage_kimi_test', () => {
+  const doc = dbDocs.get('agentdeck_agent_usage_kimi_test')
   assert.ok(doc, '应写入 agent usage 文档')
   assert.strictEqual(doc.agent, 'kimi')
   assert.strictEqual(doc.nativeId, 'test')

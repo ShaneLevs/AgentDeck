@@ -3,10 +3,10 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ccconfig-quick-panel-'))
-const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'ccconfig-quick-panel-data-'))
-process.env.CCCONFIG_DATA_DIR = DATA
-process.env.CCCONFIG_LOCALE = 'zh-CN'
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-quick-panel-'))
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-quick-panel-data-'))
+process.env.AGENTDECK_DATA_DIR = DATA
+process.env.AGENTDECK_LOCALE = 'zh-CN'
 
 let passed = 0
 let failed = 0
@@ -108,7 +108,7 @@ Module._load = function (request, parent, isMain) {
 
 const support = require('../public/preload/services/panel-support')
 const localDb = require('../public/preload/services/local-db')
-globalThis.__CCCONFIG_USE_LOCAL_DB__ = true
+globalThis.__AGENTDECK_USE_LOCAL_DB__ = true
 const nativeId = localDb.getNativeId()
 const panel = require('../public/preload/services/panel')
 const commands = require('../public/preload/services/commands')
@@ -124,8 +124,8 @@ async function main() {
 
   console.log('\n2. 主窗口语言与统计单位从机器档读取')
   const db = require('../public/preload/services/db')
-  db.put({ _id: `ccconfig_locale_${nativeId}`, locale: 'en-US' })
-  db.put({ _id: `ccconfig_stats_unit_${nativeId}`, unit: 'cn' })
+  db.put({ _id: `agentdeck_locale_${nativeId}`, locale: 'en-US' })
+  db.put({ _id: `agentdeck_stats_unit_${nativeId}`, unit: 'cn' })
   const context = panel.panelContext()
   ok(context.locale === 'en-US', '语言按本机文档读取')
   ok(context.statsUnit === 'cn', '统计单位按本机文档读取')
@@ -244,9 +244,9 @@ async function main() {
   ok(rustSource.includes('fn place_mini_docked'), 'Rust 在贴边后保持贴住原边缘')
 
   console.log('\n7. 桌面 / 旧宿主降级')
-  globalThis.__CCCONFIG_DESKTOP__ = true
+  globalThis.__AGENTDECK_DESKTOP__ = true
   ok(support.isSupported() === false, '桌面 sidecar 不注册快捷面板')
-  delete globalThis.__CCCONFIG_DESKTOP__
+  delete globalThis.__AGENTDECK_DESKTOP__
   delete global.window.utools.createBrowserWindow
   ok(support.isSupported() === false, '缺少 createBrowserWindow 时降级')
 

@@ -33,7 +33,7 @@ use sidecar::Sidecar;
 const MAIN_WINDOW: &str = "main";
 const GUIDE_WINDOW: &str = "guide";
 /// 托盘图标 id
-const TRAY_ID: &str = "ccconfig-tray";
+const TRAY_ID: &str = "agentdeck-tray";
 /// 托盘弹窗（WebView 面板，不是原生 NSMenu）
 const TRAY_POPUP: &str = "tray-popup";
 /// 独立小浮窗：由大浮窗的「缩小」打开，和托盘弹窗互不影响
@@ -62,20 +62,29 @@ const POPUP_TOGGLE_GRACE_MS: u64 = 350;
 /// 开机自启时注入的启动参数：与 tauri-plugin-autostart 注册的 args 保持一致。
 const AUTOSTART_ARG: &str = "--autostart";
 
-// ==================== 改名（ccswitch → ccconfig）遗留常量 ====================
-// 这些字面量已经在用户磁盘上存在，**不能跟着改名**，否则老数据读不到/不迁移。
-// 仅用于迁移与只读回退，新写入一律用 ccconfig 命名（JS 侧同类清单见 public/preload/services/legacy.js）。
+// ==================== 命名迁移遗留常量 ====================
+// 这些字面量已经在用户磁盘上存在，**不能跟着改名**，否则老数据读不到 / 不迁移。
+// 仅用于迁移与只读回退，新写入一律用 agentdeck 命名
+// （JS 侧同类清单见 public/preload/services/legacy.js）。
 
-/// 改名前的「应用数据」目录名（数据从这里迁到 ~/.ccconfig）
+/// 当前数据目录名（与 .claude / .dsh / .codex 等 agent 配置同层，便于备份与排查）
+const DATA_DIR_NAME: &str = ".agentdeck";
+/// 2.x 的数据目录名：启动时整体搬到 DATA_DIR_NAME
+const LEGACY_DATA_DIR_NAME: &str = ".ccconfig";
+/// 更早一代的「应用数据」目录名（只迁移其中的 runtime.json 与日志）
 const LEGACY_APP_SUPPORT_DIR: &str = "Library/Application Support/CCSwitch";
-/// 改名前的日志目录名
+/// 更早一代的日志目录名
 const LEGACY_LOG_DIR: &str = "Library/Logs/CCSwitch";
-/// 改名前的语言文档（本机档前缀 + 旧共享档），仅在迁移尚未跑完时作只读回退
-const LEGACY_LOCALE_DOC_PREFIX: &str = "ccswitch_locale";
-const LEGACY_LOCALE_DOC: &str = "ccswitch_locale";
-/// 上一代产品名。开机自启项以产品名登记（macOS 的 LaunchAgent 文件名 / Windows 的 Run 值名），
-/// 改名后旧项仍指向旧安装路径，启动时清掉，避免登录时把旧版一起拉起来。
-const LEGACY_PRODUCT_NAME: &str = "CCConfig";
+/// 2.x 的语言 / 单位文档前缀（本机档与旧共享档），仅在库迁移尚未跑完时作只读回退
+const LEGACY_LOCALE_DOC_PREFIX: &str = "ccconfig_locale";
+const LEGACY_STATS_UNIT_DOC_PREFIX: &str = "ccconfig_stats_unit";
+/// 1.x 的语言文档（只读回退）
+const LEGACY_SWITCH_LOCALE_DOC: &str = "ccswitch_locale";
+/// 当前产品名：开机自启项按它登记（macOS 的 LaunchAgent 文件名 / Windows 的 Run 值名）
+const PRODUCT_NAME: &str = "AgentDeck";
+/// 历史自启项名。2.x 的 LaunchAgent 沿用 crate 名 ccconfig，更早的用产品名 CCConfig；
+/// 它们都可能指向旧安装路径，启动时校验后清掉，再按当前名字重新登记。
+const LEGACY_AUTOSTART_NAMES: &[&str] = &["CCConfig", "ccconfig"];
 
 struct AppState {
     sidecar: Mutex<Option<Sidecar>>,
@@ -247,9 +256,15 @@ pub(crate) fn home_dir() -> PathBuf {
         })
 }
 
-/// 数据目录：~/.ccconfig（与 .claude / .dsh / .codex 等 agent 配置同层，便于备份与排查）
+/// 数据目录：~/.agentdeck（与 .claude / .dsh / .codex 等 agent 配置同层，便于备份与排查）。
+/// 环境变量给测试与特殊部署用；AGENTDECK_DATA_DIR 优先，回退 2.x / 1.x 的旧变量名。
 pub(crate) fn data_dir() -> PathBuf {
-    home_dir().join(".ccconfig")
+    for name in ["AGENTDECK_DATA_DIR", "CCCONFIG_DATA_DIR", "CCSWITCH_DATA_DIR"] {
+        if let Some(dir) = std::env::var_os(name).filter(|s| !s.is_empty()) {
+            return PathBuf::from(dir);
+        }
+    }
+    home_dir().join(DATA_DIR_NAME)
 }
 
 /// 去掉 Windows 的 verbatim 前缀（`\\?\C:\...` → `C:\...`）。
@@ -286,10 +301,109 @@ fn log_dir() -> PathBuf {
     data_dir().join("logs")
 }
 
+/// 递归复制目录，返回是否全部成功。逐个文件校验大小，任何一步失败都返回 false
+/// （调用方据此保留旧目录，宁可不删也不能丢数据）。
+fn copy_dir_verified(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        let ty = entry.file_type()?;
+        if ty.is_dir() {
+            copy_dir_verified(&from, &to)?;
+        } else if ty.is_symlink() {
+            // 符号链接按链接本身复制，跟随目标可能复制出无限递归 / 越界文件
+            let target = std::fs::read_link(&from)?;
+            #[cfg(unix)]
+            {
+                let _ = std::fs::remove_file(&to);
+                std::os::unix::fs::symlink(target, &to)?;
+            }
+            #[cfg(not(unix))]
+            {
+                std::fs::copy(&from, &to)?;
+                let _ = target;
+            }
+        } else {
+            std::fs::copy(&from, &to)?;
+            let a = std::fs::metadata(&from)?.len();
+            let b = std::fs::metadata(&to)?.len();
+            if a != b {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::Other,
+                    format!("复制后大小不一致: {} ({} != {})", from.display(), a, b),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 2.x 数据目录 `~/.agentdeck` → `~/.agentdeck`。
+///
+/// 时序上必须先于 `migrate_legacy_data()`：后者要从新目录里判断是否已有数据。
+/// - 新目录已存在：直接跳过，不覆盖、不合并（用户可能已经在新目录上跑过新版本）。
+/// - 同卷：`fs::rename` 一次搬完（原子、最快）。
+/// - 跨卷 / 权限等原因 rename 失败：递归复制并逐文件校验大小，全部成功后才删旧目录；
+///   任何一步失败都保留旧目录，并在启动日志里写明。
+fn migrate_data_dir() {
+    let legacy = home_dir().join(LEGACY_DATA_DIR_NAME);
+    let target = data_dir();
+    if !legacy.is_dir() {
+        return;
+    }
+    if target.exists() {
+        log_event(&format!(
+            "数据目录已存在，跳过 2.x 迁移：{}",
+            target.display()
+        ));
+        return;
+    }
+
+    match std::fs::rename(&legacy, &target) {
+        Ok(()) => {
+            log_event(&format!(
+                "已迁移数据目录 {} → {}（rename）",
+                legacy.display(),
+                target.display()
+            ));
+            return;
+        }
+        Err(e) => {
+            log_event(&format!(
+                "rename 数据目录失败（{e}），改为复制：{} → {}",
+                legacy.display(),
+                target.display()
+            ));
+        }
+    }
+
+    match copy_dir_verified(&legacy, &target) {
+        Ok(()) => match std::fs::remove_dir_all(&legacy) {
+            Ok(()) => log_event(&format!(
+                "已迁移数据目录 {} → {}（复制后删除旧目录）",
+                legacy.display(),
+                target.display()
+            )),
+            Err(e) => log_event(&format!(
+                "已复制到 {}，但删除旧目录 {} 失败：{e}；旧目录保留，可手动清理",
+                target.display(),
+                legacy.display()
+            )),
+        },
+        Err(e) => log_event(&format!(
+            "复制数据目录失败：{e}；已复制到 {}，旧目录 {} 未删除，可手动清理",
+            target.display(),
+            legacy.display()
+        )),
+    }
+}
+
 /// 把改名/改位置之前的数据一次性搬到新目录（新位置已有数据时跳过，不覆盖）。
 ///
-/// DB 已改为 `~/.ccconfig/db/` 下每文档一个 JSON 文件，旧的 `db.json` 不再读取也不再搬运；
-/// 这里只迁移 Node 路径缓存与日志。
+/// DB 已改为 `~/.agentdeck/db/` 下每文档一个 JSON 文件，旧的 `db.json` 不再读取也不再搬运；
+/// 这里只迁移更早一代（CCSwitch）的 Node 路径缓存与日志。
 fn migrate_legacy_data() {
     let home = home_dir();
     let new_dir = data_dir();
@@ -303,12 +417,12 @@ fn migrate_legacy_data() {
     let runtime_src = legacy_dir.join("runtime.json");
     if runtime_src.is_file() {
         if let Err(e) = std::fs::create_dir_all(&new_dir) {
-            eprintln!("[ccconfig] 创建数据目录失败: {e}");
+            log_event(&format!("创建数据目录失败: {e}"));
             return;
         }
         match std::fs::copy(&runtime_src, new_dir.join("runtime.json")) {
-            Ok(_) => eprintln!("[ccconfig] 已迁移 runtime.json → {}", new_dir.display()),
-            Err(e) => eprintln!("[ccconfig] 迁移 runtime.json 失败: {e}"),
+            Ok(_) => log_event(&format!("已迁移 runtime.json → {}", new_dir.display())),
+            Err(e) => log_event(&format!("迁移 runtime.json 失败: {e}")),
         }
     }
     // 旧日志一并搬过来，保留排查线索
@@ -323,6 +437,9 @@ fn migrate_legacy_data() {
 ///
 /// Windows 的 `resource_dir()` 是 canonicalize 过的 verbatim 路径，这里必须转回普通路径，
 /// 否则 Node 起不来（见 `simplify_path` 注释）。
+///
+/// 开发回退路径只在 debug 构建里内联：`env!("CARGO_MANIFEST_DIR")` 会把构建机的绝对路径
+/// 写进 release 二进制，既泄漏本地目录，也会让 residue 检查命中无关的路径片段。
 fn resolve_sidecar_dir(app: &tauri::AppHandle) -> PathBuf {
     if let Ok(dir) = app.path().resource_dir() {
         let candidate = simplify_path(dir.join("sidecar"));
@@ -330,7 +447,18 @@ fn resolve_sidecar_dir(app: &tauri::AppHandle) -> PathBuf {
             return candidate;
         }
     }
-    simplify_path(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/sidecar"))
+    #[cfg(debug_assertions)]
+    {
+        return simplify_path(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/sidecar"));
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        // release 里资源目录缺失说明安装包不完整，交给调用方按「找不到 sidecar」处理
+        app.path()
+            .resource_dir()
+            .map(|dir| simplify_path(dir.join("sidecar")))
+            .unwrap_or_else(|_| PathBuf::from("sidecar"))
+    }
 }
 
 /// 读系统外观（AppHandle 无 theme() 取值接口，窗口创建前只能问系统）。
@@ -367,7 +495,7 @@ fn system_is_dark() -> bool {
 /// 注入 sidecar 端口/token（bridge 每次调用时动态读取这两个全局，重启 sidecar 后用 eval 刷新）
 fn port_script(port: u16, token: &str) -> String {
     format!(
-        "window.__CCCONFIG_PORT__ = {}; window.__CCCONFIG_TOKEN__ = {};",
+        "window.__AGENTDECK_PORT__ = {}; window.__AGENTDECK_TOKEN__ = {};",
         port,
         serde_json::to_string(token).unwrap_or_else(|_| "\"\"".into())
     )
@@ -376,7 +504,7 @@ fn port_script(port: u16, token: &str) -> String {
 /// WebView 没有可靠的跨平台 Tauri window show 事件；所有「打开主窗口」最终都走 show_main。
 /// 每次真正显示后通知前端检查更新；页面尚未完成后端会重复派发，由前端合并并发检查。
 const MAIN_SHOWN_SCRIPT: &str =
-    "window.dispatchEvent(new Event('ccconfig-main-shown'));";
+    "window.dispatchEvent(new Event('agentdeck-main-shown'));";
 
 fn notify_main_shown(win: &WebviewWindow) {
     let _ = win.eval(MAIN_SHOWN_SCRIPT);
@@ -473,8 +601,8 @@ fn apply_glass(
 ) {
     use window_vibrancy::{apply_vibrancy, NSVisualEffectState};
     match apply_vibrancy(win, material, Some(NSVisualEffectState::Active), radius) {
-        Ok(_) => eprintln!("[ccconfig] 已应用原生毛玻璃背景（{label}）"),
-        Err(e) => eprintln!("[ccconfig] 应用毛玻璃失败（{label}，退化为透明窗口）: {e}"),
+        Ok(_) => eprintln!("[agentdeck] 已应用原生毛玻璃背景（{label}）"),
+        Err(e) => eprintln!("[agentdeck] 应用毛玻璃失败（{label}，退化为透明窗口）: {e}"),
     }
 }
 
@@ -484,10 +612,10 @@ fn apply_glass(
 fn apply_windows_background(win: &WebviewWindow, dark: bool, label: &str) {
     match window_vibrancy::apply_mica(win, Some(dark)) {
         Ok(_) => {
-            eprintln!("[ccconfig] 已应用 Mica 背景（{label}）");
+            eprintln!("[agentdeck] 已应用 Mica 背景（{label}）");
             return;
         }
-        Err(e) => eprintln!("[ccconfig] Mica 不可用（{label}）: {e}"),
+        Err(e) => eprintln!("[agentdeck] Mica 不可用（{label}）: {e}"),
     }
     apply_windows_acrylic(win, dark, label);
 }
@@ -501,9 +629,9 @@ fn apply_windows_acrylic(win: &WebviewWindow, dark: bool, label: &str) {
         (250u8, 250u8, 252u8, 130u8)
     };
     match window_vibrancy::apply_acrylic(win, Some(tint)) {
-        Ok(_) => eprintln!("[ccconfig] 已应用亚克力背景（{label}）"),
+        Ok(_) => eprintln!("[agentdeck] 已应用亚克力背景（{label}）"),
         Err(e) => {
-            eprintln!("[ccconfig] 亚克力失败（{label}），退化为模糊: {e}");
+            eprintln!("[agentdeck] 亚克力失败（{label}），退化为模糊: {e}");
             let _ = window_vibrancy::apply_blur(win, Some(tint));
         }
     }
@@ -1239,43 +1367,120 @@ fn get_autostart(app: tauri::AppHandle) -> Result<bool, String> {
     app.autolaunch().is_enabled().map_err(|e| e.to_string())
 }
 
-/// 开机自启项按产品名登记（macOS 的 `LaunchAgents/<产品名>.plist`、Windows 的 `Run` 值名），
-/// 改名后旧项仍指向旧安装路径。这里把旧项迁到当前产品名，保住用户原有的开机自启设置。
+/// macOS 上读取 plist 的 `ProgramArguments[0]`（第一个 `<string>` 就是可执行文件路径）。
+/// 只做粗糙的文本扫描：plist 由 launchd / auto-launch 生成，格式固定，
+/// 为此拉一个 plist 解析依赖不值得。
+#[cfg(target_os = "macos")]
+fn launch_agent_program(path: &std::path::Path) -> Option<String> {
+    let raw = std::fs::read_to_string(path).ok()?;
+    let marker = "<key>ProgramArguments</key>";
+    let after = &raw[raw.find(marker)? + marker.len()..];
+    let start = after.find("<string>")? + "<string>".len();
+    let end = after[start..].find("</string>")? + start;
+    Some(after[start..end].trim().to_string())
+}
+
+/// macOS 上卸载 launchd 里已加载的 job（目标不存在时 `bootout` 才会真正清掉注册）。
+#[cfg(target_os = "macos")]
+fn bootout_launch_agent(label: &str) {
+    let uid = std::process::Command::new("id")
+        .arg("-u")
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    if uid.is_empty() {
+        return;
+    }
+    let mut cmd = std::process::Command::new("launchctl");
+    cmd.args(["bootout", &format!("gui/{uid}/{label}")]);
+    let _ = cmd.output();
+}
+
+/// 开机自启项按产品名登记（macOS 的 `LaunchAgents/<名字>.plist`、Windows 的 `Run` 值名）。
+/// 历史上换过两次名字，旧项仍指向已经不存在的安装路径：
+///   1. `AgentDeck.plist` → `/Applications/AgentDeck.app`（1.x / 2.x 早中期）
+///   2. `agentdeck.plist` → 打包用 crate 名（2.x）
+/// 启动时逐个校验 `ProgramArguments[0]` 是否还指向存在的路径；失效就 `launchctl bootout`、
+/// 删除 plist；只要用户此前确实开过自启（任一旧 plist 存在或 autolaunch 已启用），
+/// 再按当前名字重新 `enable()` 一次。Windows 侧保留 `HKCU\...\Run` 的同款处理。
 fn migrate_legacy_autostart(app: &tauri::AppHandle) {
     use tauri_plugin_autostart::ManagerExt;
 
     #[cfg(target_os = "macos")]
     {
-        let plist = home_dir()
-            .join("Library/LaunchAgents")
-            .join(format!("{LEGACY_PRODUCT_NAME}.plist"));
-        if !plist.is_file() {
-            return;
-        }
+        let dir = home_dir().join("Library/LaunchAgents");
         let manager = app.autolaunch();
-        if !manager.is_enabled().unwrap_or(false) {
-            let _ = manager.enable();
+        let mut was_enabled = manager.is_enabled().unwrap_or(false);
+        // 当前名字的 plist 也校验一次：它可能指向被移动 / 删除的旧安装位置
+        let mut stale: Vec<(std::path::PathBuf, String)> = Vec::new();
+        for name in std::iter::once(PRODUCT_NAME).chain(LEGACY_AUTOSTART_NAMES.iter().copied()) {
+            let plist = dir.join(format!("{name}.plist"));
+            if !plist.is_file() {
+                continue;
+            }
+            let program = launch_agent_program(&plist);
+            let alive = program
+                .as_deref()
+                .map(|p| std::path::Path::new(p).exists())
+                .unwrap_or(false);
+            if alive {
+                continue;
+            }
+            if name != PRODUCT_NAME {
+                was_enabled = true;
+            }
+            stale.push((
+                plist,
+                program.unwrap_or_else(|| "<unreadable>".to_string()),
+            ));
         }
-        let _ = std::fs::remove_file(&plist);
+
+        for (plist, program) in stale {
+            let label = plist
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            bootout_launch_agent(&label);
+            match std::fs::remove_file(&plist) {
+                Ok(()) => log_event(&format!(
+                    "已清理失效的开机自启项 {label}（目标不存在：{program}）"
+                )),
+                Err(e) => log_event(&format!("删除失效自启项 {label} 失败：{e}")),
+            }
+        }
+
+        if was_enabled {
+            match manager.enable() {
+                Ok(()) => log_event(&format!("已按当前安装路径重新登记开机自启（{PRODUCT_NAME}）")),
+                Err(e) => log_event(&format!("重新登记开机自启失败：{e}（用户可在设置里手动开关一次）")),
+            }
+        }
     }
 
     #[cfg(target_os = "windows")]
     {
         const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-        let mut query = std::process::Command::new("reg");
-        query.args(["query", RUN_KEY, "/v", LEGACY_PRODUCT_NAME]);
-        node_runtime::hide_console(&mut query);
-        if !query.output().map(|o| o.status.success()).unwrap_or(false) {
-            return;
-        }
         let manager = app.autolaunch();
-        if !manager.is_enabled().unwrap_or(false) {
+        let mut was_enabled = manager.is_enabled().unwrap_or(false);
+        for name in LEGACY_AUTOSTART_NAMES {
+            let mut query = std::process::Command::new("reg");
+            query.args(["query", RUN_KEY, "/v", name]);
+            node_runtime::hide_console(&mut query);
+            if !query.output().map(|o| o.status.success()).unwrap_or(false) {
+                continue;
+            }
+            was_enabled = true;
+            let mut delete = std::process::Command::new("reg");
+            delete.args(["delete", RUN_KEY, "/v", name, "/f"]);
+            node_runtime::hide_console(&mut delete);
+            let _ = delete.status();
+            log_event(&format!("已清理历史开机自启项 {name}"));
+        }
+        if was_enabled {
             let _ = manager.enable();
         }
-        let mut delete = std::process::Command::new("reg");
-        delete.args(["delete", RUN_KEY, "/v", LEGACY_PRODUCT_NAME, "/f"]);
-        node_runtime::hide_console(&mut delete);
-        let _ = delete.status();
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -1429,10 +1634,13 @@ fn build_guide_window(
     Ok(())
 }
 
-/// 启动失败时把原因追加到 sidecar.log（Finder 启动时 eprintln 用户看不到），
-/// 引导页也指到这个文件，出问题时至少能对着看。
-fn log_startup_failure(line: &str) {
-    eprintln!("[ccconfig] {line}");
+/// 启动期事件：同时写 stderr 与 sidecar.log。
+///
+/// Finder 启动时用户看不到 stderr，引导页又指向 sidecar.log，所以关键步骤（数据目录搬迁、
+/// 自启迁移、Node 探测、sidecar 就绪）都要落盘。前缀统一 `[agentdeck]`，与 sidecar 进程
+/// 自己写的 `[sidecar]` 行并列，排查时能分清是谁说的。
+fn log_event(line: &str) {
+    eprintln!("[agentdeck] {line}");
     let dir = log_dir();
     let _ = std::fs::create_dir_all(&dir);
     if let Ok(mut f) = std::fs::OpenOptions::new()
@@ -1441,38 +1649,44 @@ fn log_startup_failure(line: &str) {
         .open(dir.join("sidecar.log"))
     {
         use std::io::Write;
-        let _ = writeln!(f, "[app] {line}");
+        let _ = writeln!(f, "[agentdeck] {line}");
     }
 }
 
-/// 当前界面语言：优先读本机文档 ccconfig_locale_<nativeId>，再回退旧共享档 / 系统语言。
+/// 启动失败时把原因追加到 sidecar.log（引导页也指到这个文件）。
+fn log_startup_failure(line: &str) {
+    log_event(line);
+}
+
+/// 当前界面语言：优先读本机文档 agentdeck_locale_<nativeId>，再回退旧共享档 / 系统语言。
 /// 走 /rpc 而不是直接读 db/ 下的文档文件：由 sidecar 统一解析文档语义（含旧档回退）。
 fn current_locale(app: &tauri::AppHandle) -> i18n::Locale {
     let native_id = sidecar_rpc(app, "__utools.getNativeId")
         .and_then(|v| v.get("value").and_then(|x| x.as_str()).map(str::to_string))
         .filter(|id| !id.is_empty());
     let doc_id = match &native_id {
-        Some(id) => format!("ccconfig_locale_{id}"),
-        None => "ccconfig_locale".to_string(),
+        Some(id) => format!("agentdeck_locale_{id}"),
+        None => "agentdeck_locale".to_string(),
     };
 
     if let Some(locale) = read_locale_doc(app, &doc_id) {
         return locale;
     }
 
-    // 本机尚无记录：回退改名前的本机档，再回退旧共享档（只作迁移种子）
+    // 本机尚无记录：回退迁移前 / 更早一代的本机档与旧共享档（只作迁移种子）
     if let Some(id) = &native_id {
-        if let Some(locale) = read_locale_doc(app, &format!("{LEGACY_LOCALE_DOC_PREFIX}_{id}")) {
-            return locale;
+        for prefix in [LEGACY_LOCALE_DOC_PREFIX, LEGACY_SWITCH_LOCALE_DOC] {
+            if let Some(locale) = read_locale_doc(app, &format!("{prefix}_{id}")) {
+                return locale;
+            }
         }
     }
-    if doc_id != "ccconfig_locale" {
-        if let Some(locale) = read_locale_doc(app, "ccconfig_locale") {
-            return locale;
+    if doc_id != "agentdeck_locale" {
+        for id in [LEGACY_LOCALE_DOC_PREFIX, LEGACY_SWITCH_LOCALE_DOC] {
+            if let Some(locale) = read_locale_doc(app, id) {
+                return locale;
+            }
         }
-    }
-    if let Some(locale) = read_locale_doc(app, LEGACY_LOCALE_DOC) {
-        return locale;
     }
 
     i18n::system_locale()
@@ -1485,18 +1699,42 @@ fn read_locale_doc(app: &tauri::AppHandle, doc_id: &str) -> Option<i18n::Locale>
     i18n::from_preference(preference)
 }
 
-/// 托盘统计单位：优先读本机文档 ccconfig_stats_unit_<nativeId>；缺省 K/M/B。
+/// 托盘统计单位：优先读本机文档 agentdeck_stats_unit_<nativeId>；缺省 K/M/B。
 /// 与主窗口 useUnitFormat 写的是同一份文档，切换后下次展开托盘即生效。
 fn current_stats_unit(app: &tauri::AppHandle) -> &'static str {
     let native_id = sidecar_rpc(app, "__utools.getNativeId")
         .and_then(|v| v.get("value").and_then(|x| x.as_str()).map(str::to_string))
         .filter(|id| !id.is_empty());
     let doc_id = match &native_id {
-        Some(id) => format!("ccconfig_stats_unit_{id}"),
-        None => "ccconfig_stats_unit".to_string(),
+        Some(id) => format!("agentdeck_stats_unit_{id}"),
+        None => "agentdeck_stats_unit".to_string(),
     };
     let doc = sidecar_rpc_args(app, "__utools.db.get", serde_json::json!([doc_id]));
-    match json_at(&doc, &["unit"]).and_then(|v| v.as_str()) {
+    if json_at(&doc, &["unit"]).is_some() {
+        return unit_of(&doc);
+    }
+    // 库迁移尚未跑完时（引导页先于 sidecar），回退 2.x 的文档
+    if let Some(id) = &native_id {
+        let legacy = sidecar_rpc_args(
+            app,
+            "__utools.db.get",
+            serde_json::json!([format!("{LEGACY_STATS_UNIT_DOC_PREFIX}_{id}")]),
+        );
+        if json_at(&legacy, &["unit"]).is_some() {
+            return unit_of(&legacy);
+        }
+    }
+    let shared = sidecar_rpc_args(
+        app,
+        "__utools.db.get",
+        serde_json::json!([LEGACY_STATS_UNIT_DOC_PREFIX]),
+    );
+    unit_of(&shared)
+}
+
+/// 从 stats_unit 文档取口径；缺省 K/M/B。
+fn unit_of(doc: &Option<serde_json::Value>) -> &'static str {
+    match json_at(doc, &["unit"]).and_then(|v| v.as_str()) {
         Some("cn") => "cn",
         _ => "compact",
     }
@@ -1523,7 +1761,7 @@ fn sidecar_rpc_args(
     };
     let body = serde_json::json!({ "method": method, "args": args }).to_string();
     let req = format!(
-        "POST /rpc HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-CCConfig-Token: {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "POST /rpc HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-AgentDeck-Token: {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
 
@@ -1625,7 +1863,7 @@ fn restart_sidecar(app: &tauri::AppHandle) {
         return;
     };
     let Some(node) = state.node.clone() else {
-        eprintln!("[ccconfig] Node 未就绪，无法重启 sidecar");
+        eprintln!("[agentdeck] Node 未就绪，无法重启 sidecar");
         return;
     };
     let dir = state.sidecar_dir.clone();
@@ -1657,16 +1895,16 @@ fn restart_sidecar(app: &tauri::AppHandle) {
             if let Some(popup) = app.get_webview_window(TRAY_POPUP) {
                 let _ = popup.eval(&port_script(port, &token));
             } else if let Err(e) = build_tray_popup(app, port, &token) {
-                eprintln!("[ccconfig] 托盘弹窗创建失败: {e}");
+                eprintln!("[agentdeck] 托盘弹窗创建失败: {e}");
             }
             if let Some(mini) = app.get_webview_window(MINI_POPUP) {
                 let _ = mini.eval(&port_script(port, &token));
             } else if let Err(e) = build_mini_popup(app, port, &token) {
-                eprintln!("[ccconfig] 小浮窗创建失败: {e}");
+                eprintln!("[agentdeck] 小浮窗创建失败: {e}");
             }
-            eprintln!("[ccconfig] sidecar 已重启，端口 {port}");
+            eprintln!("[agentdeck] sidecar 已重启，端口 {port}");
         }
-        Err(e) => eprintln!("[ccconfig] 重启 sidecar 失败: {e}"),
+        Err(e) => eprintln!("[agentdeck] 重启 sidecar 失败: {e}"),
     }
 }
 
@@ -1683,7 +1921,7 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         .build(app)?;
 
     eprintln!(
-        "[ccconfig] 托盘交互已配置：左键切换自定义弹窗（网关统计 + 订阅用量 + 动作），右键直接打开主窗口"
+        "[agentdeck] 托盘交互已配置：左键切换自定义弹窗（网关统计 + 订阅用量 + 动作），右键直接打开主窗口"
     );
 
     Ok(())
@@ -1722,10 +1960,10 @@ fn spawn_watchdog(app: tauri::AppHandle) {
                 Some(port) if sidecar::health_ok(port) => failures = 0,
                 Some(_) => {
                     failures += 1;
-                    eprintln!("[ccconfig] sidecar 健康检查失败 {failures}/3");
+                    eprintln!("[agentdeck] sidecar 健康检查失败 {failures}/3");
                     if failures >= 3 {
                         failures = 0;
-                        eprintln!("[ccconfig] 触发自动重启 sidecar");
+                        eprintln!("[agentdeck] 触发自动重启 sidecar");
                         restart_sidecar(&app);
                     }
                 }
@@ -1768,6 +2006,8 @@ fn main() {
             let handle = app.handle().clone();
             // 由登录项拉起时不弹主窗口，只留托盘（网关继续工作）
             let launched_at_login = std::env::args().any(|arg| arg == AUTOSTART_ARG);
+            // 最先搬数据目录：后续所有读写（含下面两处迁移）都依赖新路径
+            migrate_data_dir();
             migrate_legacy_data();
             // 改成 AgentDeck 后，旧产品名登记的开机自启项指向旧路径，迁移到当前名字
             migrate_legacy_autostart(&handle);
@@ -1779,7 +2019,7 @@ fn main() {
             #[cfg(target_os = "macos")]
             if hide_dock_icon {
                 if let Err(e) = handle.set_dock_visibility(false) {
-                    eprintln!("[ccconfig] 隐藏 Dock 图标失败: {e}");
+                    eprintln!("[agentdeck] 隐藏 Dock 图标失败: {e}");
                 }
             }
 
@@ -1788,12 +2028,12 @@ fn main() {
 
             match node.clone() {
                 Some(rt) => {
-                    eprintln!("[ccconfig] 使用 Node {} ({})", rt.version, rt.path.display());
+                    log_event(&format!("使用 Node {} ({})", rt.version, rt.path.display()));
                 }
                 None => {
-                    eprintln!("[ccconfig] 未找到可用 Node（>=18），尝试过的位置：");
+                    log_event("未找到可用 Node（>=18），尝试过的位置：");
                     for t in &tried {
-                        eprintln!("  - {t}");
+                        log_event(&format!("  - {t}"));
                     }
                 }
             }
@@ -1809,7 +2049,7 @@ fn main() {
 
             // 托盘先建，保证即使 sidecar 起不来用户也有入口
             if let Err(e) = setup_tray(&handle) {
-                eprintln!("[ccconfig] 托盘创建失败: {e}");
+                eprintln!("[agentdeck] 托盘创建失败: {e}");
             }
 
             let Some(rt) = node else {
@@ -1832,10 +2072,10 @@ fn main() {
                 Ok(started) => {
                     let port = started.port;
                     let token = started.token.clone();
-                    eprintln!(
-                        "[ccconfig] sidecar 就绪，端口 {port}，日志 {}",
+                    log_event(&format!(
+                        "sidecar 就绪，端口 {port}，日志 {}",
                         started.log_path.display()
-                    );
+                    ));
                     if let Ok(mut guard) = app.state::<AppState>().sidecar.lock() {
                         *guard = Some(started);
                     }
@@ -1849,10 +2089,10 @@ fn main() {
                     // 弹窗常驻隐藏：页面在后台加载、量高度，首次点托盘零等待。
                     // 失败不致命：左键回落到直接打开主窗口。
                     if let Err(e) = build_tray_popup(&handle, port, &token) {
-                        eprintln!("[ccconfig] 托盘弹窗创建失败（左键将打开主窗口）: {e}");
+                        eprintln!("[agentdeck] 托盘弹窗创建失败（左键将打开主窗口）: {e}");
                     }
                     if let Err(e) = build_mini_popup(&handle, port, &token) {
-                        eprintln!("[ccconfig] 小浮窗创建失败: {e}");
+                        eprintln!("[agentdeck] 小浮窗创建失败: {e}");
                     }
                     spawn_watchdog(handle.clone());
                 }

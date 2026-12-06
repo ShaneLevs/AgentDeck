@@ -6,7 +6,7 @@
 //   4. 官方 npx 安装参数（非交互、全局、只写 ~/.agents/skills、--copy）
 //   5. Node 版本门槛（>= 22.20.0）与目录名归一化（与 CLI 的 sanitizeName 一致）
 // 不测联网与真实 npx 执行：command 拼装、版本判断、解析逻辑保持离线可跑。
-process.env.CCCONFIG_LOCALE = 'zh-CN'
+process.env.AGENTDECK_LOCALE = 'zh-CN'
 const skillsSh = require('../public/preload/services/skills-sh')
 
 let passed = 0

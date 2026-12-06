@@ -285,7 +285,8 @@ fn from_login_shell() -> Option<PathBuf> {
 }
 
 fn cache_file() -> PathBuf {
-    home().join(".ccconfig").join("runtime.json")
+    // 数据目录可能被 AGENTDECK_DATA_DIR 等环境变量改写，缓存要与 DB 落在同一处
+    crate::data_dir().join("runtime.json")
 }
 
 fn read_cache() -> Option<PathBuf> {
@@ -303,18 +304,25 @@ fn write_cache(path: &Path) {
     let _ = fs::write(target, payload.to_string());
 }
 
-/// 改名前的 Node 路径环境变量（CCCONFIG_NODE 未设时作回退）
-const LEGACY_NODE_ENV: &str = "CCSWITCH_NODE";
+/// 历史 Node 路径环境变量（AGENTDECK_NODE 未设时依次回退）
+const LEGACY_NODE_ENVS: &[&str] = &["AGENTDECK_NODE", "CCCONFIG_NODE", "CCSWITCH_NODE"];
 
 /// 按探测链找到可用的 Node。返回探测过程中尝试过的路径，供失败页展示。
 pub fn detect() -> (Option<NodeRuntime>, Vec<String>) {
     let mut tried: Vec<String> = Vec::new();
 
-    // 1. 环境变量（CCCONFIG_NODE 优先，兼容改名前的旧变量名）
-    let env_node = std::env::var_os("CCCONFIG_NODE").or_else(|| std::env::var_os(LEGACY_NODE_ENV));
+    // 1. 环境变量（AGENTDECK_NODE 优先，兼容历史变量名）
+    let mut env_used = "AGENTDECK_NODE";
+    let env_node = std::env::var_os(env_used).or_else(|| {
+        LEGACY_NODE_ENVS.iter().find_map(|name| {
+            let value = std::env::var_os(name)?;
+            env_used = name;
+            Some(value)
+        })
+    });
     if let Some(p) = env_node {
         let path = PathBuf::from(p);
-        tried.push(format!("$CCCONFIG_NODE = {}", path.display()));
+        tried.push(format!("${env_used} = {}", path.display()));
         if let Some(rt) = validate(&path) {
             write_cache(&rt.path);
             return (Some(rt), tried);

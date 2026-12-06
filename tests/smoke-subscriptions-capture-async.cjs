@@ -12,7 +12,7 @@
 //   5. 超时分支返回 timeout（用注入的极短上限，不真的等 26 秒）。
 const path = require('node:path')
 
-process.env.CCCONFIG_LOCALE = process.env.CCCONFIG_LOCALE || 'zh-CN'
+process.env.AGENTDECK_LOCALE = process.env.AGENTDECK_LOCALE || 'zh-CN'
 
 // ---- window.utools 内存桩 ----
 const store = new Map()
@@ -137,8 +137,8 @@ const MISS = { cookies: [], appBound: false, supported: true, scanned: ['Chrome'
   // ==================== 4. 超时分支 ====================
   console.log('4. 超时：扫描超过上限返回 timeout')
   // 把上限压到 80ms 再让假扫描拖到 400ms，等价于真实场景的 26 秒 > 25 秒
-  const realTimeout = process.env.CCCONFIG_COOKIE_CAPTURE_TIMEOUT_MS
-  process.env.CCCONFIG_COOKIE_CAPTURE_TIMEOUT_MS = '80'
+  const realTimeout = process.env.AGENTDECK_COOKIE_CAPTURE_TIMEOUT_MS
+  process.env.AGENTDECK_COOKIE_CAPTURE_TIMEOUT_MS = '80'
   try {
     installScanner(400, HIT)
     const started = Date.now()
@@ -148,8 +148,8 @@ const MISS = { cookies: [], appBound: false, supported: true, scanned: ['Chrome'
     ok(timedOut.error === 'timeout', `超时错误码是 timeout（got=${timedOut.error}）`)
     ok(cost < 400, `超时不等到假扫描结束就返回（${cost}ms < 400ms）`)
   } finally {
-    if (realTimeout === undefined) delete process.env.CCCONFIG_COOKIE_CAPTURE_TIMEOUT_MS
-    else process.env.CCCONFIG_COOKIE_CAPTURE_TIMEOUT_MS = realTimeout
+    if (realTimeout === undefined) delete process.env.AGENTDECK_COOKIE_CAPTURE_TIMEOUT_MS
+    else process.env.AGENTDECK_COOKIE_CAPTURE_TIMEOUT_MS = realTimeout
   }
 
   // ==================== 5. 退化输入 ====================

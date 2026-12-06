@@ -4,7 +4,7 @@ const { spawnSync } = require('node:child_process')
 
 const main = path.join(__dirname, 'smoke-usage-async-test.cjs')
 const result = spawnSync(process.execPath, [main], {
-  env: { ...process.env, CCCONFIG_USAGE_WORKER_TRANSPORT: 'child' },
+  env: { ...process.env, AGENTDECK_USAGE_WORKER_TRANSPORT: 'child' },
   encoding: 'utf-8',
   timeout: 120000,
 })

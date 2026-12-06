@@ -3,9 +3,9 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ccconfig-cmd-injection-'))
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-cmd-injection-'))
 process.env.HOME = home
-process.env.CCCONFIG_DATA_DIR = path.join(home, '.ccconfig')
+process.env.AGENTDECK_DATA_DIR = path.join(home, '.agentdeck')
 
 let passed = 0
 let failed = 0
@@ -115,15 +115,15 @@ console.log('4. 渲染层 DB 只暴露业务文档')
     allDocs: () => [...store.values()],
   }
   const db = createRendererDb(backend)
-  ok(isAllowedDocId('ccconfig_config_123'), '允许 Claude 配置文档')
-  ok(isAllowedDocId('ccconfig_locale_machine-1'), '允许按机器隔离的偏好文档')
-  ok(!isAllowedDocId('ccconfig_subscriptions_machine-1'), '拒绝订阅 Cookie 文档')
-  ok(!isAllowedDocId('ccconfig_usage_cache_machine-1'), '拒绝统计缓存文档')
-  db.put({ _id: 'ccconfig_config_1', name: 'ok' })
-  store.set('ccconfig_subscriptions_machine-1', { _id: 'ccconfig_subscriptions_machine-1' })
+  ok(isAllowedDocId('agentdeck_config_123'), '允许 Claude 配置文档')
+  ok(isAllowedDocId('agentdeck_locale_machine-1'), '允许按机器隔离的偏好文档')
+  ok(!isAllowedDocId('agentdeck_subscriptions_machine-1'), '拒绝订阅 Cookie 文档')
+  ok(!isAllowedDocId('agentdeck_usage_cache_machine-1'), '拒绝统计缓存文档')
+  db.put({ _id: 'agentdeck_config_1', name: 'ok' })
+  store.set('agentdeck_subscriptions_machine-1', { _id: 'agentdeck_subscriptions_machine-1' })
   ok(db.allDocs().length === 1, 'allDocs 过滤掉非业务文档')
-  ok(throws(() => db.get('ccconfig_subscriptions_machine-1')), 'get 拒绝非业务文档')
-  ok(throws(() => db.put({ _id: 'ccconfig_subscriptions_machine-1' })), 'put 拒绝非业务文档')
+  ok(throws(() => db.get('agentdeck_subscriptions_machine-1')), 'get 拒绝非业务文档')
+  ok(throws(() => db.put({ _id: 'agentdeck_subscriptions_machine-1' })), 'put 拒绝非业务文档')
 }
 
 console.log('5. 订阅 Cookie 必须声明主机范围')

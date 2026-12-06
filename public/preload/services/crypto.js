@@ -19,7 +19,7 @@ const LEGACY_KEY = keyFrom(legacy.ENCRYPTION_SALT)
 
 const keyFile = () => {
   try {
-    if (globalThis.__CCCONFIG_USE_LOCAL_DB__ === true) {
+    if (legacy.readGlobal('useLocalDb') === true) {
       return path.join(require('./local-db').dataDir(), 'crypto.key')
     }
   } catch (e) {
@@ -31,7 +31,12 @@ const keyFile = () => {
   } catch (e) {
     /* fall through */
   }
-  return path.join(os.homedir(), '.ccconfig', 'crypto.key')
+  // 纯 Node / 未装载本地库时也要落在真实数据目录（含 2.x 目录的搬迁结果）
+  try {
+    return path.join(require('./local-db').dataDir(), 'crypto.key')
+  } catch (e) {
+    return path.join(os.homedir(), require('./legacy').DATA_DIR_NAME, 'crypto.key')
+  }
 }
 
 const readOrCreateKey = () => {

@@ -340,8 +340,8 @@ check('统计：结果按「通用」统计契约落库', () => {
   const puts = []
   global.window.utools.db.put = (doc) => { puts.push(doc); return { ok: true } }
   mm.readMinimaxUsage()
-  const doc = puts.find((d) => d._id === 'ccconfig_agent_usage_minimax_test')
-  assert.ok(doc, '应落库 ccconfig_agent_usage_minimax_<nativeId>')
+  const doc = puts.find((d) => d._id === 'agentdeck_agent_usage_minimax_test')
+  assert.ok(doc, '应落库 agentdeck_agent_usage_minimax_<nativeId>')
   assert.strictEqual(doc.agent, 'minimax')
   assert.strictEqual(doc.days['2026-10-29'].tokens, 16)
   assert.strictEqual(doc.days['2026-10-29'].inputTokens, 11)

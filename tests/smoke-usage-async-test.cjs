@@ -6,7 +6,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
 
-const transport = process.env.CCCONFIG_USAGE_WORKER_TRANSPORT === 'child' ? 'child-process' : 'worker-thread'
+const transport = process.env.AGENTDECK_USAGE_WORKER_TRANSPORT === 'child' ? 'child-process' : 'worker-thread'
 console.log(`统计 transport: ${transport}`)
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-async-test-'))
@@ -40,7 +40,7 @@ global.window = {
   },
 }
 
-process.env.CCCONFIG_LOCALE = process.env.CCCONFIG_LOCALE || 'zh-CN'
+process.env.AGENTDECK_LOCALE = process.env.AGENTDECK_LOCALE || 'zh-CN'
 const usageAsync = require('../public/preload/services/usage-async')
 
 let passed = 0
@@ -56,7 +56,7 @@ const ok = (cond, name) => {
   ok(stats && stats.contributions.length === 365, 'DSH worker 空统计返回 365 天骨架')
 
   // ==================== DSH：历史档种子 → worker 内历史回放不归零 ====================
-  const docId = 'ccconfig_agent_usage_dsh_test-native'
+  const docId = 'agentdeck_agent_usage_dsh_test-native'
   savedDocs.set(docId, {
     _id: docId, nativeId: 'test-native', agent: 'dsh', updatedAt: Date.now(),
     days: { '2026-01-05': { tokens: 1070, inputTokens: 1050, outputTokens: 20,
@@ -67,7 +67,7 @@ const ok = (cond, name) => {
   ok(day && day.tokens === 1070, `DSH worker 历史回放 tokens=1070（got=${day && day.tokens}）`)
 
   // ==================== ZCode：历史档种子回放 ====================
-  const zdocId = 'ccconfig_agent_usage_zcode_test-native'
+  const zdocId = 'agentdeck_agent_usage_zcode_test-native'
   savedDocs.set(zdocId, {
     _id: zdocId, nativeId: 'test-native', agent: 'zcode', updatedAt: Date.now(),
     days: { '2026-01-06': { tokens: 1530, inputTokens: 1500, outputTokens: 30,
@@ -97,10 +97,10 @@ const ok = (cond, name) => {
   const day4 = stats4.contributions.find(d => d.tokens > 0)
   ok(!!day4, `Claude worker 真实解析 JSONL（tokens=${day4 && day4.tokens}）`)
   ok(stats4.summary.totalTokens === 180, `totalTokens=180（got=${stats4.summary.totalTokens}）`)
-  const claudeDoc = savedDocs.get('ccconfig_agent_usage_claude_test-native')
+  const claudeDoc = savedDocs.get('agentdeck_agent_usage_claude_test-native')
   ok(!!claudeDoc && claudeDoc.days[day4.date]?.tokens === 180, 'worker 落库写队列重放到主线程 DB')
-  ok(!!savedDocs.get('ccconfig_heatmap_test-native'), '热力图历史落库重放')
-  ok(!!savedDocs.get('ccconfig_usage_cache_test-native'), 'usage 缓存落库重放')
+  ok(!!savedDocs.get('agentdeck_heatmap_test-native'), '热力图历史落库重放')
+  ok(!!savedDocs.get('agentdeck_usage_cache_test-native'), 'usage 缓存落库重放')
 
   // ==================== MiniMax Code：真实会话 JSONL 解析 + 落库写队列重放 ====================
   // 会话目录 <tmp>/v2/sessions/<YYYY>/<MM>/<DD>/<会话目录>/messages.jsonl
@@ -118,7 +118,7 @@ const ok = (cond, name) => {
   const day5 = stats5.contributions.find(d => d.tokens > 0)
   ok(!!day5 && day5.tokens === 170, `MiniMax worker 真实解析会话 JSONL（tokens=${day5 && day5.tokens}）`)
   ok(day5 && day5.date === '2026-10-29', `epoch 毫秒换算日期正确（got=${day5 && day5.date}）`)
-  const mmDoc = savedDocs.get('ccconfig_agent_usage_minimax_test-native')
+  const mmDoc = savedDocs.get('agentdeck_agent_usage_minimax_test-native')
   ok(!!mmDoc && mmDoc.days[day5.date]?.tokens === 170, 'MiniMax worker 落库写队列重放到主线程 DB')
 
   console.log(`\n${passed} passed, ${failed} failed`)

@@ -1,4 +1,4 @@
-// 共享本地文档库：uTools preload 与桌面 sidecar 读写同一份 `~/.ccconfig/db/`。
+// 共享本地文档库：uTools preload 与桌面 sidecar 读写同一份 `~/.agentdeck/db/`。
 //
 // 存储形态沿用桌面版既有实现：`<slug>-<sha1(id) 前 12 位>.json`，一个文档一个文件。
 // 不直接拿文档 ID 当文件名：ID 片段可能来自用户配置，含 `/`、`:`、中文、`..` 都合法；
@@ -16,7 +16,7 @@ const crypto = require('node:crypto')
 const legacy = require('./legacy')
 
 const MAX_DOC_BYTES = 1024 * 1024
-const RUNTIME_ID_DOC = 'ccconfig_runtime_id'
+const RUNTIME_ID_DOC = 'agentdeck_runtime_id'
 
 // 写钩子：uTools 版用它把可移植文档同步到 utools.db；桌面 sidecar 不安装。
 let _writeHook = null
@@ -34,12 +34,95 @@ const notifyWrite = (op, value) => {
   }
 }
 
-// 数据目录：~/.ccconfig（与 .claude / .dsh / .codex 等 agent 配置同层）。
-// 环境变量给测试与特殊部署用；CCSWITCH_DATA_DIR 是改名前的旧名。
-const dataDir = () =>
-  process.env.CCCONFIG_DATA_DIR ||
-  process.env[legacy.DATA_DIR_ENV] ||
-  path.join(os.homedir(), '.ccconfig')
+// ==================== 数据目录 ====================
+// 默认 ~/.agentdeck（与 .claude / .dsh / .codex 等 agent 配置同层）。
+// 环境变量给测试与特殊部署用，历史变量名由 legacy.readEnv 依次回退。
+
+// 递归复制并逐文件校验大小；任何一步失败都抛出，调用方据此保留旧目录。
+const copyDirVerified = (from, to) => {
+  fs.mkdirSync(to, { recursive: true, mode: 0o700 })
+  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+    const src = path.join(from, entry.name)
+    const dest = path.join(to, entry.name)
+    if (entry.isDirectory()) {
+      copyDirVerified(src, dest)
+      continue
+    }
+    if (entry.isSymbolicLink()) {
+      // 按链接本身复制：跟随目标可能复制出越界文件或无限递归
+      fs.symlinkSync(fs.readlinkSync(src), dest)
+      continue
+    }
+    fs.copyFileSync(src, dest)
+    const a = fs.statSync(src).size
+    const b = fs.statSync(dest).size
+    if (a !== b) throw new Error(`复制后大小不一致: ${src} (${a} != ${b})`)
+  }
+}
+
+/**
+ * 2.x 的数据目录 → `~/.agentdeck`（只在 uTools 渠道生效：桌面版的 Rust 壳
+ * 在 setup() 里已先搬过，这里会看到目标目录已存在并直接跳过）。
+ *
+ * - 目标已存在：跳过，不覆盖、不合并（用户可能已经在新目录上跑过新版本）。
+ * - 同卷：rename 一次搬完。
+ * - 跨卷 / 权限等 rename 失败：递归复制 + 校验，全部成功后才删旧目录；
+ *   任何一步失败都保留旧目录并记日志。
+ */
+const migrateLegacyDataDir = (target) => {
+  if (legacy.readEnv('dataDir')) return { skipped: true, reason: 'env' }
+  const home = os.homedir()
+  const legacyDir = path.join(home, legacy.LEGACY_DATA_DIR_NAME)
+  if (!fs.existsSync(legacyDir) || !fs.statSync(legacyDir).isDirectory()) {
+    return { skipped: true, reason: 'no-legacy' }
+  }
+  if (fs.existsSync(target)) return { skipped: true, reason: 'exists' }
+
+  try {
+    fs.renameSync(legacyDir, target)
+    console.log(`[local-db] 已迁移数据目录 ${legacyDir} → ${target}（rename）`)
+    return { skipped: false, method: 'rename' }
+  } catch (e) {
+    console.error(`[local-db] rename 数据目录失败（${e.message}），改为复制：${legacyDir} → ${target}`)
+  }
+
+  try {
+    copyDirVerified(legacyDir, target)
+  } catch (e) {
+    console.error(
+      `[local-db] 复制数据目录失败：${e.message}；旧目录 ${legacyDir} 保留，可手动清理`,
+    )
+    return { skipped: true, reason: 'copy-failed' }
+  }
+  try {
+    fs.rmSync(legacyDir, { recursive: true, force: true })
+    console.log(`[local-db] 已迁移数据目录 ${legacyDir} → ${target}（复制后删除旧目录）`)
+  } catch (e) {
+    console.error(
+      `[local-db] 已复制到 ${target}，但删除旧目录 ${legacyDir} 失败：${e.message}；旧目录保留，可手动清理`,
+    )
+  }
+  return { skipped: false, method: 'copy' }
+}
+
+// 只解析一次：迁移与目录创建必须基于同一个结果，否则先读到旧目录再写到新目录
+let _dataDir = null
+const dataDir = () => {
+  if (_dataDir) return _dataDir
+  const override = legacy.readEnv('dataDir')
+  if (override) {
+    _dataDir = override
+    return _dataDir
+  }
+  const home = os.homedir()
+  const target = path.join(home, legacy.DATA_DIR_NAME)
+  const result = migrateLegacyDataDir(target)
+  // 复制失败时继续用旧目录（数据可读），不写新目录，下次启动重试
+  _dataDir = result.reason === 'copy-failed'
+    ? path.join(home, legacy.LEGACY_DATA_DIR_NAME)
+    : target
+  return _dataDir
+}
 
 const dbDir = () => path.join(dataDir(), 'db')
 
@@ -250,7 +333,9 @@ const firstMacAddress = () => {
 }
 
 const getNativeId = () => {
-  const cached = get(RUNTIME_ID_DOC) || get(legacy.RUNTIME_ID_DOC)
+  // 旧文档名只作只读回退：db-migrate 会把它们改名到 RUNTIME_ID_DOC。
+  // 设备 ID 算出来的值必须与 2.x 一致，否则所有 `_<nativeId>` 文档都会孤儿化。
+  const cached = get(RUNTIME_ID_DOC) || get(legacy.CCCONFIG_RUNTIME_ID_DOC) || get(legacy.RUNTIME_ID_DOC)
   if (cached && typeof cached.value === 'string' && cached.value) return cached.value
 
   const seed = `${os.hostname()}|${firstMacAddress()}|${legacy.NATIVE_ID_SEED_SUFFIX}`
@@ -272,6 +357,7 @@ module.exports = {
   getNativeId,
   setWriteHook,
   dataDir,
+  migrateLegacyDataDir,
   dbDir,
   flushNow,
   MAX_DOC_BYTES,

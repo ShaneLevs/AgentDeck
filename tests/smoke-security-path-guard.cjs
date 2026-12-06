@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ccconfig-path-guard-'))
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-path-guard-'))
 const tempDir = path.join(home, 'tmp')
 fs.mkdirSync(tempDir, { recursive: true })
 
@@ -29,7 +29,7 @@ global.window = {
 
 process.env.HOME = home
 process.env.CLAUDE_CONFIG_DIR = path.join(home, '.claude')
-process.env.CCCONFIG_LOCALE = 'zh-CN'
+process.env.AGENTDECK_LOCALE = 'zh-CN'
 process.env.GROK_HOME = path.join(home, '.grok')
 process.env.CLINE_DIR = path.join(home, '.cline')
 process.env.CLINE_DATA_DIR = path.join(home, '.cline', 'data')
@@ -173,7 +173,7 @@ console.log('5. rmEntry 根目录约束')
 
 console.log('6. 技能安装 completeInstall 校验')
 {
-  const extract = path.join(tempDir, 'ccconfig-skill-install', 'valid-skill')
+  const extract = path.join(tempDir, 'agentdeck-skill-install', 'valid-skill')
   fs.mkdirSync(extract, { recursive: true })
   fs.writeFileSync(path.join(extract, 'SKILL.md'), '---\nname: valid-skill\n---\n', 'utf-8')
   let rejected = false

@@ -10,7 +10,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-test-codex-'))
 process.env.HOME = tmp
 process.env.USERPROFILE = tmp
 process.env.CODEX_HOME = path.join(tmp, '.codex')
-delete process.env.CCCONFIG_LOCALE
+delete process.env.AGENTDECK_LOCALE
 
 const dbDocs = new Map()
 global.window = {
@@ -193,7 +193,7 @@ const readConfig = () => parse(fs.readFileSync(configPath(), 'utf8'))
 
   await check('空模型目录不写 model_catalog_json，Codex 不会因此拒绝加载', () => {
     codex.upsertCodexProvider('empty', { name: 'Empty', baseUrl: 'https://api.example.com', wireApi: 'responses' })
-    window.utools.db.remove('ccconfig_codex_provider_models')
+    window.utools.db.remove('agentdeck_codex_provider_models')
     const result = codex.syncCodexModelCatalog()
     assert.strictEqual(result.disabled, true)
     assert.strictEqual(result.total, 0)
@@ -254,7 +254,7 @@ const readConfig = () => parse(fs.readFileSync(configPath(), 'utf8'))
     assert.strictEqual(stats.summary.sessionCount, 1)
     assert.strictEqual(stats.modelStats[0].name, 'model-a')
     assert.strictEqual(stats.modelStats[0].tokens, 120)
-    assert.ok(dbDocs.get('ccconfig_agent_usage_codex_test'))
+    assert.ok(dbDocs.get('agentdeck_agent_usage_codex_test'))
   })
 
   await check('兼容旧网关把未缓存输入写进 input_tokens 的日志', () => {

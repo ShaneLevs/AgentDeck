@@ -6,7 +6,7 @@ const os = require('node:os')
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'grok-test-'))
 process.env.GROK_HOME = tmp
-process.env.CCCONFIG_LOCALE = process.env.CCCONFIG_LOCALE || 'zh-CN'
+process.env.AGENTDECK_LOCALE = process.env.AGENTDECK_LOCALE || 'zh-CN'
 
 // 最小 uTools stub：grok.js 只在 shellOpenPath / db（统计落库）上用到
 const dbDocs = new Map()
@@ -339,8 +339,8 @@ const localDay = (ms) => {
 const dayYesterday = usage.contributions.find((d) => d.date === localDay(Date.now() - 864e5))
 ok(!!dayYesterday && dayYesterday.tokens === 240, '按 turn 的 endedAt 落到正确日期')
 // 落库：通用统计页文档
-const saved = JSON.parse(JSON.stringify(dbDocs.get('ccconfig_agent_usage_grok_test-native')))
-ok(!!saved && !!saved.days, '落库 ccconfig_agent_usage_grok_<nativeId>')
+const saved = JSON.parse(JSON.stringify(dbDocs.get('agentdeck_agent_usage_grok_test-native')))
+ok(!!saved && !!saved.days, '落库 agentdeck_agent_usage_grok_<nativeId>')
 // session 被清理 → 回放历史
 fs.rmSync(sessionsRoot, { recursive: true, force: true })
 const replayed = grok.readGrokUsage(true)

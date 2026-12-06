@@ -1,8 +1,9 @@
-// 一次性数据迁移：把历史命名（ccswitch）的落库数据改写成 ccconfig。
+// 一次性数据迁移：把历史命名的落库数据改写成 agentdeck。
 //
-// 覆盖两件事：
-//   1. DB 文档 ID 前缀 `ccswitch_*` → `ccconfig_*`（配置、供应商主数据、MCP、统计、语言、外观…）
-//   2. AES 密文升级：旧格式 / v2 固定盐密文 → v3 本机随机密钥密文（API Key / Cookie）
+// 覆盖三件事，按顺序执行：
+//   1. DB 文档 ID 前缀 `ccswitch_*` → `ccconfig_*`（1.x 的数据）
+//   2. DB 文档 ID 前缀 `ccconfig_*` → `agentdeck_*`（2.x 的数据）
+//   3. AES 密文升级：旧格式 / v2 固定盐密文 → v3 本机随机密钥密文（API Key / Cookie）
 //
 // 幂等：只处理「仍带旧前缀」的文档 / 「仍是旧格式」的密文，跑完再跑无事可做。
 // 失败不阻断启动：异常只记日志，下次启动重试（旧档不删，数据不会丢）。
@@ -14,10 +15,17 @@
 const crypto = require('./crypto')
 const legacy = require('./legacy')
 
-const NEW_PREFIX = 'ccconfig_' // 新文档 ID 前缀
-const CONFIG_DOC_PREFIX = 'ccconfig_config_' // 配置类文档（claude 配置 / dispatch 下发档），.key 为 AES 密文
-const PROVIDERS_DOC_ID = 'ccconfig_common_providers' // 供应商主数据档，providers[].apiKey 为 AES 密文
-const SUBSCRIPTIONS_PREFIX = 'ccconfig_subscriptions_'
+const CURRENT_PREFIX = 'agentdeck_' // 当前文档 ID 前缀
+const CONFIG_DOC_PREFIX = 'agentdeck_config_' // 配置类文档（claude 配置 / dispatch 下发档），.key 为 AES 密文
+const PROVIDERS_DOC_ID = 'agentdeck_common_providers' // 供应商主数据档，providers[].apiKey 为 AES 密文
+const SUBSCRIPTIONS_PREFIX = 'agentdeck_subscriptions_'
+
+// 历史前缀 → 目标前缀。顺序即执行顺序：1.x 先落到 2.x，2.x 再落到当前名。
+// 两条链式相连，所以老机器（只有 ccswitch_*）一次启动就能走到 agentdeck_*。
+const RENAME_STAGES = [
+  { from: legacy.DOC_ID_PREFIX, to: legacy.CCCONFIG_DOC_ID_PREFIX },
+  { from: legacy.CCCONFIG_DOC_ID_PREFIX, to: CURRENT_PREFIX },
+]
 
 const db = () => require('./db')
 
@@ -33,15 +41,20 @@ const putDoc = (doc) => {
 
 // ==================== 1. 文档 ID 前缀 ====================
 
-/** 把旧前缀文档搬到新前缀下；旧的删除。返回迁移条数。 */
-const migrateDocIds = () => {
+/**
+ * 把某一代前缀的文档搬到下一代；旧的删除。返回迁移条数。
+ *
+ * 目标 ID 已存在时不覆盖（新档更可信），只删旧档 —— 与 1.x 时代的迁移行为一致。
+ * 单条失败只记日志并继续下一条，下次启动会重试。
+ */
+const migrateDocIdsStage = (from, to) => {
   let migrated = 0
   const docs = db().allDocs() || []
   for (const doc of docs) {
     if (!doc || typeof doc._id !== 'string') continue
-    if (!doc._id.startsWith(legacy.DOC_ID_PREFIX)) continue
+    if (!doc._id.startsWith(from)) continue
 
-    const nextId = NEW_PREFIX + doc._id.slice(legacy.DOC_ID_PREFIX.length)
+    const nextId = to + doc._id.slice(from.length)
     const existing = db().get(nextId)
     if (!existing) {
       const { _id, _rev, ...fields } = doc
@@ -59,6 +72,19 @@ const migrateDocIds = () => {
       continue
     }
     migrated += 1
+  }
+  return migrated
+}
+
+/** 依次跑完所有前缀阶段；`ccswitch_*` 一次调用即可链式迁到 `agentdeck_*`。 */
+const migrateDocIds = () => {
+  let migrated = 0
+  for (const stage of RENAME_STAGES) {
+    try {
+      migrated += migrateDocIdsStage(stage.from, stage.to)
+    } catch (e) {
+      console.error(`[db-migrate] 文档 ID 迁移（${stage.from} → ${stage.to}）失败:`, e)
+    }
   }
   return migrated
 }
@@ -108,7 +134,7 @@ const migrateCiphertexts = () => {
       migrated += touched ? 1 : 0
     }
   }
-  // 订阅 Cookie：ccconfig_subscriptions_<nativeId>[].cookie
+  // 订阅 Cookie：agentdeck_subscriptions_<nativeId>[].cookie
   for (const doc of db().allDocs() || []) {
     if (!doc || typeof doc._id !== 'string' || !doc._id.startsWith(SUBSCRIPTIONS_PREFIX)) continue
     if (!Array.isArray(doc.items)) continue
@@ -160,4 +186,4 @@ const migrateLegacyData = () => {
   return { docIds, ciphertexts, skipped: false }
 }
 
-module.exports = { migrateLegacyData, migrateDocIds, migrateCiphertexts }
+module.exports = { migrateLegacyData, migrateDocIds, migrateCiphertexts, RENAME_STAGES }
