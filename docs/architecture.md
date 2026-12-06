@@ -37,7 +37,7 @@ docs/         # 架构文档
 
 | 旧名字面量 | 位置 | 为什么要留着 |
 |---|---|---|
-| 数据目录 `.ccconfig` | `main.rs` 与 `legacy.js` 的 `LEGACY_DATA_DIR_NAME` | 启动时先把 `~/.ccconfig` 整体搬到 `~/.agentdeck`。桌面版在 Rust `setup()` 里搬；uTools 渠道没有 Rust，由 `local-db.js` 的 `migrateLegacyDataDir()` 在打开目录前搬。同卷 rename，跨卷复制校验后删旧 |
+| 数据目录 `.ccconfig` | `main.rs` 与 `legacy.js` 的 `LEGACY_DATA_DIR_NAME` | 启动时先把 `~/.ccconfig` 整体搬到 `~/.agentdeck`。桌面版在 Rust `setup()` 里搬；uTools 渠道没有 Rust，由 `local-db.js` 的 `migrateLegacyDataDir()` 在打开目录前搬。判据与残壳处理见下 |
 | DB 文档 ID 前缀 `ccconfig_*` | `legacy.js` 的 `CCCONFIG_DOC_ID_PREFIX` | `db-migrate.js` 启动时整批改名为 `agentdeck_*`，常量仅用于扫描 |
 | DB 文档 ID 前缀 `ccswitch_*` | `legacy.js` 的 `DOC_ID_PREFIX` | 同上；两条链式相接，1.x 老机器一次启动走到 `agentdeck_*` |
 | 固定盐密文 `ccconfig-encryption-key` / `ccswitch-encryption-key` | `legacy.js`（`crypto.js` 兼容读取） | 仅用于解开并迁移上一代密文；新写入使用本机随机密钥 |
@@ -52,12 +52,20 @@ docs/         # 架构文档
 
 迁移分四步，都幂等、失败不丢数据：
 
-- **数据目录**：`main.rs` 的 `setup()` 里 `migrate_data_dir()` 最先跑。新目录已存在就跳过（不覆盖、不合并）；否则先试 `fs::rename`，失败改递归复制并逐文件校验大小，全部成功才删旧目录。复制路径下旧目录保留，日志写明可手动清理。
+- **数据目录**：`main.rs` 的 `setup()` 里 `migrate_data_dir()` 最先跑，uTools 渠道由 `local-db.js` 的 `migrateLegacyDataDir()` 在第一次 `dataDir()` 时跑，两处判据一致：
+  - 目标目录**有真正的数据**（`db/` 是目录，或 `runtime.json` / `client.json` 是文件）→ 跳过，不覆盖、不合并。
+  - 目标目录**存在但只是残壳**（早期启动只留下 `crypto.key`、空目录或杂项）→ 先整体 `rename` 到 `<target>.pre-migrate-<unix 秒>`（同名已存在时加序号），再正常迁移。**这是 3.0.0 的阻断缺陷修复**：旧逻辑见 `target.exists()` 就跳过，用户升级后看到空库。
+  - 残壳**挪不开**（权限 / 占用）→ 本次不迁移，继续用旧目录；Rust 置 `DATA_DIR_LEGACY_FALLBACK`、JS 返回 `partial-blocked`，`dataDir()` 与 `dataDir()` 回退旧目录，所以进程内 sidecar、日志、`runtime.json` 缓存都落在同一处，不会出现一半读新空壳、一半读旧数据的割裂。下次启动重试。
+  - 迁移本身先试 `fs::rename`，失败改递归复制并逐文件校验大小；复制失败会删掉半截副本（否则下次误判「目标已有数据」），并回退旧目录，日志写明原因。
+  - 显式 `AGENTDECK_DATA_DIR`（或旧名回退）优先，此时完全不做目录搬迁。
+  - 幂等：目标已有真实 `db/` 时第二次启动既不挪、也不迁。
 - **文档 ID**：`db-migrate.js` 的 `RENAME_STAGES` 依次跑 `ccswitch_* → ccconfig_* → agentdeck_*`。逐条 `put` 新 ID、删旧 ID；目标 ID 已存在时不覆盖、只删旧档；单条失败记日志继续下一条。
 - **密文**：旧格式 `<iv>:<ct>` 与固定盐 `v2:<iv>:<ct>` 都迁移为 `v3:<iv>:<ct>`。`v3` 的 32 字节密钥随机生成在本机 `~/.agentdeck/crypto.key`（0600，不进入同步库）；密文带版本前缀而不是「逐把钥匙试解」：AES-CBC 用错钥匙解密有约 1/256 概率填充合法，会静默返回乱码。
+  - **读路径绝不创建密钥**：`crypto.js` 的 `decrypt()` 缺密钥时抛 `code === 'ENOKEY'`，`readKey()` 同理，`tryReadKey()` 返回 `null`。只有真正要加密时（`encrypt()` → `createKey()`）或显式 `ensureCurrentKey()` 才 `mkdir` + 写 `crypto.key`。展示类读路径用 `decryptSafe()`（缺钥给空串并告警一次）。
+  - **根因**：旧版 `decrypt()` 调 `readOrCreateKey()`，任何一次只读探测都会在空的 `~/.agentdeck` 里钉一把 `crypto.key`，随后数据目录迁移把「目标已存在」当成「用户已经跑过新版」而跳过，升级后配置、统计、订阅全空。`dispatch.js` 的 `syncClaudeRouterEnv()` 缺密钥时直接放弃本次同步，不把空串写进 `settings.json`。
 - **uTools 云端旧档**：`db-import.js` 的 `importLegacyCloudDocs()` 把云端残留的 `ccconfig_*` 可移植文档（供应商、MCP、Claude 配置、group_order、extra_field_keys）以新 ID 单向写进本地库，不写回云端、不删云端旧档，用 `agentdeck_utools_import_v2` 标记守住一次。
 
-冒烟测试：`node tests/smoke-db-migrate-test.cjs`（前缀迁移 + 密文换盐）、`node tests/smoke-db-migrate-rename-test.cjs`（`ccconfig_* → agentdeck_*` 专项）、`node tests/smoke-db-import-test.cjs`（宿主库导入）。
+冒烟测试：`node tests/smoke-db-migrate-test.cjs`（前缀迁移 + 密文换盐）、`node tests/smoke-db-migrate-rename-test.cjs`（`ccconfig_* → agentdeck_*` 专项）、`node tests/smoke-datadir-migrate-test.cjs`（目录搬迁：残壳、残壳挪不开、已有数据、幂等）、`node tests/smoke-crypto-readonly-test.cjs`（空 HOME 读密钥零副作用）、`node tests/smoke-db-import-test.cjs`（宿主库导入）。桌面版的数据目录状态机另有 Rust 单测 `cargo test --bin agentdeck data_dir_tests`。
 
 ### 共享本地数据库（uTools + 桌面版）
 
