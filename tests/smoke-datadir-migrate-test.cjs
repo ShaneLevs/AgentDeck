@@ -1,7 +1,7 @@
 // 数据目录搬迁冒烟测试：node tests/smoke-datadir-migrate-test.cjs
 //
 // 验证 local-db.js 的 migrateLegacyDataDir()（uTools 渠道没有 Rust 壳，必须由 JS 搬）：
-//   1. 只有 ~/.ccconfig 时，dataDir() 解析到 ~/.agentdeck，旧目录消失（rename）
+//   1. 只有旧数据目录时，dataDir() 解析到 ~/.agentdeck，旧目录消失（rename）
 //   2. 目标目录已存在 → 跳过，不覆盖、不合并
 //   3. 设了 AGENTDECK_DATA_DIR → 完全不动真实目录（测试与特殊部署）
 //   4. 幂等：第二次启动什么都不做
@@ -14,6 +14,10 @@ const { spawnSync } = require('node:child_process')
 
 const ROOT = path.resolve(__dirname, '..')
 const LOCAL_DB = path.join(ROOT, 'public/preload/services/local-db.js')
+// 旧目录名与旧文档前缀都从 legacy.js 取：测试里不再重复写旧命名字面量
+const legacy = require(path.join(ROOT, 'public/preload/services/legacy.js'))
+const LEGACY_DIR = legacy.LEGACY_DATA_DIR_NAME
+const OLD = legacy.CCCONFIG_DOC_ID_PREFIX
 
 let passed = 0
 let failed = 0
@@ -52,9 +56,9 @@ const docFileName = (id) => {
   return `${slug}-${hash}.json`
 }
 
-/** 造一份 2.x 形态的 ~/.ccconfig：真文档（哈希文件名）+ 密钥 + runtime.json */
+/** 造一份 2.x 形态的旧数据目录：真文档（哈希文件名）+ 密钥 + runtime.json */
 const seedLegacy = (home, docs) => {
-  const dir = path.join(home, '.ccconfig')
+  const dir = path.join(home, LEGACY_DIR)
   fs.mkdirSync(path.join(dir, 'db'), { recursive: true })
   for (const doc of docs) {
     fs.writeFileSync(path.join(dir, 'db', docFileName(doc._id)), JSON.stringify(doc))
@@ -95,8 +99,8 @@ console.log(JSON.stringify({
 {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-datadir-rename-'))
   const legacy = seedLegacy(home, [
-    { _id: 'ccconfig_common_providers', _rev: '1-a', providers: [{ name: 'P1' }] },
-    { _id: 'ccconfig_runtime_id', _rev: '1-b', value: 'f'.repeat(32) },
+    { _id: OLD + 'common_providers', _rev: '1-a', providers: [{ name: 'P1' }] },
+    { _id: OLD + 'runtime_id', _rev: '1-b', value: 'f'.repeat(32) },
   ])
   const out = runProbe(home)
   ok(out.dataDir === path.join(home, '.agentdeck'), `dataDir 指向 ~/.agentdeck（got=${out.dataDir}）`)
@@ -106,7 +110,7 @@ console.log(JSON.stringify({
   const docs = fs.readdirSync(path.join(home, '.agentdeck', 'db'))
   ok(docs.length === 2, `文档数量完整（got=${docs.length} want=2）`)
   const content = JSON.parse(
-    fs.readFileSync(path.join(home, '.agentdeck', 'db', docFileName('ccconfig_common_providers')), 'utf8'),
+    fs.readFileSync(path.join(home, '.agentdeck', 'db', docFileName(OLD + 'common_providers')), 'utf8'),
   )
   ok(content.providers?.[0]?.name === 'P1', '文档内容逐字节保留（此处只核对关键字段）')
 
@@ -124,7 +128,7 @@ console.log(JSON.stringify({
 // ==================== 2. 目标已存在：跳过，不合并 ====================
 {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-datadir-exists-'))
-  const legacy = seedLegacy(home, [{ _id: 'ccconfig_old', _rev: '1-a', from: 'legacy' }])
+  const legacy = seedLegacy(home, [{ _id: OLD + 'old', _rev: '1-a', from: 'legacy' }])
   fs.mkdirSync(path.join(home, '.agentdeck', 'db'), { recursive: true })
   fs.writeFileSync(
     path.join(home, '.agentdeck', 'db', docFileName('agentdeck_new')),
@@ -144,14 +148,14 @@ console.log(JSON.stringify({
 {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-datadir-env-'))
   const explicit = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-datadir-custom-'))
-  const legacy = seedLegacy(home, [{ _id: 'ccconfig_old', _rev: '1-a' }])
+  const legacy = seedLegacy(home, [{ _id: OLD + 'old', _rev: '1-a' }])
   const res = spawnSync(process.execPath, ['-e', probe], {
     encoding: 'utf8',
     env: { ...process.env, HOME: home, AGENTDECK_DATA_DIR: explicit },
   })
   const out = JSON.parse(res.stdout.trim().split('\n').pop())
   ok(out.dataDir === explicit, `显式 AGENTDECK_DATA_DIR 优先（got=${out.dataDir}）`)
-  ok(fs.existsSync(legacy), '显式指定目录时不动 ~/.ccconfig')
+  ok(fs.existsSync(legacy), '显式指定目录时不动旧数据目录')
   fs.rmSync(home, { recursive: true, force: true })
   fs.rmSync(explicit, { recursive: true, force: true })
 }
@@ -175,9 +179,9 @@ console.log(JSON.stringify({
 {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-datadir-preload-'))
   seedLegacy(home, [
-    { _id: 'ccconfig_common_providers', _rev: '1-a', providers: [{ name: 'P1' }] },
-    { _id: 'ccconfig_runtime_id', _rev: '1-b', value: 'f'.repeat(32) },
-    { _id: 'ccconfig_locale_0123456789abcdef0123456789abcdef', _rev: '1-c', locale: 'en-US' },
+    { _id: OLD + 'common_providers', _rev: '1-a', providers: [{ name: 'P1' }] },
+    { _id: OLD + 'runtime_id', _rev: '1-b', value: 'f'.repeat(32) },
+    { _id: OLD + 'locale_0123456789abcdef0123456789abcdef', _rev: '1-c', locale: 'en-US' },
     { _id: 'extra_field_keys', _rev: '1-d', keys: ['FOO'] },
   ])
   const res = spawnSync(process.execPath, ['-e', preloadProbe], {
@@ -194,7 +198,7 @@ console.log(JSON.stringify({
   if (res.status !== 0) throw new Error(res.stderr || `preload probe failed: ${res.status}`)
   const out = JSON.parse(res.stdout.trim().split('\n').pop())
   ok(out.dataDir === path.join(home, '.agentdeck'), `完整 preload 也落到 ~/.agentdeck（got=${out.dataDir}）`)
-  ok(!fs.existsSync(path.join(home, '.ccconfig')), '旧目录已消失')
+  ok(!fs.existsSync(path.join(home, LEGACY_DIR)), '旧目录已消失')
   // 装载 services.js 还会写出网关配置 / 同步状态等运行期文档，只断言种子文档
   const expected = [
     'agentdeck_common_providers',
@@ -204,8 +208,8 @@ console.log(JSON.stringify({
   ]
   ok(expected.every((id) => out.ids.includes(id)), `种子文档全部迁到新 ID（got=${JSON.stringify(out.ids)}）`)
   ok(
-    !out.ids.some((id) => id.startsWith('ccconfig_')),
-    `没有残留旧前缀文档（got=${JSON.stringify(out.ids.filter((i) => i.startsWith('ccconfig_'))) }）`,
+    !out.ids.some((id) => id.startsWith(OLD + '')),
+    `没有残留旧前缀文档（got=${JSON.stringify(out.ids.filter((i) => i.startsWith(OLD + ''))) }）`,
   )
   fs.rmSync(home, { recursive: true, force: true })
 }
