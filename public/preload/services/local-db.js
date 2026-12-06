@@ -169,7 +169,14 @@ const ensureDir = () => {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
 }
 
-const docFile = (id) => {
+/**
+ * 文档文件名（不含目录）：可读 slug + `_id` 的 sha1 前 12 位。
+ *
+ * 命名迁移与文件修复都按它计算，所以「把 `_id` 改成新前缀」时必须把文件也搬到
+ * 新名字上，不能只改 JSON 里的 `_id` 而留下旧文件名——`allDocs()` 按文件枚举，
+ * 残留的旧文件会被当成另一份文档再次读出来。
+ */
+const canonicalDocName = (id) => {
   const hash = crypto
     .createHash('sha1')
     .update(String(id), 'utf8')
@@ -180,7 +187,39 @@ const docFile = (id) => {
       .replace(/[^A-Za-z0-9_-]+/g, '_')
       .replace(/^_+|_+$/g, '')
       .slice(0, 48) || 'doc'
-  return path.join(dbDir(), `${slug}-${hash}.json`)
+  return `${slug}-${hash}.json`
+}
+
+const docFile = (id) => path.join(dbDir(), canonicalDocName(id))
+
+/**
+ * 扫描 db 目录，返回 `[{ name, file, doc }]`。
+ *
+ * 以文件内容里的 `_id` 为准（文件名只保证唯一与可读），无法解析的文件跳过。
+ */
+const listDocFiles = () => {
+  let names = []
+  try {
+    names = fs.readdirSync(dbDir())
+  } catch (e) {
+    if (e.code !== 'ENOENT') console.error(`[local-db] 读取文档目录失败: ${e.message}`)
+    return []
+  }
+  const out = []
+  for (const name of names) {
+    if (!name.endsWith('.json')) continue // 跳过 .DS_Store、残留 .tmp 等
+    const file = path.join(dbDir(), name)
+    let doc
+    try {
+      doc = JSON.parse(fs.readFileSync(file, 'utf8'))
+    } catch (e) {
+      console.error(`[local-db] 跳过无法解析的文档文件 ${name}: ${e.message}`)
+      continue
+    }
+    if (!doc || typeof doc._id !== 'string') continue
+    out.push({ name, file, doc })
+  }
+  return out
 }
 
 const clone = (value) =>
@@ -213,20 +252,95 @@ const writeDocFile = (file, doc) => {
   }
 }
 
+/**
+ * 按 `_id` 找到磁盘上的文档文件（返回绝对路径）。
+ *
+ * 先试规范文件名（正常路径，O(1)）；只有在本进程还没确认过「目录里没有名字不规范
+ * 的历史文件」时才扫一遍目录按内容匹配。扫描由 `repairDocFileNames()` 在启动期
+ * 做完一次并把 `namesVerified` 置真，之后普通 `get()` 不会再走全目录扫描。
+ */
+let namesVerified = false
+
+const findDocFile = (id) => {
+  const file = docFile(id)
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+    if (parsed && parsed._id === id) return file
+  } catch (e) {
+    if (e.code !== 'ENOENT') console.error(`[local-db] 读取文档 ${id} 失败: ${e.message}`)
+  }
+  if (namesVerified) return null
+  for (const entry of listDocFiles()) {
+    if (entry.doc._id === id) return entry.file
+  }
+  return null
+}
+
 // 每次都从磁盘读：另一个进程（uTools / 桌面 sidecar）可能刚刚改过同一文档
 const readDoc = (id) => {
+  const file = findDocFile(id)
+  if (!file) return null
   try {
-    const parsed = JSON.parse(fs.readFileSync(docFile(id), 'utf8'))
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
     if (parsed && parsed._id === id) return parsed
-    if (parsed && typeof parsed._id === 'string') {
-      console.error(`[local-db] 文件名哈希撞车，忽略 ${parsed._id}`)
-    }
+    console.error(`[local-db] 文件名与 _id 不一致，忽略 ${file}`)
   } catch (e) {
     if (e.code !== 'ENOENT') {
       console.error(`[local-db] 读取文档 ${id} 失败: ${e.message}`)
     }
   }
   return null
+}
+
+/**
+ * 把同一个 `_id` 的其他文件名清掉（只保留刚写的规范名）。
+ *
+ * 迁移把 `_id` 换成新前缀后，旧文件名的文件必须先消失，否则 `allDocs()` 会把它
+ * 当成第二份文档读回来。`keep` 是刚写完的规范文件，永远不删。
+ */
+const dropStaleFiles = (id, keep) => {
+  for (const entry of listDocFiles()) {
+    if (entry.doc._id !== id || entry.file === keep) continue
+    try {
+      fs.unlinkSync(entry.file)
+    } catch (e) {
+      if (e.code !== 'ENOENT') console.error(`[local-db] 删除旧文件名 ${entry.name} 失败：${e.message}`)
+    }
+  }
+}
+
+/**
+ * 把目录里所有文档文件名归一到 `canonicalDocName(_id)`。
+ *
+ * 幂等：名字已经规范时零操作。目标名已存在时保留目标文件（规范名更可信），
+ * 只删掉名字不对的那份；文件名不匹配但内容相同的重复档一并收敛。
+ */
+const repairDocFileNames = () => {
+  let renamed = 0
+  let removed = 0
+  for (const entry of listDocFiles()) {
+    const want = canonicalDocName(entry.doc._id)
+    if (entry.name === want) continue
+    const dest = path.join(dbDir(), want)
+    try {
+      if (fs.existsSync(dest)) {
+        // 规范名那一份已经在了：丢弃名字不对的这份，避免同一 `_id` 两份文件
+        fs.unlinkSync(entry.file)
+        removed += 1
+        continue
+      }
+      fs.renameSync(entry.file, dest)
+      renamed += 1
+    } catch (e) {
+      console.error(`[local-db] 修正文档文件名 ${entry.name} → ${want} 失败：${e.message}`)
+    }
+  }
+  // 扫过一遍之后目录里不会再有「名字不对」的文件，`findDocFile` 可以走快路径
+  namesVerified = true
+  if (renamed || removed) {
+    console.log(`[local-db] 文档文件名归一：重命名 ${renamed} 个、删除重复 ${removed} 个`)
+  }
+  return { renamed, removed }
 }
 
 const get = (id) => {
@@ -262,8 +376,11 @@ const put = (doc) => {
   const rev = nextRev(cur && cur._rev)
   const stored = clone(doc)
   stored._rev = rev
+  const file = docFile(id)
   try {
-    writeDocFile(docFile(id), stored)
+    writeDocFile(file, stored)
+    // 旧文件名一旦存在，allDocs() 会把它当成第二份文档读出来 → 写完就把它们清掉
+    dropStaleFiles(id, file)
   } catch (e) {
     return { error: true, name: 'io_error', message: e.message, id }
   }
@@ -290,8 +407,10 @@ const putForce = (doc) => {
   const stored = clone(doc)
   delete stored._rev
   stored._rev = nextRev(cur && cur._rev)
+  const file = docFile(id)
   try {
-    writeDocFile(docFile(id), stored)
+    writeDocFile(file, stored)
+    dropStaleFiles(id, file)
   } catch (e) {
     return { error: true, name: 'io_error', message: e.message, id }
   }
@@ -309,8 +428,14 @@ const remove = (idOrDoc, maybeRev) => {
   if (rev && cur._rev && rev !== cur._rev) {
     return { error: true, name: 'conflict', message: 'Document update conflict', id }
   }
+  // 删该 `_id` 的所有文件（含名字不规范的历史文件），否则旧文件会被 allDocs() 再读回来
+  const file = findDocFile(id)
+  const targets = file ? [file] : []
+  for (const entry of listDocFiles()) {
+    if (entry.doc._id === id && !targets.includes(entry.file)) targets.push(entry.file)
+  }
   try {
-    fs.unlinkSync(docFile(id))
+    for (const target of targets) fs.unlinkSync(target)
   } catch (e) {
     if (e.code !== 'ENOENT') return { error: true, name: 'io_error', message: e.message, id }
   }
@@ -331,23 +456,11 @@ const allDocs = (arg) => {
   const prefix = typeof arg === 'string' ? arg : ''
   const docs = []
   const seen = new Set()
-  let names = []
-  try {
-    names = fs.readdirSync(dbDir())
-  } catch (e) {
-    if (e.code !== 'ENOENT') console.error(`[local-db] 读取文档目录失败: ${e.message}`)
-  }
-  for (const name of names) {
-    if (!name.endsWith('.json')) continue // 跳过 .DS_Store、残留 .tmp 等
-    let parsed
-    try {
-      parsed = JSON.parse(fs.readFileSync(path.join(dbDir(), name), 'utf8'))
-    } catch (e) {
-      console.error(`[local-db] 跳过无法解析的文档文件 ${name}: ${e.message}`)
-      continue
-    }
-    if (!parsed || typeof parsed._id !== 'string') continue
+  for (const entry of listDocFiles()) {
+    const parsed = entry.doc
     if (prefix && !parsed._id.startsWith(prefix)) continue
+    // 同一个 `_id` 只返回一份（规范名那份优先）：名字不规范的历史文件会在
+    // repairDocFileNames() 里被收敛，这里再做一层去重，避免它短暂暴露成两份。
     if (seen.has(parsed._id)) continue
     seen.add(parsed._id)
     docs.push(clone(parsed))
@@ -397,6 +510,8 @@ module.exports = {
   dataDir,
   migrateLegacyDataDir,
   dataDirHasData,
+  canonicalDocName,
+  repairDocFileNames,
   dbDir,
   flushNow,
   MAX_DOC_BYTES,

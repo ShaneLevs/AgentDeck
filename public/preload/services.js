@@ -13,6 +13,13 @@ try {
   } catch (e) {
     console.error("[db-migrate] 启动期迁移失败", e);
   }
+  // 改名只改 _id，文件名要跟着搬：把目录里名字与 _id 不匹配的历史文件归一到规范名，
+  // 否则 allDocs() 会把旧文件名当成第二份文档读出来。幂等，跑一次即可。
+  try {
+    require("./services/local-db").repairDocFileNames();
+  } catch (e) {
+    console.error("[local-db] 文档文件名归一失败", e);
+  }
   if (typeof window !== "undefined") {
     window.agentdeckDb = require("./services/renderer-db").createRendererDb(localDb.db);
   }
