@@ -29,7 +29,7 @@ docs/         # 架构文档
 
 1. **CCSwitch → CCConfig（1.x）**：只换产品名，内部标识（数据目录 `~/.ccswitch`、`ccswitch_*` 文档、`CCSWITCH_*` 环境变量、crate 名）全部保留，迁移只在同一套旧标识内部做。
 2. **CCConfig → AgentDeck（2.x）**：仍然只换显示名。数据目录、文档 ID、环境变量、bundle identifier 继续用 `ccconfig`，以免老用户数据孤儿化。这个决定在 3.0.0 作废。
-3. **AgentDeck（3.0.0）**：内部标识也一起换。数据目录 `~/.ccconfig` → `~/.agentdeck`，文档 ID `ccconfig_*` → `agentdeck_*`，环境变量 `CCCONFIG_*` → `AGENTDECK_*`，bundle identifier `com.shanelevs.ccconfig` → `com.shanelevs.agentdeck`，crate / 可执行文件名 `ccconfig` → `agentdeck`，`window.ccconfigDb` → `window.agentdeckDb`，IPC、事件名、日志前缀、托盘 id、MCP client 名同步换掉。
+3. **AgentDeck（3.0.0）**：内部标识也一起换。数据目录 `~/.ccconfig` → `~/.agentdeck`，文档 ID `ccconfig_*` → `agentdeck_*`，**磁盘文件名** `ccconfig_*-<hash>.json` → `agentdeck_*-<hash>.json`，环境变量 `CCCONFIG_*` → `AGENTDECK_*`，bundle identifier `com.shanelevs.ccconfig` → `com.shanelevs.agentdeck`，crate / 可执行文件名 `ccconfig` → `agentdeck`，`window.ccconfigDb` → `window.agentdeckDb`，IPC、事件名、日志前缀、托盘 id、MCP client 名同步换掉。三者（目录、ID、文件名）在 3.0.0 首次启动时一起迁完，之后所有读取只按 `agentdeck` 命名。
 
 3.0.0 的可见后果（Release Notes 里也写了）：bundle id 变了，Tauri updater 按 identifier 匹配，2.x 装不上 3.0.0，必须手动下载 dmg 覆盖安装；macOS 要重新授予「完全磁盘访问权限」；开机自启项由迁移重建，失败时用户手动开关一次；旧版 uTools 插件读不到新桌面版的数据（目录硬切，不留软链）。
 
@@ -60,12 +60,13 @@ docs/         # 架构文档
   - 显式 `AGENTDECK_DATA_DIR`（或旧名回退）优先，此时完全不做目录搬迁。
   - 幂等：目标已有真实 `db/` 时第二次启动既不挪、也不迁。
 - **文档 ID**：`db-migrate.js` 的 `RENAME_STAGES` 依次跑 `ccswitch_* → ccconfig_* → agentdeck_*`。逐条 `put` 新 ID、删旧 ID；目标 ID 已存在时不覆盖、只删旧档；单条失败记日志继续下一条。
+- **文档文件名**：本地库文件名由 `_id` 派生（`<slug>-<sha1(id) 前 12 位>.json`，见 `local-db.js` 的 `canonicalDocName`）。`put` / `putForce` 写完后会调用 `dropStaleFiles()` 删掉同一 `_id` 的其他文件名，`remove` 删该 `_id` 的全部文件；启动期 `services.js` 在迁移之后再跑一次 `repairDocFileNames()`，把历史遗留的「文件名与 `_id` 不匹配」文件归一到规范名（目标名已存在时保留规范名那份、丢弃另一份）。这样 `allDocs()` 不会把旧 `ccconfig_*.json` 当成第二份文档读回来，磁盘上也不会双份并存。
 - **密文**：旧格式 `<iv>:<ct>` 与固定盐 `v2:<iv>:<ct>` 都迁移为 `v3:<iv>:<ct>`。`v3` 的 32 字节密钥随机生成在本机 `~/.agentdeck/crypto.key`（0600，不进入同步库）；密文带版本前缀而不是「逐把钥匙试解」：AES-CBC 用错钥匙解密有约 1/256 概率填充合法，会静默返回乱码。
   - **读路径绝不创建密钥**：`crypto.js` 的 `decrypt()` 缺密钥时抛 `code === 'ENOKEY'`，`readKey()` 同理，`tryReadKey()` 返回 `null`。只有真正要加密时（`encrypt()` → `createKey()`）或显式 `ensureCurrentKey()` 才 `mkdir` + 写 `crypto.key`。展示类读路径用 `decryptSafe()`（缺钥给空串并告警一次）。
   - **根因**：旧版 `decrypt()` 调 `readOrCreateKey()`，任何一次只读探测都会在空的 `~/.agentdeck` 里钉一把 `crypto.key`，随后数据目录迁移把「目标已存在」当成「用户已经跑过新版」而跳过，升级后配置、统计、订阅全空。`dispatch.js` 的 `syncClaudeRouterEnv()` 缺密钥时直接放弃本次同步，不把空串写进 `settings.json`。
 - **uTools 云端旧档**：`db-import.js` 的 `importLegacyCloudDocs()` 把云端残留的 `ccconfig_*` 可移植文档（供应商、MCP、Claude 配置、group_order、extra_field_keys）以新 ID 单向写进本地库，不写回云端、不删云端旧档，用 `agentdeck_utools_import_v2` 标记守住一次。
 
-冒烟测试：`node tests/smoke-db-migrate-test.cjs`（前缀迁移 + 密文换盐）、`node tests/smoke-db-migrate-rename-test.cjs`（`ccconfig_* → agentdeck_*` 专项）、`node tests/smoke-datadir-migrate-test.cjs`（目录搬迁：残壳、残壳挪不开、已有数据、幂等）、`node tests/smoke-crypto-readonly-test.cjs`（空 HOME 读密钥零副作用）、`node tests/smoke-db-import-test.cjs`（宿主库导入）。桌面版的数据目录状态机另有 Rust 单测 `cargo test --bin agentdeck data_dir_tests`。
+冒烟测试：`node tests/smoke-db-migrate-test.cjs`（前缀迁移 + 密文换盐）、`node tests/smoke-db-migrate-rename-test.cjs`（`ccconfig_* → agentdeck_*` 专项）、`node tests/smoke-datadir-migrate-test.cjs`（目录搬迁：残壳、残壳挪不开、已有数据、幂等）、`node tests/smoke-doc-filename-test.cjs`（文件名与 `_id` 一致、旧文件名清理、`remove` 兜底）、`node tests/smoke-crypto-readonly-test.cjs`（空 HOME 读密钥零副作用）、`node tests/smoke-db-import-test.cjs`（宿主库导入）。桌面版的数据目录状态机另有 Rust 单测 `cargo test --bin agentdeck data_dir_tests`。
 
 ### 共享本地数据库（uTools + 桌面版）
 
