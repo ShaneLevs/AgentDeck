@@ -8,7 +8,7 @@ const { pathToFileURL } = require('node:url')
 
 const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', rel), 'utf8'))
 const data = readJson('src/data/modelPresets.json')
-const brandData = readJson('src/data/modelBrands.json')
+const brandData = readJson('shared/modelBrands/brandData.json')
 
 // 取某系列最新（releaseDate 最大）的一条，用于替代写死版本号
 const newestOf = (predicate) =>

@@ -120,6 +120,8 @@
 }
 .common-test-model { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .common-test-model-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* 图标固定宽高，名字负责截断 */
+.common-test-model-mark { flex: 0 0 auto; }
 .common-test-model-name {
   font-size: 13px;
   color: var(--td-text-color-primary);

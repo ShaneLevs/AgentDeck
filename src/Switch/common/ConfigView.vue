@@ -139,6 +139,10 @@ const buildTestRows = (provider) =>
     error: '',
   }));
 
+// 测试列表的模型图标：仍在同一个供应商上下文里，口径与供应商卡的模型行一致（16px）。
+const testProvider = computed(() => providers.value.find((p) => p.name === testProviderName.value) || null);
+const modelTestMark = (item) => modelBrandFor(item && item.id, testProvider.value);
+
 const openTestDialog = (provider) => {
   // 重新打开时丢弃旧弹窗仍在途的结果
   testSession.value += 1;
@@ -665,6 +669,13 @@ onMounted(refresh);
           >
             <div class="common-test-model">
               <div class="common-test-model-head">
+                <BrandMark
+                  v-if="modelTestMark(item)"
+                  :brand="modelTestMark(item)"
+                  :name="item.name || item.id"
+                  :size="16"
+                  class="common-test-model-mark"
+                />
                 <span class="common-test-model-name">{{ item.name || item.id }}</span>
                 <Tag size="small" variant="outline">{{ item.api }}</Tag>
               </div>

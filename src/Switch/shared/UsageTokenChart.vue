@@ -10,6 +10,8 @@ import { useI18n } from "vue-i18n";
 import { Empty } from "tdesign-vue-next";
 import { agentLabel, AGENT_META } from "../../composables/agentMeta";
 import { useUnitFormat } from "../../composables/useUnitFormat";
+import BrandMark from "../../components/BrandMark.vue";
+import { modelBrandFromName } from "../../utils/modelBrands";
 
 const { t, locale } = useI18n();
 const { formatStat } = useUnitFormat();
@@ -44,9 +46,13 @@ const formatExact = (num) =>
 const categoryLabel = (key) => (props.dimension === "agent" ? agentLabel(key) : key);
 
 // 图例左侧标识：按 Agent 维度时用该 Agent 的图标（agentMeta 里的静态资源），
-// 模型维度与「其他」聚合行仍用颜色方块（模型没有图标）。
+// 模型维度先保留堆叠色标，再补一个品牌图标；「其他」聚合行与无品牌模型只有色标。
 const legendIconOf = (key) =>
   props.dimension === "agent" ? AGENT_META[key]?.icon || "" : "";
+
+// 模型维度的品牌图标：只按名字判定（exact / alias），与统计页 / 托盘同一口径。
+const modelMarkOf = (key) =>
+  props.dimension === "model" && key !== OTHER_KEY ? modelBrandFromName(key) : null;
 
 // ==================== 时间分桶 ====================
 const weekKeyOf = (dateStr) => {
@@ -363,6 +369,13 @@ watch(
           <template v-if="focusSegment">
             <div class="token-chart-tip-line">
               <span class="token-chart-tip-dot" :style="{ background: focusSegment.color }"></span>
+              <BrandMark
+                v-if="modelMarkOf(focusSegment.key)"
+                :brand="modelMarkOf(focusSegment.key)"
+                :name="focusSegment.label"
+                :size="14"
+                class="token-chart-tip-mark"
+              />
               <span class="token-chart-tip-name">{{ focusSegment.label }}</span>
               <span class="token-chart-tip-value">{{ formatExact(focusSegment.tokens) }}</span>
             </div>
@@ -374,6 +387,13 @@ watch(
               class="token-chart-tip-line"
             >
               <span class="token-chart-tip-dot" :style="{ background: seg.color }"></span>
+              <BrandMark
+                v-if="modelMarkOf(seg.key)"
+                :brand="modelMarkOf(seg.key)"
+                :name="seg.label"
+                :size="14"
+                class="token-chart-tip-mark"
+              />
               <span class="token-chart-tip-name">{{ seg.label }}</span>
               <span class="token-chart-tip-value">{{ formatExact(seg.tokens) }}</span>
             </div>
@@ -403,7 +423,16 @@ watch(
           :src="legendIconOf(row.key)"
           :alt="row.label"
         />
-        <span v-else class="token-chart-legend-dot" :style="{ background: row.color }"></span>
+        <template v-else>
+          <span class="token-chart-legend-dot" :style="{ background: row.color }"></span>
+          <BrandMark
+            v-if="modelMarkOf(row.key)"
+            :brand="modelMarkOf(row.key)"
+            :name="row.label"
+            :size="14"
+            class="token-chart-legend-mark"
+          />
+        </template>
         <div class="token-chart-legend-main">
           <div class="token-chart-legend-head">
             <span class="token-chart-legend-name" :title="row.label">{{ row.label }}</span>
@@ -574,6 +603,12 @@ watch(
   object-fit: contain;
 }
 
+/* 模型维度的品牌图标：固定在色标右侧，不参与收缩，避免窄图例里被压扁 */
+.token-chart-legend-mark {
+  flex: 0 0 auto;
+  margin-top: 3px;
+}
+
 .token-chart-legend-main {
   flex: 1;
   min-width: 0;
@@ -663,6 +698,11 @@ watch(
   height: 8px;
   border-radius: 2px;
   flex-shrink: 0;
+}
+
+/* 浮层同样保留颜色圆点（堆叠色标），品牌图标是额外信息 */
+.token-chart-tip-mark {
+  flex: 0 0 auto;
 }
 
 .token-chart-tip-name {

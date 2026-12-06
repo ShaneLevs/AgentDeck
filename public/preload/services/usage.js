@@ -3,6 +3,7 @@
 
 const db = require('./db')
 const { getNativeId } = require('./config')
+const modelBrands = require('./model-brands')
 
 // 日期键必须是「本地日期」：热力图按本地日期铺格子，而各 agent 的日期口径有两套——
 // Claude / Pi 取 ISO 字符串的 UTC 日期，Kimi / MiniMax / Cline / Grok / omp 取本地日期。
@@ -323,16 +324,23 @@ const readAgentUsageFromHistory = (agent) => {
 // 桌面版托盘弹窗：只回最近 N 天、按模型 / Agent 拆好的 Token 用量。
 // 统计口径与「通用统计」柱状图一致（模型 = input + output + cacheRead + cacheCreation，
 // Agent = 该 agent 当天的 tokens），页面直接画柱，不再传 365 天全量贡献。
+// 模型名同时给出 markKey（命中品牌时的 logo id）与本次用到的 logos 字典：
+// 托盘是原生 JS，拿不到渲染层的品牌解析，判定统一走 shared/modelBrands。
 const readCommonUsageForTray = (days = 60) => {
   const range = Math.max(1, Math.min(365, Number(days) || 60))
   const { contributions } = readAllAgentUsage()
-  return contributions.slice(-range).map((day) => {
+  const brands = []
+  const rows = contributions.slice(-range).map((day) => {
     const models = []
     for (const [name, m] of Object.entries(day.models || {})) {
       const tokens =
         (m.inputTokens || 0) + (m.outputTokens || 0) +
         (m.cacheReadTokens || 0) + (m.cacheCreationTokens || 0)
-      if (tokens > 0) models.push([name, tokens])
+      if (tokens > 0) {
+        const brand = modelBrands.modelBrandFromName(name)
+        if (brand) brands.push(brand)
+        models.push([name, tokens, modelBrands.markKeyOf(brand)])
+      }
     }
     const agents = []
     for (const [id, group] of Object.entries(day.agentModels || {})) {
@@ -340,6 +348,7 @@ const readCommonUsageForTray = (days = 60) => {
     }
     return { date: day.date, models, agents }
   })
+  return { days: rows, logos: modelBrands.logosFor(brands) }
 }
 
 module.exports = { localDayKey, emptyContributions, fillEmptyContributions, calculateStats, saveAgentUsage, readAgentUsage, readAgentUsageFromHistory, readAllAgentUsage, readCommonUsageForTray }

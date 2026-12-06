@@ -59,3 +59,6 @@ release/
 website/node_modules
 website/.vitepress/cache
 website/.vitepress/dist
+
+# 像素取证垫片（本地验证用，不入库）
+.pixel-mock/

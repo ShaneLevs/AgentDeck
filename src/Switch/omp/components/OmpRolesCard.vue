@@ -3,6 +3,8 @@ import { ref, computed, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { Card, Button, Tag, Space, Dropdown, Dialog, Select, MessagePlugin, Popconfirm } from "tdesign-vue-next";
 import { EditIcon, AddIcon, DeleteIcon } from "tdesign-icons-vue-next";
+import BrandMark from "../../../components/BrandMark.vue";
+import { modelBrandFor } from "../../../utils/modelBrands";
 
 // omp 模型角色（config.yml · modelRoles）：已配置角色展示 + 添加/编辑/删除。
 // 组件自持角色数据，父组件刷新时通过 ref 调 load()；加载失败经 load-error 上抛。
@@ -100,6 +102,14 @@ const roleDisplays = computed(() => {
   }
   return map;
 });
+
+// 角色模型图标：有供应商就带上下文（与模型行同一口径），只有名字时按名字判定。
+const roleBrand = (role) => {
+  const display = roleDisplays.value[role];
+  if (!display || !display.model) return null;
+  const provider = display.provider ? props.providers.find((p) => p.name === display.provider) : null;
+  return modelBrandFor(display.model, provider || (display.provider ? { name: display.provider } : null));
+};
 
 const onAddRole = (data) => {
   const role = typeof data === "object" ? data.value : data;
@@ -204,7 +214,16 @@ onMounted(load);
         <code class="omp-role-code">{{ role }}</code>
       </Space>
       <Space size="8px" align="center" class="omp-role-model">
-        <span class="omp-role-model-name">{{ roleDisplays[role]?.modelName }}</span>
+        <span class="omp-role-model-label">
+          <BrandMark
+            v-if="roleBrand(role)"
+            :brand="roleBrand(role)"
+            :name="roleDisplays[role]?.modelName || roleDisplays[role]?.model"
+            :size="14"
+            class="omp-role-model-mark"
+          />
+          <span class="omp-role-model-name">{{ roleDisplays[role]?.modelName }}</span>
+        </span>
         <span class="omp-role-model-ref mono">{{ roleDisplays[role]?.provider }}/{{ roleDisplays[role]?.model }}</span>
         <Tag v-if="roleDisplays[role]?.level" size="small" theme="warning" variant="light">{{ roleDisplays[role].level }}</Tag>
       </Space>

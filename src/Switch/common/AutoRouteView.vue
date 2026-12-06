@@ -1,13 +1,16 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from "vue";
 import { useI18n } from "vue-i18n";
-import { MessagePlugin, Button, Switch, Tag, Tooltip, Dialog, CheckboxGroup, Checkbox, Input, Cascader, RadioGroup, RadioButton, Select } from "tdesign-vue-next";
+import { MessagePlugin, Button, Switch, Tag, Tooltip, Dialog, CheckboxGroup, Checkbox, Input, RadioGroup, RadioButton, Select } from "tdesign-vue-next";
 import { CopyIcon, SendIcon, AddIcon, DeleteIcon, ChevronDownIcon, DragMoveIcon, InfoCircleIcon, RefreshIcon } from "tdesign-icons-vue-next";
 import { useAutoRouteStatus } from "../../composables/useAutoRouteStatus";
 import { useAgentVisibility } from "../../composables/useAgentVisibility";
 import { usePageRefresh } from "../../composables/usePageRefresh";
 import { useUnitFormat } from "../../composables/useUnitFormat";
 import { agentLabel } from "../../composables/agentMeta";
+import { modelBrandFor, modelBrandFromName } from "../../utils/modelBrands";
+import ModelCascader from "../../components/ModelCascader.vue";
+import BrandMark from "../../components/BrandMark.vue";
 import "./styles/AutoRouteView.css";
 
 const { t } = useI18n();
@@ -217,7 +220,8 @@ const routeTargetLabel = (providerName, modelId) => {
 };
 
 // 供应商 → 模型 两级级联选项，直连多选与映射目标单选共用；
-// 没有模型的供应商不出现（否则会渲染成一个可选却无模型 ID 的父节点）
+// 没有模型的供应商不出现（否则会渲染成一个可选却无模型 ID 的父节点）。
+// brand 只给模型节点：供应商父节点与映射别名都不显示图标。
 const routeOptions = computed(() =>
   providers.value
     .filter((p) => (p.models || []).length > 0)
@@ -227,9 +231,19 @@ const routeOptions = computed(() =>
       children: (p.models || []).map((m) => ({
         label: modelOptionLabel(m),
         value: `${p.name}::${m.id}`,
+        brand: modelBrandFor(m.id, p),
+        markName: m.name || m.id,
       })),
     }))
 );
+
+// value → 品牌：映射目标输入框里只剩 "供应商::模型ID"，用它反查所属供应商再判定。
+const routeBrandOf = (value) => {
+  const [providerName, modelId] = String(value || "").split("::");
+  if (!providerName || !modelId) return null;
+  const provider = providers.value.find((item) => item.name === providerName);
+  return modelBrandFor(modelId, provider || { name: providerName });
+};
 
 // 模型级联的选项来自通用配置的供应商主数据，可能在其他页签里刚改过
 const loadProviders = () => {
@@ -714,6 +728,10 @@ const fmtElapsed = (ms) => {
 };
 // 映射日志展示用户在下拉框里看到的完整目标路径；直连模式仍展示网关实际使用的模型 ID
 const logModelLabel = (log) => (log.alias ? routeTargetLabel(log.provider, log.model) : log.model || "-");
+// 模型列的品牌：有 log.provider 就带供应商上下文；映射别名（log.alias）本身不是模型，不显示图标。
+// modelBrandFor 自带按「ID + 供应商」的缓存，500ms 轮询同一批日志不会重复计算。
+const logModelBrand = (log) => (log.model ? modelBrandFor(log.model, log.provider ? { name: log.provider } : null) : null);
+const logModelName = (log) => log.model || "";
 
 const fmtTokensK = (n) => formatStat(n, { decimals: 1, trimZero: true });
 const fmtPct = (ratio) => {
@@ -920,7 +938,7 @@ onUnmounted(() => {
       <template v-if="!isMappingMode">
         <div class="autoroute-form-row">
           <span class="autoroute-label">{{ t('commonApp.autoRoute.gatewayModels') }}</span>
-          <Cascader
+          <ModelCascader
             v-model="selectionKeys"
             :options="routeOptions"
             multiple
@@ -965,8 +983,8 @@ onUnmounted(() => {
               @change="(val) => onAliasChange(i, val)"
             />
             <span class="autoroute-mapping-arrow">→</span>
-            <Cascader
-              :value="mappingTargets(m)[0].provider && mappingTargets(m)[0].modelId ? `${mappingTargets(m)[0].provider}::${mappingTargets(m)[0].modelId}` : undefined"
+            <ModelCascader
+              :model-value="mappingTargets(m)[0].provider && mappingTargets(m)[0].modelId ? `${mappingTargets(m)[0].provider}::${mappingTargets(m)[0].modelId}` : undefined"
               :options="routeOptions"
               size="small"
               filterable
@@ -1054,8 +1072,8 @@ onUnmounted(() => {
                   @pointerdown="startModelDrag($event, i, mi)"
                   @keydown="onModelIndexKeydown($event, i, mi, rowTargets(m, i).length)"
                 >{{ mi + 1 }}</span>
-                <Cascader
-                  :value="target.provider && target.modelId ? `${target.provider}::${target.modelId}` : undefined"
+                <ModelCascader
+                  :model-value="target.provider && target.modelId ? `${target.provider}::${target.modelId}` : undefined"
                   :options="routeOptions"
                   size="small"
                   filterable
@@ -1207,7 +1225,16 @@ onUnmounted(() => {
           <div class="autoroute-log-route">
             <span v-if="log.alias" class="autoroute-log-alias" :title="t('commonApp.autoRoute.mappingTitle', { alias: log.alias, model: logModelLabel(log) })">{{ log.alias }}</span>
             <span v-if="log.alias" class="autoroute-log-arrow">→</span>
-            <span class="autoroute-log-model" :title="logModelLabel(log)" :class="{ 'is-mapped-target': log.alias }">{{ logModelLabel(log) }}</span>
+            <span class="autoroute-log-model" :title="logModelLabel(log)" :class="{ 'is-mapped-target': log.alias }">
+              <BrandMark
+                v-if="logModelBrand(log)"
+                :brand="logModelBrand(log)"
+                :name="logModelName(log)"
+                :size="14"
+                class="autoroute-log-model-mark"
+              />
+              <span class="autoroute-log-model-text">{{ logModelLabel(log) }}</span>
+            </span>
           </div>
           <span v-if="log.passthrough" class="autoroute-log-flag">{{ t('commonApp.autoRoute.passthrough') }}</span>
           <Tag v-if="log.switches" size="small" variant="light" theme="warning">{{ t('commonApp.autoRoute.switchedTimes', { count: log.switches }) }}</Tag>

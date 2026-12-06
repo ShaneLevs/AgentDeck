@@ -243,14 +243,81 @@ async function main() {
   ok(rustSource.includes('fn settle_mini_dock'), 'Rust 在拖动停止后吸附屏幕边缘')
   ok(rustSource.includes('fn place_mini_docked'), 'Rust 在贴边后保持贴住原边缘')
 
-  console.log('\n7. 桌面 / 旧宿主降级')
+  console.log('\n7. 托盘模型图标契约')
+  // 面板是原生 JS，拿不到渲染层的品牌解析：网关清单与用量都必须自带 markKey，
+  // 并附一次本次出现的 logos，避免整包 200KB 图标每次都传。
+  const routePayload = panel.SERVICE_METHODS.has('getGatewayRouteOptions')
+  ok(routePayload === true, '网关清单仍在托盘白名单里')
+  // 直接验 preload 的返回结构（临时 HOME，绝不碰真实配置）
+  const common = require('../public/preload/services/common')
+  const db2 = require('../public/preload/services/db')
+  db2.put({
+    _id: 'ccconfig_common_providers',
+    data: {
+      providers: [
+        {
+          name: 'DeepSeek 官方',
+          baseUrl: 'https://api.deepseek.com',
+          api: 'openai-completions',
+          apiKey: '',
+          models: [
+            { id: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro', contextWindow: 128000 },
+            { id: 'flash', name: 'flash', contextWindow: 0 },
+          ],
+        },
+      ],
+    },
+  })
+  const options = common.getGatewayRouteOptions()
+  ok(Array.isArray(options.providers) && options.providers.length === 1, '网关清单返回供应商数组')
+  const models = (options.providers[0] && options.providers[0].models) || []
+  ok(models.length === 2, '模型清单保留全部模型')
+  ok(models.every((m) => Object.prototype.hasOwnProperty.call(m, 'markKey')), '每个模型都带 markKey 字段')
+  const hit = models.find((m) => m.id === 'deepseek-v4-pro')
+  const alias = models.find((m) => m.id === 'flash')
+  ok(!!hit && hit.markKey === 'deepseek', `命中品牌的模型给出 logo id（实际 ${hit && hit.markKey}）`)
+  ok(!!alias && alias.markKey === '', `未命中的模型 markKey 为空串（实际 ${JSON.stringify(alias && alias.markKey)}）`)
+  ok(!!options.logos && typeof options.logos === 'object', '响应附 logos 字典')
+  ok(
+    Object.keys(options.logos || {}).sort().join(',') === [...new Set(models.map((m) => m.markKey).filter(Boolean))].sort().join(','),
+    'logos 只包含被引用的 key',
+  )
+  ok(!!options.logos[hit.markKey] && /\S/.test(options.logos[hit.markKey].body || ''), 'logos 里的条目带 SVG body')
+  ok(!!options.logos[hit.markKey] && /\S/.test(options.logos[hit.markKey].viewBox || ''), 'logos 里的条目带 viewBox')
+
+  // 用量：模型维度每行带 markKey（三元组 [名字, tokens, markKey]），并附 logos
+  const usage = require('../public/preload/services/usage')
+  const today = usage.localDayKey(new Date())
+  usage.saveAgentUsage('claude', [
+    {
+      date: today,
+      tokens: 1200,
+      inputTokens: 1000,
+      outputTokens: 200,
+      models: { 'claude-sonnet-4-6': { inputTokens: 1000, outputTokens: 200 } },
+    },
+  ])
+  const tray = usage.readCommonUsageForTray(7)
+  ok(tray && Array.isArray(tray.days), '用量返回 { days, logos } 结构')
+  ok(tray && !!tray.logos && typeof tray.logos === 'object', '用量响应附 logos 字典')
+  const modelRows = tray.days.flatMap((d) => d.models)
+  ok(modelRows.length > 0, '用量里有模型行')
+  ok(modelRows.every((row) => row.length === 3), '模型行是 [名字, tokens, markKey]')
+  const knownRow = modelRows.find((row) => row[0] === 'claude-sonnet-4-6')
+  ok(!!knownRow && knownRow[2] === 'anthropic', `按名字命中时给出 logo id（实际 ${knownRow && knownRow[2]}）`)
+  ok(
+    modelRows.every((row) => row[2] === '' || Object.keys(tray.logos).includes(row[2])),
+    '用量 logos 覆盖被引用的 markKey',
+  )
+
+  console.log('\n8. 桌面 / 旧宿主降级')
   globalThis.__CCCONFIG_DESKTOP__ = true
   ok(support.isSupported() === false, '桌面 sidecar 不注册快捷面板')
   delete globalThis.__CCCONFIG_DESKTOP__
   delete global.window.utools.createBrowserWindow
   ok(support.isSupported() === false, '缺少 createBrowserWindow 时降级')
 
-  console.log('\n8. 入口注册不被生命周期回调覆盖')
+  console.log('\n9. 入口注册不被生命周期回调覆盖')
   const servicesSource = fs.readFileSync(path.join(__dirname, '../public/preload/services.js'), 'utf8')
   const appSource = fs.readFileSync(path.join(__dirname, '../src/App.vue'), 'utf8')
   ok((servicesSource.match(/window\.utools\.onPluginEnter\(/g) || []).length === 1, 'preload 只注册一个 onPluginEnter')

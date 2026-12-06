@@ -35,6 +35,16 @@
 }
 /* Space 子项可收缩，保证模型名/引用 ellipsis 生效 */
 .omp-role-model .t-space-item { min-width: 0; overflow: hidden; }
+/* 图标与名字成组：图标固定宽高，名字负责省略 */
+.omp-role-model-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.omp-role-model-mark { flex: 0 0 auto; }
+
 .omp-role-model-name {
   font-size: 13px;
   font-weight: 500;

@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("./crypto");
 const { t } = require("./i18n");
+const modelBrands = require("./model-brands");
 const { isDirEntry, countEntries, rmEntry } = require("./fs-utils");
 const { assertSkillName, assertPathInside } = require("./path-guard");
 const {
@@ -139,18 +140,27 @@ const readCommonProviders = () => {
 
 // 托盘弹窗的网关配置只需要供应商名与模型清单：单独出一份脱敏结构，
 // 不让解密后的 apiKey 跟着 readCommonProviders 走一遍本地 HTTP。
+// 模型带 markKey（命中品牌时的 logo id，未命中为空串），响应附一次本次用到的 logos，
+// 避免整包 200KB 图标每次都传。判定与渲染层共用 shared/modelBrands。
 const getGatewayRouteOptions = () => {
   const { providers } = readCommonProviders();
-  return providers
+  const brands = [];
+  const routes = providers
     .filter((p) => (p.models || []).length > 0)
     .map((p) => ({
       name: p.name,
-      models: (p.models || []).map((m) => ({
-        id: m.id,
-        name: m.name || m.id,
-        contextWindow: Number(m.contextWindow) || 0,
-      })),
+      models: (p.models || []).map((m) => {
+        const brand = modelBrands.modelBrandFor(m.id, p);
+        if (brand) brands.push(brand);
+        return {
+          id: m.id,
+          name: m.name || m.id,
+          contextWindow: Number(m.contextWindow) || 0,
+          markKey: modelBrands.markKeyOf(brand),
+        };
+      }),
     }));
+  return { providers: routes, logos: modelBrands.logosFor(brands) };
 };
 
 const writeCommonProviders = (data) => {
