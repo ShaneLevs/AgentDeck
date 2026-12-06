@@ -162,11 +162,9 @@ let _done = false
  */
 const migrateLegacyData = () => {
   if (_done) return { docIds: 0, ciphertexts: 0, skipped: true }
-  try {
-    crypto.ensureCurrentKey()
-  } catch (e) {
-    console.error('[db-migrate] 初始化本机密钥失败', e)
-  }
+  // 这里刻意不预建密钥：只有 migrateCiphertexts 真需要把旧密文换成 v3 时，
+  // crypto.encrypt() 才会落盘 crypto.key。否则空目录里会凭空多出一把密钥，
+  // 而那个「只有 crypto.key 的残壳」会挡住真正的数据目录迁移（升级后看到空库）。
   _done = true
   let docIds = 0
   let ciphertexts = 0
