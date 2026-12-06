@@ -1,5 +1,5 @@
 // 品牌图标冒烟测试：锁住「生成产物真的能画出像素」这件事。
-// 只读已提交的 src/data/modelBrands.json，不渲染、不联网。
+// 只读已提交的 shared/modelBrands/brandData.json，不渲染、不联网。
 //
 // 背景（实测）：
 //   A. 上游把颜色写在根 <svg fill="currentColor"> 上，旧 sanitizeSvg 只保留 <svg> 内部，
@@ -14,7 +14,7 @@ const { pathToFileURL } = require('node:url')
 
 const ROOT = path.join(__dirname, '..')
 const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8'))
-const brandData = readJson('src/data/modelBrands.json')
+const brandData = readJson('shared/modelBrands/brandData.json')
 const presetData = readJson('src/data/modelPresets.json')
 
 const GROUP = /^<g ([^>]*)>/

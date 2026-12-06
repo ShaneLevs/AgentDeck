@@ -130,10 +130,22 @@
 }
 
 .usage-model-row-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 14px;
   font-weight: 500;
   color: var(--td-text-color-primary);
   min-width: 120px;
+}
+
+.usage-model-row-mark { flex: 0 0 auto; }
+
+.usage-model-row-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .usage-model-row-stats {

@@ -12,6 +12,8 @@ import {
 } from "tdesign-icons-vue-next";
 import ContributionGrid from "./ContributionGrid.vue";
 import UsageTokenChart from "./UsageTokenChart.vue";
+import BrandMark from "../../components/BrandMark.vue";
+import { modelBrandFromName } from "../../utils/modelBrands";
 import { usePageRefresh } from "../../composables/usePageRefresh";
 import { useUnitFormat } from "../../composables/useUnitFormat";
 import { modelTokensOf } from "../../composables/usageTokens";
@@ -371,7 +373,16 @@ defineExpose({ loadData });
             <div class="usage-model-bar" :style="{ width: (model.tokens / maxModelTokens * 100) + '%' }"></div>
           </div>
           <div class="usage-model-row-content">
-            <span class="usage-model-row-name">{{ model.name }}</span>
+            <span class="usage-model-row-name">
+              <BrandMark
+                v-if="modelBrandFromName(model.name)"
+                :brand="modelBrandFromName(model.name)"
+                :name="model.name"
+                :size="16"
+                class="usage-model-row-mark"
+              />
+              <span class="usage-model-row-name-text">{{ model.name }}</span>
+            </span>
             <Space size="small" class="usage-model-row-stats">
               <span class="usage-model-stat">{{ formatStat(model.tokens) }} tokens</span>
               <span class="usage-model-stat-divider">|</span>

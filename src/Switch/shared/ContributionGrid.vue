@@ -4,6 +4,8 @@ import { useI18n } from "vue-i18n";
 import { agentLabel } from "../../composables/agentMeta";
 import { useUnitFormat } from "../../composables/useUnitFormat";
 import { modelTokensOf } from "../../composables/usageTokens";
+import BrandMark from "../../components/BrandMark.vue";
+import { modelBrandFromName } from "../../utils/modelBrands";
 
 const { t, locale } = useI18n();
 const { formatStat } = useUnitFormat();
@@ -318,7 +320,16 @@ const monthLabels = computed(() => {
               <span class="tip-group-total">{{ group.totalText }}</span>
             </div>
             <div v-for="m in group.lines" :key="m.name" class="tip-line tip-line-grouped">
-              <span class="tip-name">{{ m.name }}</span>
+              <span class="tip-name-wrap">
+                <BrandMark
+                  v-if="modelBrandFromName(m.name)"
+                  :brand="modelBrandFromName(m.name)"
+                  :name="m.name"
+                  :size="12"
+                  class="tip-name-mark"
+                />
+                <span class="tip-name">{{ m.name }}</span>
+              </span>
               <span class="tip-detail">{{ lineText(m) }}</span>
             </div>
           </div>
@@ -326,7 +337,16 @@ const monthLabels = computed(() => {
         <!-- 单 agent 统计页：不分组，直接平铺 -->
         <template v-else>
           <div v-for="m in hoverModelLines" :key="m.name" class="tip-line">
-            <span class="tip-name">{{ m.name }}</span>
+            <span class="tip-name-wrap">
+              <BrandMark
+                v-if="modelBrandFromName(m.name)"
+                :brand="modelBrandFromName(m.name)"
+                :name="m.name"
+                :size="12"
+                class="tip-name-mark"
+              />
+              <span class="tip-name">{{ m.name }}</span>
+            </span>
             <span class="tip-detail">{{ lineText(m) }}</span>
           </div>
         </template>
@@ -542,10 +562,24 @@ const monthLabels = computed(() => {
   padding-left: 10px;
 }
 
-/* 模型名在窗口极窄时可以让位并省略，明细始终整行显示 */
+/* 模型名在窗口极窄时可以让位并省略，明细始终整行显示。
+   行高固定 1.8em：图标 12px，塞进同样行高，浮层高度不变。 */
+.tip-name-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.tip-name-mark {
+  flex: 0 0 auto;
+  height: 12px;
+}
+
 .tip-name {
   opacity: 0.7;
-  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

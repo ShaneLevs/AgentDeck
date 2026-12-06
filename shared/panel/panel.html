@@ -1260,6 +1260,30 @@
     border-radius: 2px;
     flex: none;
   }
+  /* 品牌图标：与主窗口一致的单色 SVG，跟随面板文字色；固定宽高不收缩 */
+  .brand-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    height: 12px;
+    width: 12px;
+    color: currentColor;
+    line-height: 1;
+  }
+  .brand-mark-svg {
+    height: 100%;
+    width: auto;
+    max-width: 100%;
+    display: block;
+  }
+  /* 网关模型清单 / 映射目标下拉的模型行图标稍大，与 13px 文字对齐 */
+  .picker-item .brand-mark,
+  .mapping-option .brand-mark,
+  .mapping-target .brand-mark {
+    height: 14px;
+    width: 14px;
+  }
   .legend-name {
     max-width: 108px;
     white-space: nowrap;
@@ -1669,6 +1693,23 @@
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
 
+  // 品牌图标：markKey 是 preload 解析出的 logo id，logos 是同一次响应附带的 SVG 子集。
+  // body 只来自本地打包的 brandData.json（生成期已过滤脚本 / 位图 / 硬编码颜色），
+  // 颜色统一 currentColor，暗色下跟随面板文字色；没有图标时返回空串，不出占位块。
+  // 宽度固定、不参与 flex 收缩，避免窄面板把图标压扁；名字仍可省略。
+  function brandMarkHtml(markKey, logos, name) {
+    if (!markKey) return ''
+    const mark = logos && logos[markKey]
+    if (!mark || !mark.body) return ''
+    const title = name ? ' title="' + esc(name) + '" aria-label="' + esc(name) + '"' : ' aria-hidden="true"'
+    return (
+      '<span class="brand-mark"' + title + ' role="img">' +
+        '<svg class="brand-mark-svg" viewBox="' + esc(mark.viewBox || '0 0 24 24') + '" fill="none"' +
+          ' xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">' + mark.body + '</svg>' +
+      '</span>'
+    )
+  }
+
   function invokeAction(action, args) {
     const bridge = adapter()
     if (!bridge || typeof bridge.invokeAction !== 'function') {
@@ -1763,6 +1804,10 @@
 
   // 网关配置：供应商 → 模型清单（不含 apiKey），只在托盘里做选择
   let routeOptions = []
+  // 品牌图标：logoId → { viewBox, body }。主窗口与这里共用 preload 的同一份解析，
+  // 页面只负责按 markKey 拼 SVG（body 来自本地打包数据，不是外部输入）。
+  let routeLogos = {}
+  let usageLogos = {}
   let selectedKeys = new Set()
   let modelPickerOpen = false
   let modelSearchText = ''
@@ -2081,6 +2126,7 @@
         return (
           '<button class="picker-item" type="button" data-model="' + esc(key) + '" title="' + esc(model.id) + '">' +
             '<span class="check' + (on ? ' on' : '') + '">' + (on ? '✓' : '') + '</span>' +
+            brandMarkHtml(model.markKey, routeLogos, model.name || model.id) +
             '<span class="picker-model-name">' + esc(model.name || model.id) + '</span>' +
           '</button>'
         )
@@ -2110,6 +2156,15 @@
     return model ? (model.name || model.id) : ''
   }
 
+  // 映射目标的图标：按供应商 + 模型 ID 查本次网关清单里的 markKey。
+  // 映射别名不是模型，这里只处理已选中的目标模型。
+  function targetMarkHtml(target) {
+    const provider = routeOptions.find((p) => p.name === target.provider)
+    const model = provider && (provider.models || []).find((m) => m.id === target.modelId)
+    if (!model) return ''
+    return brandMarkHtml(model.markKey, routeLogos, model.name || model.id)
+  }
+
   function targetPickerHtml(target, index, slot, query) {
     const groups = routeOptions
       .map((provider) => ({
@@ -2133,6 +2188,7 @@
               '<button class="mapping-option' + (current ? ' is-current' : '') + '" type="button"' +
                 ' data-pick="' + index + '" data-slot="' + slot + '" data-provider="' + esc(provider.name) + '"' +
                 ' data-model-id="' + esc(model.id) + '">' +
+                brandMarkHtml(model.markKey, routeLogos, model.name || model.id) +
                 '<span class="mapping-option-name">' + esc(model.name || model.id) + '</span>' +
                 (model.name && model.name !== model.id
                   ? '<span class="mapping-option-id">' + esc(model.id) + '</span>'
@@ -2179,6 +2235,7 @@
             '<button class="mapping-target' + (label ? ' has-value' : '') + '" type="button"' +
               ' data-target="' + index + '" data-slot="0"' +
               (label ? ' title="' + esc(target.provider + ' / ' + target.modelId) + '"' : '') + '>' +
+              (label ? targetMarkHtml(target) : '') +
               '<span class="mapping-target-name">' + esc(label || t('selectTarget')) + '</span>' +
               '<span class="chev" aria-hidden="true">›</span>' +
             '</button>' +
@@ -2205,6 +2262,7 @@
             '<button class="mapping-target' + (label ? ' has-value' : '') + '" type="button"' +
               ' data-target="' + index + '" data-slot="' + slot + '"' +
               (label ? ' title="' + esc(target.provider + ' / ' + target.modelId) + '"' : '') + '>' +
+              (label ? targetMarkHtml(target) : '') +
               '<span class="mapping-target-name">' + esc(label || t('selectTarget')) + '</span>' +
               '<span class="chev" aria-hidden="true">›</span>' +
             '</button>' +
@@ -2447,12 +2505,21 @@
     }
     if (!totals.size) return null
     const ranked = Array.from(totals.entries()).sort((a, b) => b[1] - a[1])
+    // 模型维度的 markKey 随每天的行一起回来（preload 已解析）；Agent 维度用 Agent 自己的图标，
+    // 「其他」聚合行没有品牌。
+    const markOf = new Map()
+    for (const day of days) {
+      for (const entry of day[pairKey()]) {
+        if (entry && entry[2] && !markOf.has(entry[0])) markOf.set(entry[0], entry[2])
+      }
+    }
     const categories = ranked.slice(0, MAX_CATEGORIES).map(([key, tokens], index) => ({
       key,
       label: categoryLabel(key),
       color: PALETTE[index % PALETTE.length],
       order: index,
       tokens,
+      markKey: usageDimension === 'model' ? markOf.get(key) || '' : '',
     }))
     const otherTokens = ranked.slice(MAX_CATEGORIES).reduce((sum, [, tokens]) => sum + tokens, 0)
     if (otherTokens > 0) {
@@ -2462,10 +2529,12 @@
         color: OTHER_COLOR,
         order: MAX_CATEGORIES,
         tokens: otherTokens,
+        markKey: '',
       })
     }
     const orderOf = new Map(categories.map((c) => [c.key, c.order]))
     const colorOf = new Map(categories.map((c) => [c.key, c.color]))
+    const markKeyOf = new Map(categories.map((c) => [c.key, c.markKey]))
     const maxTotal = days.reduce((max, day) => Math.max(max, dayTotal(day)), 0)
     const top = niceTop(maxTotal)
 
@@ -2485,6 +2554,7 @@
           label: categoryLabel(key),
           color: colorOf.get(key) || OTHER_COLOR,
           height: total > 0 ? (tokens / total) * 100 : 0,
+          markKey: markKeyOf.get(key) || '',
         }))
       return { date: day.date, total, height: top > 0 ? (total / top) * 100 : 0, segments }
     })
@@ -2558,6 +2628,7 @@
     chartLegend.innerHTML = data.categories.map((cat) => (
       '<span class="legend-chip" data-cat="' + esc(cat.key) + '">' +
         '<span class="legend-dot" style="background:' + cat.color + '"></span>' +
+        (cat.markKey ? brandMarkHtml(cat.markKey, usageLogos, cat.label) : '') +
         '<span class="legend-name" title="' + esc(cat.label) + '">' + esc(cat.label) + '</span>' +
         '<span class="legend-value">' + esc(fmtTokens(cat.tokens)) + '</span>' +
       '</span>'
@@ -2587,6 +2658,7 @@
       const lines = column.segments.slice(0, 4).map((seg) => (
         '<div class="tip-line">' +
           '<span class="tip-dot" style="background:' + seg.color + '"></span>' +
+          (seg.markKey ? brandMarkHtml(seg.markKey, usageLogos, seg.label) : '') +
           '<span class="tip-name">' + esc(seg.label) + '</span>' +
           '<span class="tip-value">' + esc(fmtTokens(seg.tokens)) + '</span>' +
         '</div>'
@@ -2602,6 +2674,7 @@
       '<span>' + esc(fmtTokens(column.total)) + '</span></div>' +
       '<div class="tip-line">' +
         '<span class="tip-dot" style="background:' + category.color + '"></span>' +
+        (category.markKey ? brandMarkHtml(category.markKey, usageLogos, category.label) : '') +
         '<span class="tip-name">' + esc(category.label) + '</span>' +
         '<span class="tip-value">' + esc(fmtTokens(seg ? seg.tokens : 0)) + '</span>' +
       '</div>' +
@@ -3000,8 +3073,14 @@
       config = results[1] || {}
       subs = Array.isArray(results[2]) ? results[2] : []
       scenes = results[3] || { scenes: [], activeId: '' }
-      routes = Array.isArray(results[4]) ? results[4] : []
-      usage = Array.isArray(results[5]) ? results[5] : []
+      // 网关清单与用量都附带本次用到的品牌图标子集（{ providers | days, logos }）；
+      // 兼容旧结构：直接返回数组时按空字典处理，页面照常渲染，只是没有图标。
+      const routePayload = results[4] || {}
+      const usagePayload = results[5] || {}
+      routes = Array.isArray(routePayload) ? routePayload : Array.isArray(routePayload.providers) ? routePayload.providers : []
+      routeLogos = Array.isArray(routePayload) ? {} : routePayload.logos || {}
+      usage = Array.isArray(usagePayload) ? usagePayload : Array.isArray(usagePayload.days) ? usagePayload.days : []
+      usageLogos = Array.isArray(usagePayload) ? {} : usagePayload.logos || {}
     } catch (error) {
       if (seq === renderSeq) renderOffline()
       return null
@@ -3073,9 +3152,11 @@
     usageRefreshing = true
     try {
       await rpc('collectCommonUsageAsync')
-      const usage = await rpc('readCommonUsageForTray', [60])
-      if (!Array.isArray(usage)) return
+      const payload = await rpc('readCommonUsageForTray', [60])
+      const usage = Array.isArray(payload) ? payload : Array.isArray(payload && payload.days) ? payload.days : null
+      if (!usage) return
       usageDays = usage
+      usageLogos = Array.isArray(payload) ? {} : (payload && payload.logos) || {}
       renderUsage()
       if (activeTab === 'usage') reportHeight()
     } catch (error) {

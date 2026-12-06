@@ -5,7 +5,7 @@
 //
 // 产物：
 //   src/data/modelPresets.json  模型预设（表单失焦自动填充的本地表）
-//   src/data/modelBrands.json   lab / 供应商的品牌名与单色 SVG 图标
+//   shared/modelBrands/brandData.json   lab / 供应商的品牌名与单色 SVG 图标（渲染层与 preload 共用）
 //
 // models.dev 的结构：catalog.json = { providers, models }，models 是按 lab 归一的
 // canonical 条目（不含价格与推理档位），providers.<id>.models 才是各家可调用的模型
@@ -20,7 +20,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, '..')
 const CACHE_DIR = path.join(ROOT, '.cache/models-dev')
 const PRESETS_PATH = path.join(ROOT, 'src/data/modelPresets.json')
-const BRANDS_PATH = path.join(ROOT, 'src/data/modelBrands.json')
+const BRANDS_PATH = path.join(ROOT, 'shared/modelBrands/brandData.json')
 
 const CATALOG_URL = 'https://models.dev/catalog.json'
 const LABS_URL = 'https://models.dev/labs'
@@ -787,7 +787,7 @@ const main = async () => {
   const kb = (value) => `${(Buffer.byteLength(value) / 1024).toFixed(0)} KB`
   log(`写入 src/data/modelPresets.json：${data.models.length} 条（${kb(fs.readFileSync(PRESETS_PATH, 'utf8'))}）`)
   log(
-    `写入 src/data/modelBrands.json：${Object.keys(brands.logos).length} 个图标、` +
+    `写入 shared/modelBrands/brandData.json：${Object.keys(brands.logos).length} 个图标、` +
       `${Object.keys(brands.labs).length} 个 lab、${Object.keys(brands.providers).length} 个供应商（${kb(fs.readFileSync(BRANDS_PATH, 'utf8'))}）`,
   )
 }
