@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { Dialog, CheckboxGroup, Checkbox, Tooltip, MessagePlugin } from "tdesign-vue-next";
+import { Dialog, CheckboxGroup, Checkbox, Tooltip, MessagePlugin, Button } from "tdesign-vue-next";
 import { formatNumber } from "../../../utils/format";
 import { useAgentVisibility } from "../../../composables/useAgentVisibility";
 import { modelBrandFor } from "../../../utils/modelBrands";
@@ -57,7 +57,7 @@ const cascaderOptions = computed(() =>
     children: (p.models || []).map(m => ({
       label: `${m.name || m.id}${m.contextWindow ? `（${formatNumber(m.contextWindow)} ctx）` : ""}`,
       value: `${p.name}::${m.id}`,
-      brand: modelBrandFor(m.id, p),
+      brand: modelBrandFor(m.id),
       markName: m.name || m.id,
     })),
   }))
@@ -76,6 +76,20 @@ const isTargetDisabled = (app) => {
     selectedProviders.value.length > 0 &&
     !selectedProviders.value.some((p) => allowed.includes(p.api || "openai-completions"))
   );
+};
+
+const selectableTargetValues = computed(() =>
+  AGENT_DISPATCH_OPTIONS.value.filter((opt) => !isTargetDisabled(opt.value)).map((opt) => opt.value)
+);
+const allTargetsSelected = computed(
+  () =>
+    selectableTargetValues.value.length > 0 &&
+    selectableTargetValues.value.every((app) => targets.value.includes(app))
+);
+const toggleAllTargets = () => {
+  targets.value = allTargetsSelected.value
+    ? []
+    : [...new Set([...targets.value, ...selectableTargetValues.value])];
 };
 
 // 所选协议变化导致目标失效时自动取消勾选（过滤幂等，与逐项目标 watch 等价）
@@ -163,7 +177,12 @@ watch(() => props.visible, (v) => {
         />
       </div>
       <div class="common-form-item">
-        <label>{{ t('commonApp.dispatch.targetAgentLabel') }} <span class="common-form-required">*</span></label>
+        <div class="common-form-label-row">
+          <label>{{ t('commonApp.dispatch.targetAgentLabel') }} <span class="common-form-required">*</span></label>
+          <Button size="small" variant="text" :disabled="selectableTargetValues.length === 0" @click="toggleAllTargets">
+            {{ allTargetsSelected ? t('commonApp.dispatch.clearAll') : t('commonApp.dispatch.selectAll') }}
+          </Button>
+        </div>
         <CheckboxGroup v-model="targets" class="common-dispatch-agents">
           <label v-for="opt in AGENT_DISPATCH_OPTIONS" :key="opt.value" class="common-dispatch-agent">
             <Tooltip v-if="opt.value === 'claude'" :content="t('commonApp.dispatch.claudeTooltip')">

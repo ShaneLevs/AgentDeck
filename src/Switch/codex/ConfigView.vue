@@ -591,7 +591,7 @@ onMounted(refreshNow);
                   </div>
                   <div v-else class="codex-model-list">
                     <div v-for="m in modelsMap[p.id]" :key="m" class="codex-model-item">
-                      <BrandMark :brand="modelBrandFor(m, p)" :name="modelConfig(p.id, m).name || m" :size="14" class="codex-model-mark" />
+                      <BrandMark :brand="modelBrandFor(m)" :name="modelConfig(p.id, m).name || m" :size="14" class="codex-model-mark" />
                       <div class="codex-model-info">
                         <ModelLabel :model="{ id: m, name: modelConfig(p.id, m).name }" />
                         <Tag v-if="isCurrentModel(p.id, m)" size="small" theme="warning" variant="light">{{ t("codex.config.currentTag") }}</Tag>

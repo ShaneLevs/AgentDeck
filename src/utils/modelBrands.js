@@ -16,9 +16,9 @@ export const modelBrand = brandResolver.brandOfPreset;
 // 「添加供应商」候选
 export const providerPickerOptions = brandResolver.pickerOptions;
 
-// 模型 ID → 作者品牌；未命中时看模型 ID 是否含所属供应商的品牌词。
+// 模型 ID → 作者品牌。图标只跟模型有关：同一个 ID 挂在哪个供应商下结论都一样。
 export const modelBrandFor = core.modelBrandFor;
-// 没有供应商上下文的调用点保持旧行为。
+// 兼容旧调用名，与 modelBrandFor 等价。
 export const modelBrandById = core.modelBrandById;
-// 只有名字字符串时：只认 exact / alias，其余返回 null。
+// 只有名字字符串时：预设 exact / alias 或模型索引，都不命中返回 null。
 export const modelBrandFromName = core.modelBrandFromName;

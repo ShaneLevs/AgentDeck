@@ -8,8 +8,8 @@ import BrandMark from "./BrandMark.vue";
 // 选项对象的形状仍是 TDesign 的 { label, value, children }，另外允许两个只读字段：
 //   brand    —— 该模型的品牌对象；供应商父节点不传，父节点就不显示图标
 //   markName —— 悬停提示用的名字（默认取 brand.name）
-// 图标口径交给调用方：网关 / 下发弹窗有供应商上下文，用 modelBrandFor(id, provider)；
-// 别名这类「不是模型」的映射名不传 brand，于是那一行原样无图标。
+// 模型级联的选项行与已选值：品牌只由模型 ID 决定，供应商父节点不传 brand 就不显示图标。
+// 别名这类「不是模型」的映射名同样查不到品牌，那一行原样无图标。
 const props = defineProps({
   modelValue: { type: [String, Number, Array], default: undefined },
   options: { type: Array, default: () => [] },

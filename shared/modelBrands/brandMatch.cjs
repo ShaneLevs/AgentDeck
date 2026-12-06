@@ -45,7 +45,7 @@ const pickUnique = (candidates) => {
   return null;
 };
 
-const createBrandResolver = ({ logos = {}, labs = {}, providers = {}, aliases = {} } = {}) => {
+const createBrandResolver = ({ logos = {}, labs = {}, providers = {}, aliases = {}, models = {} } = {}) => {
   const labIds = Object.keys(labs);
   const providerIds = Object.keys(providers);
 
@@ -85,6 +85,20 @@ const createBrandResolver = ({ logos = {}, labs = {}, providers = {}, aliases = 
     if (key.startsWith("lab:")) return labBrand(key.slice(4));
     if (key.startsWith("provider:")) return providerBrand(key.slice(9));
     return providerBrand(key) || labBrand(key);
+  };
+
+  // 模型 ID → 作者品牌（生成期算好的唯一归属）。图标只跟模型有关：同一 ID 无论挂在哪个
+  // 供应商下都是同一个品牌，这里不接收供应商参数，也不做「模型 ID 含供应商品牌词」的兜底。
+  const modelIds = new Map();
+  for (const [id, key] of Object.entries(models)) {
+    const lower = String(id || "").trim().toLowerCase();
+    if (lower && !modelIds.has(lower)) modelIds.set(lower, key);
+  }
+  const brandOfModel = (modelId) => {
+    const lower = String(modelId || "").trim().toLowerCase();
+    if (!lower) return null;
+    const brand = resolveByKey(modelIds.get(lower));
+    return brand && brand.mark ? brand : null;
   };
 
   const nameMatches = (value) => {
@@ -169,10 +183,13 @@ const createBrandResolver = ({ logos = {}, labs = {}, providers = {}, aliases = 
   return {
     labs,
     providers,
+    models,
     labBrand,
     providerBrand,
     brandOfProvider,
     brandOfPreset,
+    brandOfModel,
+    resolveByKey,
     pickerOptions,
     markOf,
     logoCount: Object.keys(logos).length,

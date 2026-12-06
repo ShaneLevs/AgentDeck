@@ -1,7 +1,10 @@
-// 模型行图标兜底：预设唯一命中时结论优先；未命中才看「模型 ID 是否含所属供应商自己的品牌词」。
-// 这里同时守住两条红线：
-//   1. 供应商词只能来自这一条记录自己的供应商，不能用全局品牌词表；
-//   2. 预设命中后的结论不允许被供应商词覆盖。
+// 模型图标只跟模型本身有关：同一个模型 ID 无论挂在官方、中转、本地网关还是别的供应商下，
+// 解析出的品牌与图标必须完全一致。
+//
+// 这里守住三条口径：
+//   1. 预设表命中优先（大小写 / 空白 / 上下文后缀都不影响结论）；
+//   2. 没进预设表的模型走生成期的「模型 → 品牌」索引（models.dev 各渠道条目的归属）；
+//   3. 映射别名与未知名字不猜，返回 null——不做「模型 ID 含供应商品牌词」的兜底。
 const fs = require('node:fs')
 const path = require('node:path')
 const assert = require('node:assert')
@@ -12,39 +15,41 @@ const ROOT = path.join(__dirname, '..')
 const SOURCE = path.join(ROOT, 'src/utils/modelBrands.js')
 const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8'))
 const presetData = readJson('src/data/modelPresets.json')
+const brandData = readJson('shared/modelBrands/brandData.json')
 
-const AGNES = { name: 'Agnes', baseUrl: 'https://apihub.agnes-ai.com/v1' }
-const NEW_API = { name: 'New API', baseUrl: 'https://ai-route.tiansu-china.com/' }
-
-// 「全局词表」的写法特征：遍历整张供应商 / lab 表来收集关键词。
-// 只允许查询「这一个供应商」（brandOfProvider），不允许扫描品牌目录本身。
-const GLOBAL_SCAN_PATTERNS = [
-  // Object.keys / values / entries(MODEL_BRANDS.providers) 之类的整表枚举
-  /\bObject\.(?:keys|values|entries|getOwnPropertyNames)\s*\(\s*(?:MODEL_BRANDS|brandData|brandResolver)\s*(?:\.\s*(?:providers|labs|logos))?\s*\)/,
-  // for (const x of MODEL_BRANDS.providers) / for (const id in brandData.providers)
-  /\bfor\s*\([^)]*\b(?:of|in)\s+(?:MODEL_BRANDS|brandData|brandResolver)\s*(?:\.\s*(?:providers|labs|logos))?/,
-  // MODEL_BRANDS.providers.forEach / brandData.labs.map 之类的直接遍历
-  /\b(?:MODEL_BRANDS|brandData|brandResolver)\s*\.\s*(?:providers|labs|logos)\s*\.\s*(?:forEach|map|filter|reduce|some|every|flatMap)\b/,
-  // Object.entries(brandResolver.providers) 的别名写法
-  /\bObject\.(?:keys|values|entries)\s*\(\s*brandResolver\.\w+\s*\)/,
+// 同一批模型换不同供应商：官方、聚合站、本地网关、自建中转。
+const PROVIDERS = [
+  null,
+  { name: 'Agnes', baseUrl: 'https://apihub.agnes-ai.com/v1' },
+  { name: 'router', baseUrl: 'http://127.0.0.1:17875' },
+  { name: 'New API', baseUrl: 'https://ai-route.tiansu-china.com/' },
+  { name: 'command code', baseUrl: 'https://commandcode.ai' },
 ]
 
-const findGlobalScans = (source) => {
-  // 注释里提到这些名字不算违规，先按行剥掉注释。
+// 不允许再出现的写法：用供应商名称 / 域名去决定模型图标。
+const PROVIDER_DRIVEN_PATTERNS = [
+  // modelBrandFor(..., provider) 之类的第二参数
+  /modelBrandFor\s*\([^)]*,/,
+  // 按供应商名 / 域名拼关键词
+  /providerKeywords|providerBaseUrl/,
+  // 拿供应商品牌去覆盖模型结论
+  /brandOfProvider\s*\(/,
+]
+
+const findProviderDriven = (source) => {
   const code = source
     .split('\n')
     .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
     .join('\n')
-  return GLOBAL_SCAN_PATTERNS.flatMap((re) => [...code.matchAll(new RegExp(re.source, 'g'))].map((m) => m[0]))
+  return PROVIDER_DRIVEN_PATTERNS.flatMap((re) => [...code.matchAll(new RegExp(re.source, 'g'))].map((m) => m[0]))
 }
 
-// 参数 --guard-file <path>：只跑源码守卫，供下面的可变性证明把注入后的副本喂进来。
+// --guard-file <path>：只跑源码守卫，供下面的可变性证明把注入后的副本喂进来。
 const guardFileArg = process.argv.indexOf('--guard-file')
 if (guardFileArg !== -1) {
-  const target = process.argv[guardFileArg + 1]
-  const hits = findGlobalScans(fs.readFileSync(target, 'utf8'))
+  const hits = findProviderDriven(fs.readFileSync(process.argv[guardFileArg + 1], 'utf8'))
   if (hits.length) {
-    console.error(`全局品牌词表写法：${hits.join(' | ')}`)
+    console.error(`供应商驱动的写法：${hits.join(' | ')}`)
     process.exit(1)
   }
   process.exit(0)
@@ -61,89 +66,102 @@ const check = (name, fn) => {
 }
 
 ;(async () => {
-  const { modelBrandFor, modelBrandById } = await import(pathToFileURL(SOURCE).href)
+  const core = await import(pathToFileURL(SOURCE).href)
+  const { modelBrandFor, modelBrandById } = core
   const keyOf = (id, provider) => {
     const brand = modelBrandFor(id, provider)
     return brand ? brand.key : null
   }
 
-  check('预设优先：deepseek-flash + Agnes 供应商仍归 DeepSeek', () => {
-    const brand = modelBrandFor('deepseek-flash', AGNES)
-    assert.ok(brand, 'deepseek-flash 没有解析出品牌')
-    assert.strictEqual(brand.key, 'lab-deepseek', `解析成了 ${brand.key}`)
-    assert.strictEqual(brand.name, 'DeepSeek')
-  })
-
-  check('供应商继承：agnes-3.0-flash 预设未命中，继承 Agnes', () => {
-    for (const id of ['agnes-3.0-flash', 'agnes-4.0']) {
-      const brand = modelBrandFor(id, AGNES)
-      assert.ok(brand, `${id} 没有解析出品牌`)
-      assert.strictEqual(brand.key, 'agnes', `${id} 解析成了 ${brand.key}`)
-      assert.ok(brand.mark && brand.mark.body, `${id} 的 Agnes 品牌没有图标`)
-    }
-    // 只有 Base URL 时靠域名段 agnes 命中；不传 provider 时保持旧行为（空）
-    assert.strictEqual(keyOf('agnes-3.0-flash', { baseUrl: AGNES.baseUrl }), 'agnes')
-    assert.strictEqual(modelBrandById('agnes-3.0-flash'), null)
-    assert.strictEqual(keyOf('agnes-3.0-flash', { name: 'command code', baseUrl: 'https://commandcode.ai' }), null)
-  })
-
-  check('关键词只来自自己的供应商：longcat-2.5 + New API 仍归 meituan', () => {
-    const brand = modelBrandFor('longcat-2.5', NEW_API)
-    assert.ok(brand, 'longcat-2.5 没有解析出品牌')
-    assert.strictEqual(brand.key, 'lab-meituan', `解析成了 ${brand.key}`)
-    // 该 lab 没有图标，所以最终不显示图标；归属判定仍是 meituan
-    assert.ok(!(brand.mark && brand.mark.body), 'meituan 本应没有图标')
-  })
-
-  check('反例：被全局词表误伤的模型仍用预设结论', () => {
-    const expected = {
-      'mistral-nemotron': 'lab-nvidia',
-      'phi-4-multimodal-instruct': 'lab-microsoft',
-      'gemini-4-neon': 'lab-google',
-    }
-    for (const [id, key] of Object.entries(expected)) {
-      assert.strictEqual(keyOf(id, NEW_API), key, `${id} 被供应商词覆盖了`)
+  check('预设命中：同一模型换供应商结论不变', () => {
+    for (const [id, key] of [
+      ['deepseek-flash', 'lab-deepseek'],
+      ['deepseek-v4-pro', 'lab-deepseek'],
+      ['glm-5.1', 'lab-zhipuai'],
+      ['claude-sonnet-4-6', 'lab-anthropic'],
+    ]) {
+      for (const provider of PROVIDERS) {
+        const brand = modelBrandFor(id, provider)
+        assert.ok(brand, `${id} + ${provider ? provider.name : 'null'} 没有解析出品牌`)
+        assert.strictEqual(brand.key, key, `${id} + ${provider ? provider.name : 'null'} 解析成了 ${brand.key}`)
+      }
     }
   })
 
-  check('零回归：676 条预设新旧路径逐条一致', () => {
+  check('预设未命中：索引里的模型同样与供应商无关（Agnes）', () => {
+    assert.strictEqual(keyOf('agnes-3.0-flash'), 'agnes')
+    for (const provider of PROVIDERS) {
+      const brand = modelBrandFor('agnes-3.0-flash', provider)
+      assert.ok(brand, `agnes-3.0-flash + ${provider ? provider.name : 'null'} 没有解析出品牌`)
+      assert.strictEqual(brand.key, 'agnes', `agnes-3.0-flash + ${provider ? provider.name : 'null'} 解析成了 ${brand.key}`)
+      assert.ok(brand.mark && brand.mark.body, 'Agnes 品牌没有图标')
+    }
+    // 没有任何供应商时也必须命中：图标不依赖调用点上下文
+    assert.strictEqual(modelBrandById('agnes-3.0-flash').key, 'agnes')
+  })
+
+  check('同名不同供应商的场景：网关里的模型列表与官方一致', () => {
+    // 用户实际遇到的场景：通用配置里挂 Agnes 有图标，单 Agent 页挂在网关 router 下没有。
+    const ids = Object.keys(brandData.models || {}).filter((id) => /^agnes/i.test(id))
+    assert.ok(ids.length >= 4, `索引里的 Agnes 模型少于预期：${ids.length}`)
+    for (const id of ids) {
+      assert.strictEqual(keyOf(id, { name: 'router', baseUrl: 'http://127.0.0.1:17875' }), 'agnes')
+      assert.strictEqual(keyOf(id, { name: 'Agnes', baseUrl: 'https://apihub.agnes-ai.com/v1' }), 'agnes')
+    }
+  })
+
+  check('映射别名与未知名字不给图标', () => {
+    for (const alias of ['flash', 'plus', 'pro', 'router/pro', 'kimi-for-coding-xxx', '']) {
+      assert.strictEqual(keyOf(alias), null, `${alias} 本应没有品牌`)
+      assert.strictEqual(keyOf(alias, { name: 'Agnes', baseUrl: 'https://apihub.agnes-ai.com/v1' }), null, `${alias} 不应被供应商名带出图标`)
+    }
+  })
+
+  check('供应商名不再影响任何模型结论（逐条对比 676 条预设）', () => {
     let mismatched = 0
     const samples = []
     for (const model of presetData.models) {
-      const before = JSON.stringify(modelBrandById(model.id))
-      const after = JSON.stringify(modelBrandFor(model.id, AGNES))
-      if (before !== after) {
-        mismatched += 1
-        if (samples.length < 5) samples.push(model.id)
+      const bare = JSON.stringify(modelBrandById(model.id))
+      for (const provider of PROVIDERS) {
+        if (JSON.stringify(modelBrandFor(model.id, provider)) !== bare) {
+          mismatched += 1
+          if (samples.length < 5) samples.push(`${model.id} + ${provider ? provider.name : 'null'}`)
+        }
       }
     }
-    assert.strictEqual(mismatched, 0, `${mismatched} 条不一致：${samples.join(', ')}`)
+    assert.strictEqual(mismatched, 0, `${mismatched} 条结论随供应商变化：${samples.join(', ')}`)
     assert.ok(presetData.models.length >= 600, `预设数量异常：${presetData.models.length}`)
-    console.log(`    预设 ${presetData.models.length} 条，不一致 0 条`)
+    console.log(`    预设 ${presetData.models.length} 条 × ${PROVIDERS.length} 个供应商，结论全部一致`)
   })
 
-  check('缓存按 ID + 供应商隔离', () => {
-    assert.strictEqual(keyOf('agnes-3.0-flash', AGNES), 'agnes')
-    assert.strictEqual(keyOf('agnes-3.0-flash', { name: 'command code', baseUrl: 'https://commandcode.ai' }), null)
-    assert.strictEqual(keyOf('agnes-3.0-flash', AGNES), 'agnes')
+  check('索引只收录有确定归属的模型，且都能画出图标', () => {
+    const resolver = core.brandResolver
+    const entries = Object.entries(brandData.models || {})
+    assert.ok(entries.length >= 2000, `索引条目太少：${entries.length}`)
+    let missing = 0
+    for (const [id, key] of entries) {
+      if (!resolver.markOf(resolver.resolveByKey(key).logo)) missing += 1
+    }
+    assert.strictEqual(missing, 0, `${missing} 条索引指向了没有图形的品牌`)
   })
 
-  check('源码守卫：没有遍历整张品牌表的全局词表', () => {
-    const hits = findGlobalScans(fs.readFileSync(SOURCE, 'utf8'))
-    assert.deepStrictEqual(hits, [], `发现全局词表写法：${hits.join(' | ')}`)
+  check('源码守卫：判定不再读取供应商名 / 域名', () => {
+    const hits = findProviderDriven(fs.readFileSync(SOURCE, 'utf8'))
+    assert.deepStrictEqual(hits, [], `发现供应商驱动的写法：${hits.join(' | ')}`)
   })
 
-  check('守卫可变性：注入全局遍历后必须变红', () => {
-    const tmp = path.join(require('node:os').tmpdir(), `modelBrands.global-scan.${process.pid}.js`)
+  check('守卫可变性：注入供应商兜底后必须变红', () => {
+    const tmp = path.join(require('node:os').tmpdir(), `modelBrands.provider.${process.pid}.js`)
     const injected = `${fs.readFileSync(SOURCE, 'utf8')}
-const GLOBAL_WORDS = Object.entries(MODEL_BRANDS.providers).flatMap(([id, entry]) => [normalizeBrandName(entry.name), normalizeBrandName(id)]);\n`
+const owner = brandResolver.brandOfProvider(provider.name, provider.baseUrl);
+const legacy = modelBrandFor(id, provider);
+const words = providerKeywords(provider).concat(providerBaseUrl(provider));
+`
     fs.writeFileSync(tmp, injected)
     try {
-      // 先确认注入的内容确实被正则抓到
-      assert.ok(findGlobalScans(injected).length > 0, '注入的全局遍历没有被正则识别')
-      // 再让测试进程自己以守卫模式跑一次副本，必须非 0 退出
+      assert.ok(findProviderDriven(injected).length > 0, '注入的写法没有被正则识别')
       const res = spawnSync(process.execPath, [__filename, '--guard-file', tmp], { encoding: 'utf-8' })
-      assert.notStrictEqual(res.status, 0, '注入全局遍历后守卫仍然通过')
+      assert.notStrictEqual(res.status, 0, '注入供应商兜底后守卫仍然通过')
     } finally {
       fs.rmSync(tmp, { force: true })
     }

@@ -500,7 +500,7 @@ onMounted(() => setTimeout(refresh, 50));
                   <div v-else class="cline-model-list">
                     <div v-for="m in p.models" :key="m.id" class="cline-model-item">
                       <div class="cline-model-info">
-                        <BrandMark :brand="modelBrandFor(m.id, p)" :name="m.name || m.id" :size="14" class="cline-model-mark" />
+                        <BrandMark :brand="modelBrandFor(m.id)" :name="m.name || m.id" :size="14" class="cline-model-mark" />
                         <ModelLabel :model="m" />
                         <span v-if="m.contextWindow" class="cline-model-sub">{{ formatNumber(m.contextWindow) }} ctx</span>
                         <span v-if="m.maxTokens" class="cline-model-sub">{{ formatNumber(m.maxTokens) }} out</span>

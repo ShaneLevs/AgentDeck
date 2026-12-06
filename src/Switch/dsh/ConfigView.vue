@@ -547,7 +547,7 @@ onMounted(refresh);
             </div>
             <div class="dsh-model-tags">
               <span v-for="m in official.models" :key="m.modelId" class="dsh-model-tag">
-                <BrandMark :brand="modelBrandFor(m.modelId, officialProvider)" :name="m.name || m.modelId" :size="12" class="dsh-model-mark" />
+                <BrandMark :brand="modelBrandFor(m.modelId)" :name="m.name || m.modelId" :size="12" class="dsh-model-mark" />
                 <ModelLabel :model="m" id-field="modelId" variant="tag" />
                 <span v-if="m.contextWindow" class="dsh-model-tag-sub">{{ formatNumber(m.contextWindow) }}</span>
                 <span v-if="m.image" class="dsh-model-tag-sub">{{ t("dsh.config.image") }}</span>
@@ -640,7 +640,7 @@ onMounted(refresh);
                   </div>
                   <div class="dsh-model-tags">
                     <span v-for="m in p.models" :key="m.modelId" class="dsh-model-tag">
-                      <BrandMark :brand="modelBrandFor(m.modelId, p)" :name="m.name || m.modelId" :size="12" class="dsh-model-mark" />
+                      <BrandMark :brand="modelBrandFor(m.modelId)" :name="m.name || m.modelId" :size="12" class="dsh-model-mark" />
                       <ModelLabel :model="m" id-field="modelId" variant="tag" />
                       <span v-if="m.contextWindow" class="dsh-model-tag-sub">{{ formatNumber(m.contextWindow) }}</span>
                       <span v-if="m.image" class="dsh-model-tag-sub">{{ t("dsh.config.image") }}</span>

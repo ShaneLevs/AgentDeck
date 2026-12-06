@@ -241,6 +241,30 @@
 .autoroute-log-error { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--td-error-color); }
 .autoroute-log-arrow { flex-shrink: 0; color: var(--td-text-color-placeholder); }
 .autoroute-dispatch-form { display: flex; flex-direction: column; gap: 10px; }
+.autoroute-dispatch-title { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.autoroute-dispatch-info-button { flex-shrink: 0; }
+/* Dialog 会把头部内的普通图标放大；按钮里的图标恢复紧凑尺寸。 */
+.autoroute-dispatch-dialog .autoroute-dispatch-title .t-button .t-icon {
+  margin-right: 0;
+  font-size: 16px;
+}
+.autoroute-dispatch-target-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 24px;
+  color: var(--td-text-color-primary);
+  font-size: 14px;
+}
+/* 主题把深色 brand-focus 设成浅灰，Info Alert 默认灰白底；这里改用容器深色层级。 */
+:root[theme-mode="dark"] .autoroute-dispatch-takeover-alert {
+  border: 1px solid var(--td-component-stroke);
+  background-color: var(--td-bg-color-container-hover);
+}
+:root[theme-mode="dark"] .autoroute-dispatch-takeover-alert .t-alert__description,
+:root[theme-mode="dark"] .autoroute-dispatch-takeover-alert .t-alert__icon {
+  color: var(--td-text-color-primary);
+}
 .autoroute-dispatch-agents { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .autoroute-dispatch-agent { display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 4px 8px; border-radius: var(--td-radius-default); }
 .autoroute-dispatch-agent:hover { background: var(--td-bg-color-container-hover); }
@@ -272,12 +296,3 @@ body.autoroute-sorting { cursor: grabbing; user-select: none; }
 .autoroute-takeover-time { color: var(--td-text-color-placeholder); flex-shrink: 0; }
 .autoroute-takeover-error { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--td-error-color); }
 .autoroute-takeover-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-/* 下发弹窗的接管说明：与目标清单区分开的提示块 */
-.autoroute-dispatch-takeover-hint {
-  padding: 8px 10px;
-  border-radius: var(--td-radius-default);
-  background: var(--td-brand-color-1);
-  color: var(--td-text-color-secondary);
-  font-size: 12px;
-  line-height: 1.6;
-}

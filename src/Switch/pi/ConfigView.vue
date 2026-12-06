@@ -521,7 +521,7 @@ onMounted(refresh);
               </Button>
             </div>
             <div class="pi-model-item" v-for="m in prov.models" :key="m.id">
-              <BrandMark :brand="modelBrandFor(m.id, prov)" :name="m.name || m.id" :size="14" class="pi-model-mark" />
+              <BrandMark :brand="modelBrandFor(m.id)" :name="m.name || m.id" :size="14" class="pi-model-mark" />
               <div class="pi-model-info">
                 <ModelLabel :model="m" />
                 <Tag v-if="m.isDefault" size="small" theme="warning" variant="light">{{ t("pi.config.defaultTag") }}</Tag>

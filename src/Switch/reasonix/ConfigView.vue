@@ -618,7 +618,7 @@ onMounted(refresh);
               <div v-if="p.models.length === 0" class="reasonix-models-empty">{{ t("reasonix.config.modelsEmpty") }}</div>
               <div class="reasonix-model-tags">
                 <span v-for="m in p.models" :key="m" class="reasonix-model-tag">
-                  <BrandMark :brand="modelBrandFor(m, p)" :name="m" :size="12" class="reasonix-model-mark" />
+                  <BrandMark :brand="modelBrandFor(m)" :name="m" :size="12" class="reasonix-model-mark" />
                   <ModelLabel :model="{ id: m }" preset-fallback variant="tag" />
                   <Tag v-if="overrideLabel(p, m)" size="small" variant="light">{{ overrideLabel(p, m) }}</Tag>
                   <Tag v-if="isDefaultModel(p, m)" size="small" theme="success" variant="light">{{ t("common.default") }}</Tag>

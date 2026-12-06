@@ -18,6 +18,11 @@
 const localDb = require('./local-db')
 const legacy = require('./legacy')
 const { isPortableDoc } = require('./portable-docs')
+const {
+  mergeLocalSensitive,
+  mergePortableDoc,
+  shouldKeepLocalMaster,
+} = require('./portable-sanitize')
 
 const MARKER_ID = 'agentdeck_utools_import_v1'
 // 合并逻辑版本：统计按天合并上线后 +1，旧版本写下的标记会再跑一次（幂等）
@@ -133,6 +138,10 @@ const shouldImport = (id, hostIds, sharedId) => {
 const importUtoolsData = (force = false) => {
   const pending = cloudPending()
   if (isDesktop()) return { imported: 0, skipped: true, reason: 'desktop', cloudPending: pending }
+  // 云端尚未拉完时，宿主里可能只有上次启动的旧副本或空壳。此处先不合并，
+  // 由 utools-sync 在云端就绪后调用 force 重跑；否则“桌面先写 → uTools 启动”
+  // 会把桌面端的通用配置主档挡回旧值。
+  if (pending) return { imported: 0, skipped: true, reason: 'cloud-pending', cloudPending: pending }
   const hostDb = typeof window !== 'undefined' && window.utools && window.utools.db
   if (!hostDb || typeof hostDb.allDocs !== 'function') {
     return { imported: 0, skipped: true, reason: 'no-host-db', cloudPending: pending }
@@ -190,7 +199,8 @@ const importUtoolsData = (force = false) => {
     const existing = localDb.get(id)
 
     if (!existing) {
-      if (localDb.putForce(incoming).ok) imported += 1
+      const next = isPortableDoc(id) ? mergeLocalSensitive(incoming, null) : incoming
+      if (localDb.putForce(next).ok) imported += 1
       else failed += 1
       continue
     }
@@ -208,8 +218,10 @@ const importUtoolsData = (force = false) => {
       continue
     }
 
-    if (newer(incoming, existing)) {
-      if (localDb.putForce(incoming).ok) imported += 1
+    if (isPortableDoc(id) && shouldKeepLocalMaster(incoming, existing)) {
+      kept += 1
+    } else if (newer(incoming, existing)) {
+      if (localDb.putForce(mergePortableDoc(incoming, existing)).ok) imported += 1
       else failed += 1
     } else {
       kept += 1

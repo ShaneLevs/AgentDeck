@@ -37,8 +37,9 @@ const MODALITY_LABEL_KEYS = {
 };
 const modalityLabel = (value) => (MODALITY_LABEL_KEYS[value] ? t(MODALITY_LABEL_KEYS[value]) : value);
 
-// 模型行图标：按预设表识别作者（Claude → Anthropic、GLM → Zhipu）；认不出时不显示。
-const modelMark = (model, provider) => modelBrandFor(model && model.id, provider);
+// 模型行图标：只按模型 ID 判定（Claude → Anthropic、GLM → Zhipu、Agnes → Agnes AI），
+// 与它挂在哪个供应商下无关；认不出时不显示。
+const modelMark = (model) => modelBrandFor(model && model.id);
 
 // 供应商行图标：名字 / Base URL 命中 models.dev 的品牌时显示，自建中转这类认不出的留空。
 const providerMark = (provider) =>
@@ -139,9 +140,8 @@ const buildTestRows = (provider) =>
     error: '',
   }));
 
-// 测试列表的模型图标：仍在同一个供应商上下文里，口径与供应商卡的模型行一致（16px）。
-const testProvider = computed(() => providers.value.find((p) => p.name === testProviderName.value) || null);
-const modelTestMark = (item) => modelBrandFor(item && item.id, testProvider.value);
+// 测试列表的模型图标：口径与供应商卡的模型行一致（16px），只看模型本身。
+const modelTestMark = (item) => modelBrandFor(item && item.id);
 
 const openTestDialog = (provider) => {
   // 重新打开时丢弃旧弹窗仍在途的结果
@@ -608,7 +608,7 @@ onMounted(refresh);
               </Space>
             </div>
             <div class="common-model-item" v-for="m in prov.models" :key="m.id">
-              <BrandMark :brand="modelMark(m, prov)" :name="m.name || m.id" :size="16" class="common-model-mark" />
+              <BrandMark :brand="modelMark(m)" :name="m.name || m.id" :size="16" class="common-model-mark" />
               <div class="common-model-info">
                 <ModelLabel :model="m" copyable :copy-title="t('commonApp.config.clickToCopy')" @copy="copyText" />
                 <Tag v-if="m.reasoning" size="small" theme="warning" variant="light">{{ t('commonApp.config.reasoningTag') }}</Tag>

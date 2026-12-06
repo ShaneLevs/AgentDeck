@@ -492,7 +492,7 @@ onMounted(refresh);
                     <div v-else class="grok-model-list">
                       <div v-for="m in p.models" :key="m.key" class="grok-model-item">
                         <div class="grok-model-info">
-                          <BrandMark :brand="modelBrandFor(m.key, p)" :name="m.name || m.key" :size="14" class="grok-model-mark" />
+                          <BrandMark :brand="modelBrandFor(m.key)" :name="m.name || m.key" :size="14" class="grok-model-mark" />
                           <ModelLabel :model="m" id-field="key" name-field="name" :extra-id-fields="['model']" />
                           <span v-if="m.contextWindow" class="grok-model-sub">{{ formatNumber(m.contextWindow) }} ctx</span>
                           <Tag v-if="isDefault(m)" size="small" theme="warning" variant="light">{{ t("grok.config.defaultTag") }}</Tag>

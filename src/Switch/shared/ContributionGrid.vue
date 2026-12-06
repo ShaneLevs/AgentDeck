@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from "vue";
 import { useI18n } from "vue-i18n";
-import { agentLabel } from "../../composables/agentMeta";
+import { agentLabel, AGENT_META } from "../../composables/agentMeta";
 import { useUnitFormat } from "../../composables/useUnitFormat";
 import { modelTokensOf } from "../../composables/usageTokens";
 import BrandMark from "../../components/BrandMark.vue";
@@ -99,6 +99,7 @@ const buildAgentGroups = (day) => {
     .map(([agent, group]) => ({
       agent,
       label: agentLabel(agent),
+      icon: AGENT_META[agent]?.icon || "",
       tokens: group.tokens || 0,
       totalText: fmt(group.tokens || 0),
       lines: modelLinesOf(group.models, group.tokens || 0),
@@ -316,7 +317,15 @@ const monthLabels = computed(() => {
         <template v-if="hoverGroups.length">
           <div v-for="group in hoverGroups" :key="group.agent" class="tip-group">
             <div class="tip-group-header">
-              <span class="tip-agent">{{ group.label }}</span>
+              <span class="tip-agent-wrap">
+                <img
+                  v-if="group.icon"
+                  class="tip-agent-icon"
+                  :src="group.icon"
+                  :alt="group.label"
+                />
+                <span class="tip-agent">{{ group.label }}</span>
+              </span>
               <span class="tip-group-total">{{ group.totalText }}</span>
             </div>
             <div v-for="m in group.lines" :key="m.name" class="tip-line tip-line-grouped">
@@ -541,6 +550,7 @@ const monthLabels = computed(() => {
 .tip-group-header {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   gap: 16px;
   font-size: 12px;
   font-weight: 600;
@@ -548,8 +558,25 @@ const monthLabels = computed(() => {
   white-space: nowrap;
 }
 
+.tip-agent-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tip-agent-icon {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+
 .tip-agent {
   opacity: 0.95;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tip-group-total {

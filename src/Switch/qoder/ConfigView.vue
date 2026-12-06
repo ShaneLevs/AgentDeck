@@ -387,7 +387,7 @@ onMounted(refresh);
                     </div>
                     <div class="qoder-model-tags">
                       <span v-for="m in p.models" :key="m.model" class="qoder-model-tag">
-                        <BrandMark :brand="modelBrandFor(m.model, p)" :name="m.displayName || m.model" :size="12" class="qoder-model-mark" />
+                        <BrandMark :brand="modelBrandFor(m.model)" :name="m.displayName || m.model" :size="12" class="qoder-model-mark" />
                         <ModelLabel :model="m" id-field="model" name-field="displayName" variant="tag" />
                         <span v-if="m.contextWindow" class="qoder-model-tag-sub">{{ formatNumber(m.contextWindow) }}</span>
                         <span v-if="m.vision" class="qoder-model-tag-sub">{{ t("qoder.config.vision") }}</span>

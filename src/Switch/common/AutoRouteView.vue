@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from "vue";
 import { useI18n } from "vue-i18n";
-import { MessagePlugin, Button, Switch, Tag, Tooltip, Dialog, CheckboxGroup, Checkbox, Input, RadioGroup, RadioButton, Select } from "tdesign-vue-next";
+import { MessagePlugin, Button, Switch, Tag, Tooltip, Dialog, CheckboxGroup, Checkbox, Input, RadioGroup, RadioButton, Select, Alert } from "tdesign-vue-next";
 import { CopyIcon, SendIcon, AddIcon, DeleteIcon, ChevronDownIcon, DragMoveIcon, InfoCircleIcon, RefreshIcon } from "tdesign-icons-vue-next";
 import { useAutoRouteStatus } from "../../composables/useAutoRouteStatus";
 import { useAgentVisibility } from "../../composables/useAgentVisibility";
@@ -231,7 +231,7 @@ const routeOptions = computed(() =>
       children: (p.models || []).map((m) => ({
         label: modelOptionLabel(m),
         value: `${p.name}::${m.id}`,
-        brand: modelBrandFor(m.id, p),
+        brand: modelBrandFor(m.id),
         markName: m.name || m.id,
       })),
     }))
@@ -239,10 +239,8 @@ const routeOptions = computed(() =>
 
 // value → 品牌：映射目标输入框里只剩 "供应商::模型ID"，用它反查所属供应商再判定。
 const routeBrandOf = (value) => {
-  const [providerName, modelId] = String(value || "").split("::");
-  if (!providerName || !modelId) return null;
-  const provider = providers.value.find((item) => item.name === providerName);
-  return modelBrandFor(modelId, provider || { name: providerName });
+  const [, modelId] = String(value || "").split("::");
+  return modelId ? modelBrandFor(modelId) : null;
 };
 
 // 模型级联的选项来自通用配置的供应商主数据，可能在其他页签里刚改过
@@ -654,6 +652,16 @@ const copy = (text) => {
 const dispatchDialog = ref(false);
 const dispatchSubmitting = ref(false);
 const dispatchTargets = ref([]);
+const dispatchTargetValues = computed(() => AGENT_DISPATCH_OPTIONS.value.map((opt) => opt.value));
+const allDispatchTargetsSelected = computed(
+  () =>
+    dispatchTargetValues.value.length > 0 &&
+    dispatchTargetValues.value.every((app) => dispatchTargets.value.includes(app))
+);
+
+const toggleAllDispatchTargets = () => {
+  dispatchTargets.value = allDispatchTargetsSelected.value ? [] : [...dispatchTargetValues.value];
+};
 
 const openDispatchDialog = () => {
   if (modelCount.value === 0)
@@ -728,9 +736,9 @@ const fmtElapsed = (ms) => {
 };
 // 映射日志展示用户在下拉框里看到的完整目标路径；直连模式仍展示网关实际使用的模型 ID
 const logModelLabel = (log) => (log.alias ? routeTargetLabel(log.provider, log.model) : log.model || "-");
-// 模型列的品牌：有 log.provider 就带供应商上下文；映射别名（log.alias）本身不是模型，不显示图标。
-// modelBrandFor 自带按「ID + 供应商」的缓存，500ms 轮询同一批日志不会重复计算。
-const logModelBrand = (log) => (log.model ? modelBrandFor(log.model, log.provider ? { name: log.provider } : null) : null);
+// 映射日志里的模型图标与供应商无关：同一个模型 ID 恒对应同一个品牌。
+// modelBrandFor 自带按 ID 的缓存，500ms 轮询同一批日志不会重复计算。
+const logModelBrand = (log) => (log.model ? modelBrandFor(log.model) : null);
 const logModelName = (log) => log.model || "";
 
 const fmtTokensK = (n) => formatStat(n, { decimals: 1, trimZero: true });
@@ -1260,13 +1268,34 @@ onUnmounted(() => {
       @confirm="handleDispatch"
     >
       <template #header>
-        {{ t('commonApp.autoRoute.dispatchTitle') }}
-        <Tooltip :content="dispatchHint" placement="bottom" overlay-class-name="autoroute-tip-popup">
-          <InfoCircleIcon class="autoroute-info-icon" />
-        </Tooltip>
+        <span class="autoroute-dispatch-title">
+          {{ t('commonApp.autoRoute.dispatchTitle') }}
+          <Tooltip :content="dispatchHint" placement="bottom" overlay-class-name="autoroute-tip-popup">
+            <Button
+              shape="circle"
+              variant="text"
+              theme="default"
+              size="small"
+              class="autoroute-dispatch-info-button"
+              :aria-label="t('commonApp.autoRoute.dispatchHintLabel')"
+            >
+              <template #icon><InfoCircleIcon /></template>
+            </Button>
+          </Tooltip>
+        </span>
       </template>
       <div class="autoroute-dispatch-form">
-        <div class="autoroute-dispatch-takeover-hint">{{ t('commonApp.autoRoute.dispatchTakeoverHint') }}</div>
+        <Alert
+          theme="info"
+          class="autoroute-dispatch-takeover-alert"
+          :message="t('commonApp.autoRoute.dispatchTakeoverHint')"
+        />
+        <div class="autoroute-dispatch-target-row">
+          <span>{{ t('commonApp.dispatch.targetAgentLabel') }}</span>
+          <Button size="small" variant="text" @click="toggleAllDispatchTargets">
+            {{ allDispatchTargetsSelected ? t('commonApp.dispatch.clearAll') : t('commonApp.dispatch.selectAll') }}
+          </Button>
+        </div>
         <CheckboxGroup v-model="dispatchTargets" class="autoroute-dispatch-agents">
           <label v-for="opt in AGENT_DISPATCH_OPTIONS" :key="opt.value" class="autoroute-dispatch-agent">
             <Checkbox :value="opt.value">{{ opt.label }}</Checkbox>

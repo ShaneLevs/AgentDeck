@@ -41,7 +41,11 @@ global.window = {
 
 const localDb = require('../public/preload/services/local-db')
 const utoolsSync = require('../public/preload/services/utools-sync')
-const { clearSensitiveFields, mergeLocalSensitive } = require('../public/preload/services/portable-sanitize')
+const {
+  clearSensitiveFields,
+  mergeLocalSensitive,
+  mergePortableDoc,
+} = require('../public/preload/services/portable-sanitize')
 const SHARED_ID = localDb.getNativeId()
 const machineId = `agentdeck_agent_usage_claude_${SHARED_ID}`
 
@@ -92,6 +96,38 @@ eq(mergeLocalSensitive({ _id: 'agentdeck_config_1', key: '' }, { _id: 'agentdeck
 eq(clearSensitiveFields({ providers: [{ models: [{ id: 'm', extraHeaders: { Authorization: 'Bearer x' } }] }] }).providers[0].models[0].extraHeaders, {}, '模型 extraHeaders 被剥离')
 eq(clearSensitiveFields({ mcpServers: { x: { http_headers: { Authorization: 'Bearer x' } } } }).mcpServers.x.http_headers, {}, 'MCP http_headers 被剥离')
 eq(clearSensitiveFields({ _id: 'agentdeck_group_order', order: ['secret-key|url'], columns: {} }).order, [], '布局顺序键不写入 uTools 同步库')
+eq(
+  mergePortableDoc(
+    { _id: 'agentdeck_common_providers', data: { providers: [] }, updatedAt: 999 },
+    { _id: 'agentdeck_common_providers', data: { providers: [{ name: 'desktop' }] }, updatedAt: 100 },
+  ).data.providers[0].name,
+  'desktop',
+  '脱敏/空供应商主档不能覆盖本机非空供应商',
+)
+eq(
+  mergePortableDoc(
+    { _id: 'agentdeck_common_mcp', data: { mcpServers: {} }, updatedAt: 999 },
+    { _id: 'agentdeck_common_mcp', data: { mcpServers: { desktop: { command: 'node' } } }, updatedAt: 100 },
+  ).data.mcpServers.desktop.command,
+  'node',
+  '空 MCP 主档不能覆盖本机非空 MCP',
+)
+eq(
+  mergePortableDoc(
+    { _id: 'agentdeck_group_order', order: [], columns: {} },
+    { _id: 'agentdeck_group_order', order: ['desktop-group'], columns: { 'desktop-group': 'left' } },
+  ).order[0],
+  'desktop-group',
+  '空分组顺序不能覆盖本机非空分组顺序',
+)
+eq(
+  mergePortableDoc(
+    { _id: 'extra_field_keys', keys: [] },
+    { _id: 'extra_field_keys', keys: ['DESKTOP_ONLY'] },
+  ).keys[0],
+  'DESKTOP_ONLY',
+  '空自定义字段名不能覆盖本机非空字段名',
+)
 
 // ==================== 写钩子：可移植写入即时镜像 ====================
 localDb.put({ _id: 'agentdeck_config_mirror', name: 'mirror', updatedAt: 300 })
@@ -151,9 +187,24 @@ delete globalThis.__AGENTDECK_DESKTOP__
 
   localDb.setWriteHook(null)
   localDb.putForce({ _id: 'agentdeck_config_cloud_pending', name: 'local-only', updatedAt: 1200 })
+  localDb.putForce({
+    _id: 'agentdeck_common_providers',
+    data: { providers: [{ name: 'desktop-provider', apiKey: 'secret' }] },
+    updatedAt: 1300,
+  })
+  hostDb.put({
+    _id: 'agentdeck_common_providers',
+    data: { providers: [] },
+    updatedAt: 2000,
+  })
   let reimported = false
   utoolsSync.start({ cloudPending: true, reimport: () => { reimported = true } })
   ok(!hostStore.has('agentdeck_config_cloud_pending'), '云端拉取中不把本地文档推到宿主')
+  eq(
+    localDb.get('agentdeck_common_providers')?.data?.providers?.[0]?.name,
+    'desktop-provider',
+    '云端拉取中不用宿主旧/空主档覆盖桌面端通用配置',
+  )
   ok(reimported === false, '云端拉取中不执行强制重导')
 
   cloudStatus = 0

@@ -150,7 +150,7 @@ const getGatewayRouteOptions = () => {
     .map((p) => ({
       name: p.name,
       models: (p.models || []).map((m) => {
-        const brand = modelBrands.modelBrandFor(m.id, p);
+        const brand = modelBrands.modelBrandFor(m.id);
         if (brand) brands.push(brand);
         return {
           id: m.id,

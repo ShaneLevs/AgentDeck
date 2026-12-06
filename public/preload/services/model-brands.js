@@ -43,11 +43,11 @@ const getCore = () => {
   return core;
 };
 
-// 仅按名字判定（统计 / 图表 / 托盘用量）：exact / alias 之外一律 null。
+// 仅按名字判定（统计 / 图表 / 托盘用量）：预设 exact / alias 或模型索引，都不命中为 null。
 const modelBrandFromName = (name) => getCore().modelBrandFromName(name);
 
-// 带供应商上下文判定（网关映射目标、模型级联）。
-const modelBrandFor = (modelId, provider) => getCore().modelBrandFor(modelId, provider);
+// 模型 ID → 品牌（网关映射目标、模型级联）：只看模型，与供应商无关。
+const modelBrandFor = (modelId) => getCore().modelBrandFor(modelId);
 
 // 命中图形时给出 logo id，未命中返回空串。
 const markKeyOf = (brand) => getCore().markKeyOf(brand);

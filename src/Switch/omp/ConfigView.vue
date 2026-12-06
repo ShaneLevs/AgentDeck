@@ -295,7 +295,7 @@ onMounted(refresh);
                 </Button>
               </div>
               <div v-for="m in prov.models" :key="m.id" class="omp-model-item">
-                <BrandMark :brand="modelBrandFor(m.id, prov)" :name="m.name || m.id" :size="14" class="omp-model-mark" />
+                <BrandMark :brand="modelBrandFor(m.id)" :name="m.name || m.id" :size="14" class="omp-model-mark" />
                 <Space size="6px" align="center" class="omp-model-info">
                   <ModelLabel :model="m" />
                 </Space>

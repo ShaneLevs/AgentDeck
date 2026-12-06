@@ -77,12 +77,12 @@ uTools 版与桌面版共用 `~/.agentdeck/db`：uTools preload 与桌面 sideca
 - 语义与 uTools 对齐：`_rev` 冲突 / `missing_rev`、单文档 1MB、`remove` 接受 id 或 doc、`allDocs()` 无参 / 前缀 / ID 数组。
 - 写入写穿：每次 `put` / `remove` 立即落盘（临时文件 + rename 原子替换），不做进程内缓存，另一个应用进程能马上读到。并发写入同一文档时以 `_rev` 冲突返回，由调用方下次读写收敛。
 - 设备 ID：`local-db.getNativeId()` 统一用 `sha256(hostname|首个非回环 MAC|ccswitch-desktop)`，缓存在 `agentdeck_runtime_id`；uTools 与桌面端算出的值一致，`_<nativeId>` 文档指向同一批数据。
-- 首次切换：uTools 装载 preload 时由 `public/preload/services/db-import.js` 把宿主 DB 全量导入本地库（`agentdeck_utools_import_v1` 标记带逻辑版本，幂等）。宿主文档 ID 里的 uTools nativeId 会替换为共享 nativeId，文档内 `nativeId` 字段同步改写；统计类文档（`agentdeck_agent_usage_*` / `agentdeck_heatmap_*`）按天合并，同一 agent 同一天取 `tokens` 较大的记录，本地较新但天数更少时补齐 uTools 的历史日期；其余文档按 `updatedAt` 取较新，无时间戳保留本地。宿主旧库不删除，便于回退旧版插件。
+- 首次切换：uTools 装载 preload 时由 `public/preload/services/db-import.js` 把宿主 DB 全量导入本地库（`agentdeck_utools_import_v1` 标记带逻辑版本，幂等）。云端拉取未完成时暂不导入，避免把上次启动留下的旧副本当成权威；拉完后由 `utools-sync` 强制重跑。宿主文档 ID 里的 uTools nativeId 会替换为共享 nativeId，文档内 `nativeId` 字段同步改写；统计类文档（`agentdeck_agent_usage_*` / `agentdeck_heatmap_*`）按天合并，同一 agent 同一天取 `tokens` 较大的记录，本地较新但天数更少时补齐 uTools 的历史日期；其余文档按 `updatedAt` 取较新，无时间戳保留本地。宿主旧库不删除，便于回退旧版插件。
 - 跨设备同步：共享本地库不参与 uTools 云同步，所以可移植文档由 `public/preload/services/utools-sync.js` 额外镜像回 `utools.db`，由 uTools 的「数据同步」负责推送到其他设备。可移植白名单在 `portable-docs.js`：`agentdeck_common_providers`、`agentdeck_common_mcp`、`extra_field_keys`、`agentdeck_group_order`、`agentdeck_config_*`。统计、缓存、外观、语言、显隐、MCP 本地状态、网关配置等机器档只留本地。
 - 同步脱敏：`portable-sanitize.js` 在镜像前清空供应商 `apiKey`、Claude 配置 `key`、MCP `env` / `headers`（含 `http_headers` 等变体）、供应商及模型请求头、Claude 配置 `extraFields` 与旧布局 `order`，这些内容只留本机库；从云端拉回时若对应值为空，保留本机已有敏感值，避免跨设备更新清空凭据。
 - 同步时机：本地库写入可移植文档时立即镜像到 `utools.db`；preload 装载与每次进入插件时做一次 `host ↔ local ↔ 上次快照` 三向合并。快照存 `agentdeck_utools_sync_state`（`{ ids: { <docId>: { updatedAt, hash } } }`）；没有 `updatedAt` 的文档（`agentdeck_group_order`、`extra_field_keys`）用内容哈希判断是否改过。
-- 云端拉取：`utools.db.replicateStateFromCloud()` 返回 `1` 表示云端还在拉取，此时只做 host → local 单向拉取并每 500ms 轮询（最多 120 次），不推本地、不处理删除；拉取结束后先重跑一次旧库导入（`db-import` 的 `force`），再做完整合并。返回 `null`（未开数据同步）或 `0` 时直接按普通合并处理。
-- 合并规则：两边都有时按快照判断哪边改过，都改过则 `updatedAt` 大的赢（都没有时间戳时本地赢）；只有 host 有且本地无快照或 host 在快照后改过 → 以 host 为准，否则视为本地删除并传到 host；只有 local 有且情况对称。镜像写入遇到 `_rev` 冲突会重读最新 `_rev` 再试一次。桌面 sidecar 没有 `utools.db`，`start()` 直接返回 `false`，不安装写钩子。
+- 云端拉取：`utools.db.replicateStateFromCloud()` 返回 `1` 表示云端还在拉取。此时两侧都保持不动并每 500ms 轮询（最多 120 次），既不能用上次启动留下的宿主副本覆盖共享库，也不能提前推本地状态；拉取结束后先重跑一次旧库导入（`db-import` 的 `force`），再做完整合并。返回 `null`（未开数据同步）或 `0` 时直接按普通合并处理。
+- 合并规则：两边都有时按快照判断哪边改过，都改过则 `updatedAt` 大的赢（都没有时间戳时本地赢）；只有 host 有且本地无快照或 host 在快照后改过 → 以 host 为准，否则视为本地删除并传到 host；只有 local 有且情况对称。脱敏后的空主档（供应商、通用 MCP、分组顺序、自定义字段名）不能覆盖本机非空主档；宿主是空壳而本地有内容时按本地更新处理，反向回推宿主。镜像写入遇到 `_rev` 冲突会重读最新 `_rev` 再试一次。桌面 sidecar 没有 `utools.db`，`start()` 直接返回 `false`，不安装写钩子。
 - 旧库导入会跳过其他设备同步进宿主 DB 的机器档：ID 带 `_<nativeId>` 且既不是本机、也不是历史导入来源的文档不搬进本地（`db-import.js` 的 `shouldImport()`）。
 - 桌面 sidecar 的 `desktop/sidecar/utools-shim.js` 只保留路径 / 生命周期等 uTools API，DB 实现委托给 `local-db.js`；`prepare-sidecar.mjs` 会把 `local-db.js` 与 `legacy.js` 一起复制进 sidecar 资源目录。
 - 单测与 usage-worker 不装载 `services.js`，`public/preload/services/db.js` 会自动回退到注入的 `window.utools.db`（内存 mock / worker 写队列 stub）。
@@ -113,12 +113,16 @@ Claude:
       .cache/models.dev 缓存，--refresh 忽略缓存）
     品牌图标 → shared/modelBrands/brandData.json（同一脚本生成）：models.dev 的 lab / provider
       单色 SVG，过滤掉脚本、位图、硬编码颜色与占位图，按 id 加前缀避免多个内联 SVG 的 defs 撞车。
+      同文件里的 models 是生成期算好的「模型 ID → 品牌」索引，只收预设表没有的 ID：canonical
+      lab 有图标就归 lab；否则所有上架它的渠道图标一致才收（如 Agnes 只有 agnes 一个渠道），
+      渠道之间图标矛盾（聚合站 / 中转）就不收。
       判定规则同目录存放（brandMatch.cjs / modelPresetMatch.cjs / resolve.cjs，CommonJS）：
       渲染层经 src/utils/brandMatch.js、modelPresetMatch.js、modelBrands.js 重新导出，preload 与
       托盘面板经 public/preload/services/model-brands.js 读同一份，构建时复制到
-      dist/preload/shared/modelBrands。判定分两种口径：modelBrandFor(id, provider) 带供应商
-      上下文（含「模型 ID 含所属供应商品牌词」兜底），modelBrandFromName(name) 只认预设表的
-      exact / alias（统计页、图表、热力图浮层、Claude 预览、托盘用量）。认不出时不显示图标。
+      dist/preload/shared/modelBrands。**模型图标的归属是模型自己的属性**：modelBrandFor(id) 不接收
+      供应商，先查预设表、再查上面那张索引，同一个模型挂官方 / 中转 / 本地网关下结论一致；
+      modelBrandFromName(name) 同一口径但只认预设表 exact / alias 与索引（统计页、图表、热力图浮层、
+      Claude 预览、托盘用量）。映射别名（flash / plus / pro）与未知名字不猜。认不出时不显示图标。
   通用 MCP → 云端为唯一主档存全量服务器（agentdeck_common_mcp）；本机启停名单存 agentdeck_mcp_local_state_<nativeId>（disabled 列表，不在名单 = 开启）。开启 = 把主档中已启用服务器镜像写入全部选中本地 JSON 文件（只替换 mcpServers 字段，保留其他顶层字段）；关闭/删除 = 从全部文件移除。存放位置按机器隔离存 agentdeck_mcp_local_targets_<nativeId>（未配置默认 ~/.mcp.json），可多选预置路径（~/.mcp.json、~/.config/mcp/mcp.json、~/.agents/mcp.json、~/.agents/mcp/mcp.json）或自定义（仅限 .json）。刷新/变更时先把本地文件中主档没有的服务器回收进主档（首次进入按「在文件中 → 开启，仅云端 → 关闭」初始化启停），同名冲突以云端主档为准，再统一写回全部位置
   通用 Skill → 只读扫描 ~/.agents/skills（SKILL.md 元数据），启停 = 物理移动到 ~/.agents/.disabled/（skills 根目录同级）
     Skill 安装弹窗的 skills.sh 入口 →「通用配置 → Skill → 安装 Skill」输入框同时接受 skills.sh 技能详情页链接

@@ -307,7 +307,7 @@ onMounted(refresh);
                     </div>
                     <div class="hermes-model-tags">
                       <span v-for="m in p.models" :key="m.modelId" class="hermes-model-tag">
-                        <BrandMark :brand="modelBrandFor(m.modelId, p)" :name="m.modelId" :size="12" class="hermes-model-mark" />
+                        <BrandMark :brand="modelBrandFor(m.modelId)" :name="m.modelId" :size="12" class="hermes-model-mark" />
                         <ModelLabel :model="m" id-field="modelId" preset-fallback variant="tag" />
                         <span v-if="m.contextLength" class="hermes-model-tag-sub">{{ formatNumber(m.contextLength) }}</span>
                         <Tag v-if="isDefaultModel(p, m)" size="small" theme="success" variant="light">{{ t("common.default") }}</Tag>

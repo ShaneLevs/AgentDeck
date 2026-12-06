@@ -451,7 +451,7 @@ onMounted(refresh);
                   <div v-else class="commandcode-model-list">
                     <div v-for="m in p.models" :key="m.id" class="commandcode-model-item">
                       <div class="commandcode-model-info">
-                        <BrandMark :brand="modelBrandFor(m.id, p)" :name="m.name || m.id" :size="14" class="commandcode-model-mark" />
+                        <BrandMark :brand="modelBrandFor(m.id)" :name="m.name || m.id" :size="14" class="commandcode-model-mark" />
                         <ModelLabel :model="m" />
                         <span v-if="m.contextWindow" class="commandcode-model-sub">{{ formatNumber(m.contextWindow) }} ctx</span>
                         <span v-if="m.maxOutput" class="commandcode-model-sub">{{ formatNumber(m.maxOutput) }} out</span>

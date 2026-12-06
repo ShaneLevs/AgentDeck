@@ -16,6 +16,7 @@ const HOST_ID = 'host-native-id-0123456789abcdef'
 // 宿主 uTools DB（内存模拟，不删文档）
 const hostStore = new Map()
 const hostDoc = (id, fields) => ({ ...fields, _id: id, _rev: '1-host' })
+let cloudStatus = 0
 global.window = {
   utools: {
     getNativeId: () => HOST_ID,
@@ -24,6 +25,7 @@ global.window = {
       put: (doc) => { hostStore.set(doc._id, { ...doc }); return { ok: true } },
       remove: () => ({ ok: true }),
       allDocs: () => Array.from(hostStore.values()).map((d) => ({ ...d })),
+      replicateStateFromCloud: () => cloudStatus,
     },
   },
 }
@@ -43,6 +45,10 @@ const SHARED_ID = localDb.getNativeId()
 const localId = (suffix) => `${suffix}_${SHARED_ID}`
 
 // 宿主旧库
+hostStore.set('agentdeck_common_providers', hostDoc('agentdeck_common_providers', {
+  data: { providers: [] },
+  updatedAt: 9999,
+}))
 hostStore.set(`agentdeck_config_${HOST_ID}`, hostDoc(`agentdeck_config_${HOST_ID}`, {
   name: 'uTools 配置', nativeId: HOST_ID, updatedAt: 200,
 }))
@@ -66,6 +72,11 @@ localDb.putForce({
   _id: localId('agentdeck_agent_usage_claude'), agent: 'claude', nativeId: SHARED_ID,
   days: { '2026-01-01': { tokens: 300 }, '2026-01-03': { tokens: 50 } }, updatedAt: 400,
 })
+localDb.putForce({
+  _id: 'agentdeck_common_providers',
+  data: { providers: [{ name: 'desktop-provider', apiKey: 'v3:secret' }] },
+  updatedAt: 100,
+})
 
 const result = dbImport.importUtoolsData()
 ok(result.skipped === false, '首次导入执行')
@@ -79,9 +90,13 @@ eq(mergedClaude?.days['2026-01-01'].tokens, 300, '同一天本地 tokens 更大�
 eq(mergedClaude?.days['2026-01-02'].tokens, 200, 'uTools 独有的历史日期补进来')
 eq(mergedClaude?.days['2026-01-03'].tokens, 50, '本地独有日期保留')
 eq(result.merged, 1, '统计档计入按天合并')
-eq(result.kept, 2, '按 updatedAt 保留本地 2 个文档')
-eq(result.imported, 4, '其余文档正常导入')
-eq(localDb.get('agentdeck_common_providers')?.providers?.[0]?.name, 'p1', '无宿主机后缀的文档原样导入')
+eq(result.kept, 3, '按 updatedAt / 空主档保护保留本地 3 个文档')
+eq(result.imported, 3, '其余文档正常导入')
+eq(
+  localDb.get('agentdeck_common_providers')?.data?.providers?.[0]?.name,
+  'desktop-provider',
+  '宿主空供应商主档不覆盖桌面端通用配置',
+)
 eq(localDb.get(localId('agentdeck_config_legacy'))?.name, '旧前缀', '旧前缀文档完成前缀改名与宿主 ID 替换')
 
 eq(localDb.get(localId('agentdeck_dark_background'))?.theme, 'dark', '较新的导入值覆盖本地旧值')
@@ -101,6 +116,22 @@ hostStore.set(`agentdeck_config_${HOST_ID}`, hostDoc(`agentdeck_config_${HOST_ID
 global.window.utools.getNativeId = () => 'another-host-id'
 const changed = dbImport.importUtoolsData()
 ok(changed.skipped === false, '宿主 ID 变化时重新导入')
+
+// 云端尚未拉完：宿主里看似“更新”的副本只是上次启动的缓存，不能写共享库。
+// 拉取完成后 utools-sync 会 force 重跑导入。
+cloudStatus = 1
+hostStore.set('agentdeck_common_providers', hostDoc('agentdeck_common_providers', {
+  data: { providers: [{ name: 'stale-host-provider' }] },
+  updatedAt: 999999,
+}))
+const pending = dbImport.importUtoolsData(true)
+ok(pending.skipped === true && pending.reason === 'cloud-pending', '云端拉取中跳过宿主导入')
+eq(
+  localDb.get('agentdeck_common_providers')?.data?.providers?.[0]?.name,
+  'desktop-provider',
+  '云端拉取中不导入宿主旧供应商主档',
+)
+cloudStatus = 0
 
 // 桌面端跳过（sidecar 的 window.utools.db 本来就是本地库）
 globalThis.__AGENTDECK_DESKTOP__ = true

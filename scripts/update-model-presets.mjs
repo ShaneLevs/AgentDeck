@@ -632,7 +632,7 @@ const buildPresets = ({ models, providers, labNames, catalogFetchedAt }) => {
 
 // ==================== 品牌 / 图标构建 ====================
 
-const buildBrands = async ({ providers, labList, labNames, catalogFetchedAt }) => {
+const buildBrands = async ({ providers, labList, labNames, presetData, catalogFetchedAt }) => {
   const logos = {}
   const logoByHash = new Map()
 
@@ -729,6 +729,48 @@ const buildBrands = async ({ providers, labList, labNames, catalogFetchedAt }) =
     labs[lab] = { name, logo }
   }
 
+  // 模型 → 品牌：图标只跟模型有关，因此归属在生成期一次算好，运行时不看供应商。
+  // 规则（宁缺勿错）：
+  //   1. 模型有 canonical 归属且该 lab 有图标 → 用 lab；
+  //   2. 否则若所有上架它的渠道图标一致（例如 agnes 只有一个渠道）→ 用该图标；
+  //   3. 渠道图标互相矛盾（聚合站 / 中转）就不给图标，避免同一模型在不同页面两个样子。
+  // 预设表里已有的模型按预设的 lab 走，这里只补「预设表里没有、但有品牌图标」的 ID，
+  // 免得和预设表结论打架。
+  const presetIds = new Set()
+  for (const model of presetData.models || []) {
+    presetIds.add(String(model.id).toLowerCase())
+    for (const alias of model.aliases || []) presetIds.add(String(alias).toLowerCase())
+  }
+
+  const logoOfKey = (key) =>
+    key.startsWith('lab:') ? ((labs[key.slice(4)] || {}).logo || '') : ((providerBrands[key] || {}).logo || '')
+
+  const owners = new Map()
+  for (const provider of Object.values(providers)) {
+    for (const [modelId, entry] of Object.entries(provider.models || {})) {
+      const record = owners.get(modelId) || { labs: new Set(), providers: new Set() }
+      if (entry.canonical_model_id) record.labs.add(labOf(entry.canonical_model_id))
+      record.providers.add(provider.id)
+      owners.set(modelId, record)
+    }
+  }
+
+  const models = {}
+  for (const [modelId, record] of owners) {
+    if (presetIds.has(String(modelId).toLowerCase())) continue
+    const labLogos = [...new Set([...record.labs].map((lab) => logoOfKey(`lab:${lab}`)).filter(Boolean))]
+    if (labLogos.length === 1) {
+      const lab = [...record.labs].find((item) => logoOfKey(`lab:${item}`) === labLogos[0])
+      models[modelId] = `lab:${lab}`
+      continue
+    }
+    if (labLogos.length > 1) continue
+    const providerLogos = [...new Set([...record.providers].map(logoOfKey).filter(Boolean))]
+    if (providerLogos.length !== 1) continue
+    const providerId = [...record.providers].sort().find((id) => logoOfKey(id) === providerLogos[0])
+    models[modelId] = providerId
+  }
+
   return {
     schemaVersion: 1,
     source: { name: 'models.dev', url: 'https://models.dev', catalogFetchedAt },
@@ -736,6 +778,7 @@ const buildBrands = async ({ providers, labList, labNames, catalogFetchedAt }) =
     labs,
     providers: providerBrands,
     aliases: Object.fromEntries(Object.entries(BRAND_ALIASES).filter(([, value]) => value)),
+    models,
   }
 }
 
@@ -768,6 +811,7 @@ const main = async () => {
     providers: catalog.providers,
     labList,
     labNames,
+    presetData: data,
     catalogFetchedAt,
   })
 

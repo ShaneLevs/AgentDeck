@@ -11,7 +11,8 @@ const NEW_API = { name: 'New API', baseUrl: 'https://ai-troute.example.com/' }
 const COMMAND_CODE = { name: 'command code', baseUrl: 'https://commandcode.ai' }
 const DEEPSEEK_OFFICIAL = { name: 'DeepSeek 官方', baseUrl: 'https://api.deepseek.com' }
 
-// 至少 12 条，覆盖：预设命中、供应商兜底（Agnes）、一定不命中的映射别名、空值。
+// 至少 12 条，覆盖：预设命中、索引命中的渠道专属 ID（Agnes / kimi-for-coding）、
+// 一定不命中的映射别名、空值。判定只看模型 ID，夹具里附带的供应商不应改变结论。
 const FIXTURES = [
   ['deepseek-v4-pro', null],
   ['deepseek-v4-pro', AGNES],
@@ -83,9 +84,13 @@ const check = (name, fn) => {
     assert.deepStrictEqual(mismatched, [], mismatched.join('; '))
   })
 
-  check('Agnes 供应商兜底两侧都命中', () => {
-    assert.strictEqual(logoOf(renderer.modelBrandFor('agnes-3.0-flash', AGNES)), 'agnes')
-    assert.strictEqual(preload.markKeyOf(preload.modelBrandFor('agnes-3.0-flash', AGNES)), 'agnes')
+  check('Agnes 模型两侧都命中，且与供应商无关', () => {
+    assert.strictEqual(logoOf(renderer.modelBrandFor('agnes-3.0-flash')), 'agnes')
+    assert.strictEqual(preload.markKeyOf(preload.modelBrandFor('agnes-3.0-flash')), 'agnes')
+    // 网关供应商下（用户实际场景）结论不变
+    const gateway = { name: 'router', baseUrl: 'http://127.0.0.1:17875' }
+    assert.strictEqual(logoOf(renderer.modelBrandFor('agnes-3.0-flash', gateway)), 'agnes')
+    assert.strictEqual(preload.markKeyOf(preload.modelBrandFor('agnes-3.0-flash', gateway)), 'agnes')
   })
 
   check('映射别名两侧都为空', () => {

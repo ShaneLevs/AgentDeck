@@ -61,6 +61,7 @@
 .common-edit-form { display: flex; flex-direction: column; gap: 12px; }
 .common-form-item { display: flex; flex-direction: column; gap: 4px; }
 .common-form-item label { font-size: 13px; color: var(--td-text-color-secondary); }
+.common-form-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 /* flex column 默认 align-items: stretch 会把 Switch 拉满容器宽，恢复其固有宽度 */
 .common-form-item .t-switch { align-self: flex-start; }
 .common-edit-provider-name { font-size: 14px; font-weight: 600; color: var(--td-text-color-primary); }

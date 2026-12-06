@@ -46,7 +46,7 @@ const formatExact = (num) =>
 const categoryLabel = (key) => (props.dimension === "agent" ? agentLabel(key) : key);
 
 // 图例左侧标识：按 Agent 维度时用该 Agent 的图标（agentMeta 里的静态资源），
-// 模型维度先保留堆叠色标，再补一个品牌图标；「其他」聚合行与无品牌模型只有色标。
+// 模型维度只用品牌图标；颜色由右侧进度条表达，悬浮卡片仍保留色标。
 const legendIconOf = (key) =>
   props.dimension === "agent" ? AGENT_META[key]?.icon || "" : "";
 
@@ -417,25 +417,29 @@ watch(
         class="token-chart-legend-row"
         :class="{ 'is-dim': focusKey && row.key !== focusKey }"
       >
-        <img
-          v-if="legendIconOf(row.key)"
-          class="token-chart-legend-icon"
-          :src="legendIconOf(row.key)"
-          :alt="row.label"
-        />
-        <template v-else>
-          <span class="token-chart-legend-dot" :style="{ background: row.color }"></span>
-          <BrandMark
-            v-if="modelMarkOf(row.key)"
-            :brand="modelMarkOf(row.key)"
-            :name="row.label"
-            :size="14"
-            class="token-chart-legend-mark"
-          />
-        </template>
         <div class="token-chart-legend-main">
           <div class="token-chart-legend-head">
-            <span class="token-chart-legend-name" :title="row.label">{{ row.label }}</span>
+            <span class="token-chart-legend-label">
+              <img
+                v-if="legendIconOf(row.key)"
+                class="token-chart-legend-icon"
+                :src="legendIconOf(row.key)"
+                :alt="row.label"
+              />
+              <BrandMark
+                v-else-if="modelMarkOf(row.key)"
+                :brand="modelMarkOf(row.key)"
+                :name="row.label"
+                :size="14"
+                class="token-chart-legend-mark"
+              />
+              <span
+                v-else-if="dimension !== 'model'"
+                class="token-chart-legend-dot"
+                :style="{ background: row.color }"
+              ></span>
+              <span class="token-chart-legend-name" :title="row.label">{{ row.label }}</span>
+            </span>
             <span class="token-chart-legend-value">
               {{ legendValue(row.tokens) }}
               <span class="token-chart-legend-share">{{ legendShare(row.tokens) }}</span>
@@ -461,7 +465,8 @@ watch(
 /* 左：柱状图（固定高度） 右：图例（可滚动） */
 .token-chart {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(180px, 28%);
+  /* 优先保证右侧图例可读：左图吸收剩余空间，图例保留更宽的最小宽度。 */
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 34%);
   gap: 20px;
   align-items: stretch;
 }
@@ -469,7 +474,7 @@ watch(
 @media (max-width: 860px) {
   /* 窗口变窄时仍保持左图右图例，只压缩间距和图例栏。 */
   .token-chart {
-    grid-template-columns: minmax(0, 1fr) minmax(150px, 34%);
+    grid-template-columns: minmax(0, 1fr) minmax(220px, 40%);
     gap: 12px;
   }
 }
@@ -578,9 +583,7 @@ watch(
 }
 
 .token-chart-legend-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
+  display: block;
   transition: opacity 0.15s ease;
 }
 
@@ -590,7 +593,6 @@ watch(
   width: 10px;
   height: 10px;
   border-radius: 2px;
-  margin-top: 5px;
   flex-shrink: 0;
 }
 
@@ -598,19 +600,17 @@ watch(
   width: 16px;
   height: 16px;
   border-radius: 4px;
-  margin-top: 2px;
   flex-shrink: 0;
   object-fit: contain;
 }
 
-/* 模型维度的品牌图标：固定在色标右侧，不参与收缩，避免窄图例里被压扁 */
+/* 模型维度的品牌图标：不参与收缩，避免窄图例里被压扁 */
 .token-chart-legend-mark {
   flex: 0 0 auto;
-  margin-top: 3px;
 }
 
 .token-chart-legend-main {
-  flex: 1;
+  width: 100%;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -619,12 +619,22 @@ watch(
 
 .token-chart-legend-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
+.token-chart-legend-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
 .token-chart-legend-name {
+  flex: 1;
+  min-width: 0;
   font-size: 13px;
   font-weight: 500;
   color: var(--td-text-color-primary);

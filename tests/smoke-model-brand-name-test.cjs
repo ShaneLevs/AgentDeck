@@ -1,8 +1,6 @@
 // 只有模型名字字符串时的品牌判定（统计页 / 图表 / 热力图浮层 / 托盘用量）：
-// 只认预设表的 exact / alias 命中，其余一律 null。
-//
-// 这条口径是 owner 定的：映射别名（flash / plus / pro）不是模型，未知名字不猜，
-// 也不扫全局品牌词表（smoke-model-brand-fallback-test 守着那条红线）。
+// 先认预设表的 exact / alias，再查生成期的「模型 → 品牌」索引；映射别名（flash / plus / pro）
+// 不是模型，未知名字不猜，也不扫品牌词表（smoke-model-brand-fallback-test 守着那条红线）。
 const fs = require('node:fs')
 const path = require('node:path')
 const assert = require('node:assert')
@@ -40,11 +38,18 @@ const check = (name, fn) => {
     }
   })
 
-  check('别名与不可判定名返回 null', () => {
-    for (const id of ['flash', 'plus', 'pro', 'router/pro', 'kimi-for-coding', '', undefined]) {
+  check('映射别名与未知名字返回 null', () => {
+    for (const id of ['flash', 'plus', 'pro', 'router/pro', 'unknown-model-xyz', '', undefined]) {
       const brand = modelBrandFromName(id)
       assert.strictEqual(brand, null, `${String(id)} 本应没有品牌，实际是 ${brand && brand.key}`)
     }
+  })
+
+  check('索引里的渠道专属 ID 也能命中（kimi-for-coding）', () => {
+    // 这条 ID 不在预设表里，但 models.dev 里所有渠道都归属 Moonshot AI，按模型判定就该有图标。
+    const brand = modelBrandFromName('kimi-for-coding')
+    assert.ok(brand, 'kimi-for-coding 没有解析出品牌')
+    assert.strictEqual(brand.name, 'Moonshot AI')
   })
 
   check('返回的 brand 一定有非空 body 与 viewBox', () => {
@@ -62,8 +67,9 @@ const check = (name, fn) => {
     assert.strictEqual(modelBrandFromName('CLAUDE-SONNET-4-6')?.name, 'Anthropic')
   })
 
-  check('模糊命中（normalized / token）不算', () => {
-    // workbuddy/hy4flash-free 在预设里是 token 命中，不是 exact / alias
+  check('模糊命中（normalized / token）在预设表里不算品牌', () => {
+    // 预设表自身的口径没变：token / normalized 命中不算，只有 exact / alias 才算。
+    // （运行时的模型判定另有索引兜底，这条只锁预设表那一层。）
     const presetFile = path.join(ROOT, 'src/data/modelPresets.json')
     const data = JSON.parse(fs.readFileSync(presetFile, 'utf8'))
     const known = new Set()
@@ -71,9 +77,10 @@ const check = (name, fn) => {
       known.add(String(model.id).toLowerCase())
       for (const alias of model.aliases || []) known.add(String(alias).toLowerCase())
     }
-    // 带日期后缀的名字在数据里不是 exact / alias，这里不允许被当成品牌命中
     const decorated = 'claude-sonnet-4-6-20260101'
     assert.ok(!known.has(decorated), '夹具名字不应在 exact/alias 表里')
+    // 预设匹配器本身仍会 token 命中，但品牌判定只认 exact / alias + 索引，
+    // 这条夹具既不在 exact/alias 也不在索引里，所以仍然没有图标。
     assert.strictEqual(modelBrandFromName(decorated), null)
   })
 

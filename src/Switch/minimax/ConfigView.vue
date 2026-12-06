@@ -421,7 +421,7 @@ onMounted(refresh);
                     </div>
                     <div class="minimax-model-tags">
                       <span v-for="m in p.models" :key="m.id" class="minimax-model-tag">
-                        <BrandMark :brand="modelBrandFor(m.id, p)" :name="m.name || m.id" :size="12" class="minimax-model-mark" />
+                        <BrandMark :brand="modelBrandFor(m.id)" :name="m.name || m.id" :size="12" class="minimax-model-mark" />
                         <ModelLabel :model="m" variant="tag" />
                         <span v-if="m.contextWindow" class="minimax-model-tag-sub">{{ formatNumber(m.contextWindow) }}</span>
                         <span v-if="m.inputTypes && m.inputTypes.length" class="minimax-model-tag-sub">

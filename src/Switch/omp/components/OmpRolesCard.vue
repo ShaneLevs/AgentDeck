@@ -107,8 +107,7 @@ const roleDisplays = computed(() => {
 const roleBrand = (role) => {
   const display = roleDisplays.value[role];
   if (!display || !display.model) return null;
-  const provider = display.provider ? props.providers.find((p) => p.name === display.provider) : null;
-  return modelBrandFor(display.model, provider || (display.provider ? { name: display.provider } : null));
+  return modelBrandFor(display.model);
 };
 
 const onAddRole = (data) => {

@@ -23,6 +23,20 @@ const restoreMcpSecrets = (config, local) => {
   return next
 }
 
+const isEmptyCollection = (value) =>
+  Array.isArray(value)
+    ? value.length === 0
+    : isObject(value)
+      ? Object.keys(value).length === 0
+      : false
+
+const isNonEmptyCollection = (value) =>
+  Array.isArray(value)
+    ? value.length > 0
+    : isObject(value)
+      ? Object.keys(value).length > 0
+      : false
+
 const clone = (value) =>
   value === undefined ? undefined : JSON.parse(JSON.stringify(value))
 
@@ -179,4 +193,70 @@ const mergeLocalSensitive = (incoming, local) => {
   return next
 }
 
-module.exports = { clearSensitiveFields, mergeLocalSensitive }
+// uTools 的脱敏镜像和历史默认壳都可能把主档写成空集合。删除单项仍会正常同步，
+// 但“整份主档从非空变成空”不能由一次旧宿主导入/云端冲突静默完成：本地已有
+// 非空主档时先保留本地，等用户在本机明确清空后本地自身就是空的，不会触发这层保护。
+const shouldKeepLocalMaster = (incoming, local) => {
+  if (!isObject(incoming) || !isObject(local)) return false
+  if (
+    incoming._id === 'agentdeck_common_providers' &&
+    isEmptyCollection(incoming.data?.providers ?? incoming.providers) &&
+    isNonEmptyCollection(local.data?.providers ?? local.providers)
+  ) {
+    return true
+  }
+  if (
+    incoming._id === 'agentdeck_common_mcp' &&
+    isEmptyCollection(incoming.data?.mcpServers ?? incoming.mcpServers) &&
+    isNonEmptyCollection(local.data?.mcpServers ?? local.mcpServers)
+  ) {
+    return true
+  }
+  if (
+    incoming._id === 'agentdeck_group_order' &&
+    isEmptyCollection(incoming.order) &&
+    isEmptyCollection(incoming.columns) &&
+    isNonEmptyCollection(local.order)
+  ) {
+    return true
+  }
+  if (
+    incoming._id === 'extra_field_keys' &&
+    isEmptyCollection(incoming.keys) &&
+    isNonEmptyCollection(local.keys)
+  ) {
+    return true
+  }
+  return false
+}
+
+const preserveNonEmptyMaster = (next, local) => {
+  if (!shouldKeepLocalMaster(next, local)) return next
+  const out = next
+  if (out._id === 'agentdeck_common_providers') {
+    if (out.data && Array.isArray(out.data.providers)) out.data.providers = local.data?.providers ?? local.providers
+    if (Array.isArray(out.providers)) out.providers = local.providers
+  } else if (out._id === 'agentdeck_common_mcp') {
+    if (isObject(out.data?.mcpServers)) out.data.mcpServers = local.data?.mcpServers ?? local.mcpServers
+    if (isObject(out.mcpServers)) out.mcpServers = local.mcpServers
+  } else if (out._id === 'agentdeck_group_order') {
+    out.order = local.order
+    if (isObject(local.columns)) out.columns = local.columns
+  } else if (out._id === 'extra_field_keys') {
+    out.keys = local.keys
+  }
+  return out
+}
+
+// 可移植文档从宿主/云端并入本地时的统一入口：先恢复本机凭据，再阻止空主档
+// 覆盖非空主档。调用方只应在 incoming 被判定为应采纳时调用。
+const mergePortableDoc = (incoming, local) =>
+  preserveNonEmptyMaster(mergeLocalSensitive(incoming, local), local)
+
+module.exports = {
+  clearSensitiveFields,
+  mergeLocalSensitive,
+  mergePortableDoc,
+  preserveNonEmptyMaster,
+  shouldKeepLocalMaster,
+}
