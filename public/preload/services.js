@@ -104,7 +104,7 @@ const {
   getMcpServerTools,
 } = mcp;
 
-const { encrypt, decrypt, encryptString, decryptString } = crypto;
+const { encrypt, decrypt, decryptSafe, encryptString, decryptString } = crypto;
 
 const {
   getOpencodeConfigPath,
@@ -175,7 +175,8 @@ window.services = {
   openClaudeMcpFile,
   getMcpServerTools,
   encryptKey: encrypt,
-  decryptKey: decrypt,
+  // 渲染层展示用：缺密钥时给空串并在主进程日志里告警，不让整页崩掉
+  decryptKey: decryptSafe,
   saveOverriddenEnv,
   getOverriddenEnv,
   saveHeatmapHistory,

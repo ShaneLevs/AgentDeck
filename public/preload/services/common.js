@@ -130,7 +130,7 @@ const readCommonProviders = () => {
   return {
     providers: providers.map((p) => ({
       ...p,
-      apiKey: crypto.decrypt(p.apiKey || ""),
+      apiKey: crypto.decryptSafe(p.apiKey || ""),
       headers: p.headers || {},
       models: Array.isArray(p.models) ? p.models.map(normalizeCommonModel) : [],
     })),

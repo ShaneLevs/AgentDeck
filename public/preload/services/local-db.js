@@ -61,10 +61,26 @@ const copyDirVerified = (from, to) => {
 }
 
 /**
- * 2.x 的数据目录 → `~/.agentdeck`（只在 uTools 渠道生效：桌面版的 Rust 壳
+ * 目录里是否已经有真正的数据（不是只留一个空壳或一把密钥）。
+ * 判据与 `src-tauri/src/main.rs` 的 `data_dir_has_data()` 保持一致。
+ */
+const dataDirHasData = (dir) => {
+  const isDir = (name) => {
+    try { return fs.statSync(path.join(dir, name)).isDirectory() } catch (e) { return false }
+  }
+  const isFile = (name) => {
+    try { return fs.statSync(path.join(dir, name)).isFile() } catch (e) { return false }
+  }
+  return isDir('db') || isFile('runtime.json') || isFile('client.json')
+}
+
+/**
+ * 上一代数据目录 → `~/.agentdeck`（只在 uTools 渠道生效：桌面版的 Rust 壳
  * 在 setup() 里已先搬过，这里会看到目标目录已存在并直接跳过）。
  *
- * - 目标已存在：跳过，不覆盖、不合并（用户可能已经在新目录上跑过新版本）。
+ * - 目标已有数据（`db/`、`runtime.json` 或 `client.json`）：跳过，不覆盖、不合并。
+ * - 目标存在但只是残壳（早期启动只写了一把 crypto.key 之类）：整体挪到
+ *   `<target>.pre-migrate-<unix 秒>` 后再正常迁移，避免用户升级后看到空库。
  * - 同卷：rename 一次搬完。
  * - 跨卷 / 权限等 rename 失败：递归复制 + 校验，全部成功后才删旧目录；
  *   任何一步失败都保留旧目录并记日志。
@@ -76,7 +92,21 @@ const migrateLegacyDataDir = (target) => {
   if (!fs.existsSync(legacyDir) || !fs.statSync(legacyDir).isDirectory()) {
     return { skipped: true, reason: 'no-legacy' }
   }
-  if (fs.existsSync(target)) return { skipped: true, reason: 'exists' }
+  if (fs.existsSync(target)) {
+    if (dataDirHasData(target)) return { skipped: true, reason: 'exists' }
+    // 残壳：先整体挪开再迁。挪不动就放弃本次迁移（宁可继续用旧目录，也不静默给空库）
+    const aside = `${target}.pre-migrate-${Math.floor(Date.now() / 1000)}`
+    try {
+      fs.renameSync(target, aside)
+      console.log(`[local-db] 目标数据目录只有空壳，已挪到 ${aside} 后再迁移`)
+    } catch (e) {
+      console.error(
+        `[local-db] 目标数据目录 ${target} 不完整，但挪开失败（${e.message}）；` +
+          `本次不迁移，继续使用旧目录 ${legacyDir}`,
+      )
+      return { skipped: true, reason: 'partial-blocked' }
+    }
+  }
 
   try {
     fs.renameSync(legacyDir, target)
@@ -90,8 +120,15 @@ const migrateLegacyDataDir = (target) => {
     copyDirVerified(legacyDir, target)
   } catch (e) {
     console.error(
-      `[local-db] 复制数据目录失败：${e.message}；旧目录 ${legacyDir} 保留，可手动清理`,
+      `[local-db] 复制数据目录失败：${e.message}；旧目录 ${legacyDir} 保留，本次继续使用旧目录`,
     )
+    // 半截副本里可能已经有 db/，留着会让下次启动误判「目标已有数据」而跳过迁移。
+    // 目标是这里自己建的（走到这一步时它原本不存在或是被挪走的残壳），删掉是安全的。
+    try {
+      fs.rmSync(target, { recursive: true, force: true })
+    } catch (e2) {
+      console.error(`[local-db] 清理未完成的迁移目录 ${target} 失败：${e2.message}`)
+    }
     return { skipped: true, reason: 'copy-failed' }
   }
   try {
@@ -117,8 +154,9 @@ const dataDir = () => {
   const home = os.homedir()
   const target = path.join(home, legacy.DATA_DIR_NAME)
   const result = migrateLegacyDataDir(target)
-  // 复制失败时继续用旧目录（数据可读），不写新目录，下次启动重试
-  _dataDir = result.reason === 'copy-failed'
+  // 复制失败、或残壳挪不开导致本次没迁移时，继续用旧目录（数据可读），下次启动重试。
+  // 不能回落到 target：那里只有空壳，用户会看到空库。
+  _dataDir = result.reason === 'copy-failed' || result.reason === 'partial-blocked'
     ? path.join(home, legacy.LEGACY_DATA_DIR_NAME)
     : target
   return _dataDir
@@ -358,6 +396,7 @@ module.exports = {
   setWriteHook,
   dataDir,
   migrateLegacyDataDir,
+  dataDirHasData,
   dbDir,
   flushNow,
   MAX_DOC_BYTES,

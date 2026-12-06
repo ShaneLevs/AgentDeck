@@ -16,6 +16,7 @@ mod sidecar;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -228,6 +229,12 @@ fn theme_of(dark: bool) -> tauri::Theme {
     }
 }
 
+/// 目标数据目录只剩残壳、又挪不开时置位：表示「本次启动不能用新目录」。
+///
+/// 置位后 `data_dir()` 回退到旧目录，进程内所有读写（sidecar、日志、runtime.json 缓存）
+/// 都落在同一处，不会出现 Rust 读旧目录、JS 落到新空壳的割裂。下次启动会重试迁移。
+static DATA_DIR_LEGACY_FALLBACK: AtomicBool = AtomicBool::new(false);
+
 /// 用户主目录。Windows 默认没有 HOME，只有 USERPROFILE / HOMEDRIVE+HOMEPATH。
 pub(crate) fn home_dir() -> PathBuf {
     #[cfg(target_os = "windows")]
@@ -258,13 +265,31 @@ pub(crate) fn home_dir() -> PathBuf {
 
 /// 数据目录：~/.agentdeck（与 .claude / .dsh / .codex 等 agent 配置同层，便于备份与排查）。
 /// 环境变量给测试与特殊部署用；AGENTDECK_DATA_DIR 优先，回退 2.x / 1.x 的旧变量名。
+///
+/// 本函数只做解析、无副作用，所以启动顺序不敏感：`migrate_data_dir()` 判定目标只剩残壳
+/// 又挪不开时会置位 `DATA_DIR_LEGACY_FALLBACK`，此后的调用（interior 的 log/sidecar/缓存）
+/// 一律落在旧目录，不会一半进程读新空壳、一半读旧数据。
 pub(crate) fn data_dir() -> PathBuf {
-    for name in ["AGENTDECK_DATA_DIR", "CCCONFIG_DATA_DIR", "CCSWITCH_DATA_DIR"] {
-        if let Some(dir) = std::env::var_os(name).filter(|s| !s.is_empty()) {
-            return PathBuf::from(dir);
+    if let Some(dir) = data_dir_env() {
+        return dir;
+    }
+    if DATA_DIR_LEGACY_FALLBACK.load(Ordering::Relaxed) {
+        let legacy = home_dir().join(LEGACY_DATA_DIR_NAME);
+        if legacy.is_dir() {
+            return legacy;
         }
     }
     home_dir().join(DATA_DIR_NAME)
+}
+
+/// 显式指定的数据目录（测试与特殊部署）。返回 `Some` 时调用方不应再做目录搬迁。
+fn data_dir_env() -> Option<PathBuf> {
+    for name in ["AGENTDECK_DATA_DIR", "CCCONFIG_DATA_DIR", "CCSWITCH_DATA_DIR"] {
+        if let Some(dir) = std::env::var_os(name).filter(|s| !s.is_empty()) {
+            return Some(PathBuf::from(dir));
+        }
+    }
+    None
 }
 
 /// 去掉 Windows 的 verbatim 前缀（`\\?\C:\...` → `C:\...`）。
@@ -340,38 +365,122 @@ fn copy_dir_verified(src: &std::path::Path, dst: &std::path::Path) -> std::io::R
     Ok(())
 }
 
-/// 2.x 数据目录 `~/.agentdeck` → `~/.agentdeck`。
+/// 上一代数据目录（`~/.ccconfig`）→ 当前数据目录（`~/.agentdeck`）的结果。
 ///
-/// 时序上必须先于 `migrate_legacy_data()`：后者要从新目录里判断是否已有数据。
-/// - 新目录已存在：直接跳过，不覆盖、不合并（用户可能已经在新目录上跑过新版本）。
+/// 与 `public/preload/services/local-db.js` 的 `migrateLegacyDataDir()` 返回值语义一一对应：
+/// `PartialBlocked` / `CopyFailed` 都表示「本次不能用新目录」。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DataDirMigrate {    /// 没有上一代目录，无需搬
+    NoLegacy,
+    /// 目标已有真正的数据：跳过，不覆盖、不合并
+    AlreadyHasData,
+    /// 搬迁成功
+    Migrated,
+    /// 目标只有残壳且挪不开：本次回退旧目录，下次启动重试
+    PartialBlocked,
+    /// 跨卷复制校验失败或删旧目录失败：本次回退旧目录，下次启动重试
+    CopyFailed,
+}
+
+impl DataDirMigrate {
+    /// 本次是否必须继续使用旧目录（不能落到新目录上）。
+    fn keeps_legacy(self) -> bool {
+        matches!(self, Self::PartialBlocked | Self::CopyFailed)
+    }
+}
+
+/// 目标数据目录里是否已经有真正的数据（不是只留一个空壳或一把密钥）。
+///
+/// 判据与 `public/preload/services/local-db.js` 的 `dataDirHasData()` 保持一致。
+fn data_dir_has_data(dir: &std::path::Path) -> bool {
+    dir.join("db").is_dir()
+        || dir.join("runtime.json").is_file()
+        || dir.join("client.json").is_file()
+}
+
+/// 把目标目录里那个「只有 crypto.key 之类的残壳」挪开，换个带时间戳的名字。
+///
+/// 不删除：残壳里可能还有用户手动塞进去的文件，留着让人能翻。同名已存在时加序号，
+/// 保证连续两次失败重试不会互相覆盖。
+fn move_shell_aside(target: &std::path::Path) -> std::io::Result<PathBuf> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "agentdeck".to_string());
+    for n in 0..100 {
+        let suffix = if n == 0 {
+            format!(".pre-migrate-{stamp}")
+        } else {
+            format!(".pre-migrate-{stamp}-{n}")
+        };
+        let aside = target.with_file_name(format!("{name}{suffix}"));
+        if aside.exists() {
+            continue;
+        }
+        std::fs::rename(target, &aside)?;
+        return Ok(aside);
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "找不到可用的 .pre-migrate-* 名字",
+    ))
+}
+
+/// 数据目录搬迁的纯逻辑（可测：不读环境变量、不写日志、不碰全局标记）。
+///
+/// - 目标已有数据（`db/`、`runtime.json` 或 `client.json`）：跳过，不覆盖、不合并。
+/// - 目标存在但只是残壳（早期启动只写了一把 crypto.key 之类）：整体挪到
+///   `<target>.pre-migrate-<unix 秒>` 后再正常迁移，避免用户升级后看到空库。
 /// - 同卷：`fs::rename` 一次搬完（原子、最快）。
 /// - 跨卷 / 权限等原因 rename 失败：递归复制并逐文件校验大小，全部成功后才删旧目录；
-///   任何一步失败都保留旧目录，并在启动日志里写明。
-fn migrate_data_dir() {
-    let legacy = home_dir().join(LEGACY_DATA_DIR_NAME);
-    let target = data_dir();
+///   任何一步失败都保留旧目录，调用方据此回退旧目录。
+fn migrate_data_dir_in(
+    legacy: &std::path::Path,
+    target: &std::path::Path,
+    log: &mut dyn FnMut(&str),
+) -> DataDirMigrate {
     if !legacy.is_dir() {
-        return;
+        return DataDirMigrate::NoLegacy;
     }
     if target.exists() {
-        log_event(&format!(
-            "数据目录已存在，跳过 2.x 迁移：{}",
-            target.display()
-        ));
-        return;
+        if data_dir_has_data(target) {
+            log(&format!(
+                "数据目录已有数据，跳过上一代目录迁移：{}",
+                target.display()
+            ));
+            return DataDirMigrate::AlreadyHasData;
+        }
+        match move_shell_aside(target) {
+            Ok(aside) => log(&format!(
+                "目标数据目录只有空壳，已挪到 {} 后再迁移",
+                aside.display()
+            )),
+            Err(e) => {
+                log(&format!(
+                    "目标数据目录 {} 不完整，但挪开失败（{e}）；本次不迁移，继续使用旧目录 {}",
+                    target.display(),
+                    legacy.display()
+                ));
+                return DataDirMigrate::PartialBlocked;
+            }
+        }
     }
 
-    match std::fs::rename(&legacy, &target) {
+    match std::fs::rename(legacy, target) {
         Ok(()) => {
-            log_event(&format!(
+            log(&format!(
                 "已迁移数据目录 {} → {}（rename）",
                 legacy.display(),
                 target.display()
             ));
-            return;
+            return DataDirMigrate::Migrated;
         }
         Err(e) => {
-            log_event(&format!(
+            log(&format!(
                 "rename 数据目录失败（{e}），改为复制：{} → {}",
                 legacy.display(),
                 target.display()
@@ -379,24 +488,56 @@ fn migrate_data_dir() {
         }
     }
 
-    match copy_dir_verified(&legacy, &target) {
-        Ok(()) => match std::fs::remove_dir_all(&legacy) {
-            Ok(()) => log_event(&format!(
-                "已迁移数据目录 {} → {}（复制后删除旧目录）",
-                legacy.display(),
-                target.display()
-            )),
-            Err(e) => log_event(&format!(
-                "已复制到 {}，但删除旧目录 {} 失败：{e}；旧目录保留，可手动清理",
-                target.display(),
-                legacy.display()
-            )),
+    match copy_dir_verified(legacy, target) {
+        Ok(()) => match std::fs::remove_dir_all(legacy) {
+            Ok(()) => {
+                log(&format!(
+                    "已迁移数据目录 {} → {}（复制后删除旧目录）",
+                    legacy.display(),
+                    target.display()
+                ));
+                DataDirMigrate::Migrated
+            }
+            Err(e) => {
+                log(&format!(
+                    "已复制到 {}，但删除旧目录 {} 失败：{e}；旧目录保留，可手动清理",
+                    target.display(),
+                    legacy.display()
+                ));
+                // 新目录已完整可用：继续用新目录，旧目录只是冗余副本
+                DataDirMigrate::Migrated
+            }
         },
-        Err(e) => log_event(&format!(
-            "复制数据目录失败：{e}；已复制到 {}，旧目录 {} 未删除，可手动清理",
-            target.display(),
-            legacy.display()
-        )),
+        Err(e) => {
+            log(&format!(
+                "复制数据目录失败：{e}；旧目录 {} 保留，本次继续使用旧目录",
+                legacy.display()
+            ));
+            // 半截副本里已经有 db/，留着会让下次启动误判「目标已有数据」而跳过迁移。
+            // 目标目录是本函数自己建的（走到这里时它原本不存在或是被挪走的残壳），删掉是安全的。
+            let _ = std::fs::remove_dir_all(target);
+            DataDirMigrate::CopyFailed
+        }
+    }
+}
+
+/// 启动期的数据目录搬迁：读环境变量与全局标记，把结果写进 `DATA_DIR_LEGACY_FALLBACK`。
+///
+/// 时序上必须先于 `migrate_legacy_data()`：后者要从新目录里判断是否已有数据。
+/// 也必须在任何 `data_dir()` 消费者之前跑（`main()` 的 `setup()` 第一件事），
+/// 否则 sidecar / 日志可能先在新空壳上建目录。
+fn migrate_data_dir() {
+    if data_dir_env().is_some() {
+        return;
+    }
+    let legacy = home_dir().join(LEGACY_DATA_DIR_NAME);
+    let target = home_dir().join(DATA_DIR_NAME);
+    let mut lines: Vec<String> = Vec::new();
+    let outcome = migrate_data_dir_in(&legacy, &target, &mut |line| lines.push(line.to_string()));
+    // 全局标记与日志分开写：log_event 自己也走 data_dir()，不能在搬迁结果落定前调用
+    DATA_DIR_LEGACY_FALLBACK.store(outcome.keeps_legacy(), Ordering::Relaxed);
+    for line in lines {
+        log_event(&line);
     }
 }
 
@@ -2131,4 +2272,211 @@ fn main() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod data_dir_tests {
+    use super::*;
+
+    /// 临时 HOME：每个用例独立，跑完删除（Drop 里删，断言失败也不会留垃圾）。
+    struct TempHome(PathBuf);
+
+    impl TempHome {
+        fn new(tag: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!(
+                "agentdeck-main-rs-{tag}-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos())
+                    .unwrap_or(0)
+            ));
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+
+        fn legacy(&self) -> PathBuf {
+            self.0.join(LEGACY_DATA_DIR_NAME)
+        }
+
+        fn target(&self) -> PathBuf {
+            self.0.join(DATA_DIR_NAME)
+        }
+    }
+
+    impl Drop for TempHome {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn seed_legacy(home: &TempHome, docs: &[&str]) {
+        let db = home.legacy().join("db");
+        std::fs::create_dir_all(&db).unwrap();
+        for name in docs {
+            std::fs::write(db.join(format!("{name}.json")), format!("{{\"_id\":\"{name}\"}}")).unwrap();
+        }
+        std::fs::write(home.legacy().join("crypto.key"), "a".repeat(64)).unwrap();
+        std::fs::write(home.legacy().join("runtime.json"), "{}").unwrap();
+    }
+
+    fn run(home: &TempHome) -> (DataDirMigrate, Vec<String>) {
+        let mut lines: Vec<String> = Vec::new();
+        let outcome = migrate_data_dir_in(&home.legacy(), &home.target(), &mut |line| {
+            lines.push(line.to_string())
+        });
+        (outcome, lines)
+    }
+
+    fn aside_dirs(home: &TempHome) -> Vec<String> {
+        std::fs::read_dir(&home.0)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with(".agentdeck.pre-migrate-"))
+            .collect()
+    }
+
+    #[test]
+    fn migrates_when_no_target_exists() {
+        let home = TempHome::new("fresh");
+        seed_legacy(&home, &["common_providers", "runtime_id"]);
+        let (outcome, _) = run(&home);
+        assert_eq!(outcome, DataDirMigrate::Migrated);
+        assert!(!home.legacy().exists(), "旧目录应已搬走");
+        assert_eq!(
+            std::fs::read_dir(home.target().join("db")).unwrap().count(),
+            2
+        );
+    }
+
+    #[test]
+    fn shell_with_only_crypto_key_is_moved_aside_then_migrated() {
+        // 真实升级事故：~/.agentdeck 只有早期启动留下的一把 crypto.key
+        let home = TempHome::new("shell-key");
+        seed_legacy(&home, &["common_providers", "runtime_id"]);
+        std::fs::create_dir_all(home.target()).unwrap();
+        std::fs::write(home.target().join("crypto.key"), "b".repeat(64)).unwrap();
+
+        let (outcome, lines) = run(&home);
+        assert_eq!(outcome, DataDirMigrate::Migrated);
+        assert!(lines.iter().any(|l| l.contains("空壳")));
+        let aside = aside_dirs(&home);
+        assert_eq!(aside.len(), 1, "残壳应被挪到 .pre-migrate-*：{aside:?}");
+        // 被挪走的是假密钥，迁移后生效的是旧目录的真密钥
+        let apart = home.0.join(&aside[0]).join("crypto.key");
+        assert_eq!(std::fs::read_to_string(apart).unwrap(), "b".repeat(64));
+        assert_eq!(
+            std::fs::read_to_string(home.target().join("crypto.key")).unwrap(),
+            "a".repeat(64)
+        );
+        assert!(!home.legacy().exists());
+        assert_eq!(
+            std::fs::read_dir(home.target().join("db")).unwrap().count(),
+            2
+        );
+    }
+
+    #[test]
+    fn empty_or_junk_target_is_moved_aside_then_migrated() {
+        for tag in ["shell-empty", "shell-junk"] {
+            let home = TempHome::new(tag);
+            seed_legacy(&home, &["common_providers"]);
+            std::fs::create_dir_all(home.target()).unwrap();
+            if tag == "shell-junk" {
+                // logs/ 与 .DS_Store：目录存在但没有 db/、runtime.json、client.json
+                std::fs::create_dir_all(home.target().join("logs")).unwrap();
+                std::fs::write(home.target().join(".DS_Store"), b"junk").unwrap();
+            }
+            let (outcome, _) = run(&home);
+            assert_eq!(outcome, DataDirMigrate::Migrated, "{tag}");
+            assert_eq!(aside_dirs(&home).len(), 1, "{tag}：残壳应被挪开");
+            assert_eq!(
+                std::fs::read_dir(home.target().join("db")).unwrap().count(),
+                1,
+                "{tag}"
+            );
+        }
+    }
+
+    #[test]
+    fn existing_real_data_is_skipped_and_never_overwritten() {
+        let home = TempHome::new("existing");
+        seed_legacy(&home, &["legacy_doc"]);
+        let target_db = home.target().join("db");
+        std::fs::create_dir_all(&target_db).unwrap();
+        std::fs::write(target_db.join("agentdeck_new.json"), "{\"_id\":\"agentdeck_new\"}").unwrap();
+
+        let (outcome, _) = run(&home);
+        assert_eq!(outcome, DataDirMigrate::AlreadyHasData);
+        assert!(home.legacy().exists(), "既有数据时不删旧目录");
+        assert!(aside_dirs(&home).is_empty(), "既有数据时不挪目标目录");
+        assert!(!target_db.join("legacy_doc.json").exists(), "不合并旧数据");
+    }
+
+    #[test]
+    fn runtime_json_alone_counts_as_real_data() {
+        let home = TempHome::new("runtime-only");
+        seed_legacy(&home, &["legacy_doc"]);
+        std::fs::create_dir_all(home.target()).unwrap();
+        std::fs::write(home.target().join("runtime.json"), "{}").unwrap();
+        assert_eq!(run(&home).0, DataDirMigrate::AlreadyHasData);
+        assert!(home.legacy().exists());
+    }
+
+    #[test]
+    fn second_run_is_idempotent() {
+        let home = TempHome::new("idempotent");
+        seed_legacy(&home, &["common_providers"]);
+        assert_eq!(run(&home).0, DataDirMigrate::Migrated);
+
+        let snapshot = std::fs::read_dir(home.target().join("db"))
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| (e.file_name(), std::fs::read(e.path()).unwrap()))
+            .collect::<Vec<_>>();
+        // 旧目录已不存在：第二次只应看到「无旧目录」，不做任何事
+        let (again, _) = run(&home);
+        assert_eq!(again, DataDirMigrate::NoLegacy);
+        assert!(aside_dirs(&home).len() <= 1, "第二次不再产生新的 .pre-migrate-*");
+        let after = std::fs::read_dir(home.target().join("db"))
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| (e.file_name(), std::fs::read(e.path()).unwrap()))
+            .collect::<Vec<_>>();
+        assert_eq!(snapshot, after, "第二次启动不重写文档");
+    }
+
+    #[test]
+    fn shell_that_cannot_be_moved_reports_partial_blocked() {
+        // 残壳挪不开：把目标目录的父目录设成只读，rename 就会 EACCES
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let home = TempHome::new("blocked");
+            seed_legacy(&home, &["common_providers"]);
+            let parent = home.0.join("locked");
+            std::fs::create_dir_all(&parent).unwrap();
+            let target = parent.join("agentdeck");
+            std::fs::create_dir_all(&target).unwrap();
+            std::fs::write(target.join("crypto.key"), "b".repeat(64)).unwrap();
+            std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o500)).unwrap();
+
+            let mut lines: Vec<String> = Vec::new();
+            let outcome =
+                migrate_data_dir_in(&home.legacy(), &target, &mut |line| lines.push(line.to_string()));
+            // 恢复权限，Drop 才能删掉临时目录
+            std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+            if outcome == DataDirMigrate::PartialBlocked {
+                assert!(lines.iter().any(|l| l.contains("挪开失败")));
+                assert!(home.legacy().exists(), "本次必须继续使用旧目录");
+                assert!(!target.join("db").exists(), "不能落到空壳目标上");
+            } else {
+                // root 或有权限时 rename 会成功：此时必须已经真正迁移完，不能停在空壳
+                assert_eq!(outcome, DataDirMigrate::Migrated);
+                assert!(target.join("db").is_dir());
+            }
+        }
+    }
 }

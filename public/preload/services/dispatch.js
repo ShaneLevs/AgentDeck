@@ -1056,10 +1056,22 @@ const syncClaudeRouterEnv = (doc) => {
   const settings = claudeConfig.readClaudeSettings() || {}
   if (!settings.env || typeof settings.env !== 'object') settings.env = {}
   const authVar = doc.authVar === 'ANTHROPIC_API_KEY' ? 'ANTHROPIC_API_KEY' : 'ANTHROPIC_AUTH_TOKEN'
+  // 缺本机密钥时解不出 key：此时绝不能把空串写进 settings.json，那会覆盖用户原来的凭据。
+  // 直接放弃这次同步，等密钥恢复（用户重新填写）后再写。
+  let plainKey
+  try {
+    plainKey = crypto.decrypt(doc.key || '')
+  } catch (e) {
+    if (e && e.code === crypto.NO_KEY) {
+      console.error('[dispatch] 本机密钥缺失，跳过 settings.json 同步（不覆盖原凭据）')
+      return
+    }
+    throw e
+  }
   for (const v of ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY']) {
     if (v !== authVar) delete settings.env[v]
   }
-  settings.env[authVar] = crypto.decrypt(doc.key || '')
+  settings.env[authVar] = plainKey
   settings.env.ANTHROPIC_BASE_URL = doc.baseUrl || ''
   for (const [slot, env] of CLAUDE_SLOT_ENVS) {
     const value = String(doc[slot] || '').trim()
