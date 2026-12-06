@@ -1,9 +1,11 @@
 <script setup>
 import { ref, computed, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { Dialog, Cascader, CheckboxGroup, Checkbox, Tooltip, MessagePlugin } from "tdesign-vue-next";
+import { Dialog, CheckboxGroup, Checkbox, Tooltip, MessagePlugin } from "tdesign-vue-next";
 import { formatNumber } from "../../../utils/format";
 import { useAgentVisibility } from "../../../composables/useAgentVisibility";
+import { modelBrandFor } from "../../../utils/modelBrands";
+import ModelCascader from "../../../components/ModelCascader.vue";
 
 const { t } = useI18n();
 // 目标 agent 的顺序与显隐都跟随设置里的 Agent 管理（与切换器 / 侧栏一致）
@@ -47,7 +49,7 @@ const targets = ref([]);
 const submitting = ref(false);
 
 // 供应商 + 模型合并为一个级联选择器：按供应商分组，value 用 "供应商::模型ID" 区分同名；
-// 父级（供应商）选中时下发该供应商全部模型
+// 父级（供应商）选中时下发该供应商全部模型。品牌图标只加在模型节点上（有供应商上下文）。
 const cascaderOptions = computed(() =>
   props.providers.map(p => ({
     label: p.name,
@@ -55,6 +57,8 @@ const cascaderOptions = computed(() =>
     children: (p.models || []).map(m => ({
       label: `${m.name || m.id}${m.contextWindow ? `（${formatNumber(m.contextWindow)} ctx）` : ""}`,
       value: `${p.name}::${m.id}`,
+      brand: modelBrandFor(m.id, p),
+      markName: m.name || m.id,
     })),
   }))
 );
@@ -148,14 +152,14 @@ watch(() => props.visible, (v) => {
     <div class="common-edit-form">
       <div class="common-form-item">
         <label>{{ t('commonApp.dispatch.providerModelLabel') }} <span class="common-form-required">*</span></label>
-        <Cascader
+        <ModelCascader
           v-model="modelKeys"
           :options="cascaderOptions"
           multiple
           filterable
           clearable
-          :placeholder="t('commonApp.dispatch.cascaderPlaceholder')"
           :popup-props="{ overlayClassName: 'common-dispatch-select-popup' }"
+          :placeholder="t('commonApp.dispatch.cascaderPlaceholder')"
         />
       </div>
       <div class="common-form-item">

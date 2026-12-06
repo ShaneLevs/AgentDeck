@@ -111,10 +111,14 @@ Claude:
       渠道数据；OpenCode 的 -free 渠道 ID 与无 canonical 的专有 ID 单独成条）。表单失焦按
       src/utils/modelPresetMatch.js 的规则匹配后自动填充；npm run models:update 重建（--offline 用
       .cache/models.dev 缓存，--refresh 忽略缓存）
-    品牌图标 → src/data/modelBrands.json（同一脚本生成）：models.dev 的 lab / provider 单色 SVG，
-      过滤掉脚本、位图、硬编码颜色与占位图，按 id 加前缀避免多个内联 SVG 的 defs 撞车。
-      src/utils/brandMatch.js 负责名称/域名/别名 → 品牌，认不出时前端退回首字母；供应商名与
-      Base URL 命中时在通用配置列表、批量添加与模型预设提示里显示
+    品牌图标 → shared/modelBrands/brandData.json（同一脚本生成）：models.dev 的 lab / provider
+      单色 SVG，过滤掉脚本、位图、硬编码颜色与占位图，按 id 加前缀避免多个内联 SVG 的 defs 撞车。
+      判定规则同目录存放（brandMatch.cjs / modelPresetMatch.cjs / resolve.cjs，CommonJS）：
+      渲染层经 src/utils/brandMatch.js、modelPresetMatch.js、modelBrands.js 重新导出，preload 与
+      托盘面板经 public/preload/services/model-brands.js 读同一份，构建时复制到
+      dist/preload/shared/modelBrands。判定分两种口径：modelBrandFor(id, provider) 带供应商
+      上下文（含「模型 ID 含所属供应商品牌词」兜底），modelBrandFromName(name) 只认预设表的
+      exact / alias（统计页、图表、热力图浮层、Claude 预览、托盘用量）。认不出时不显示图标。
   通用 MCP → 云端为唯一主档存全量服务器（agentdeck_common_mcp）；本机启停名单存 agentdeck_mcp_local_state_<nativeId>（disabled 列表，不在名单 = 开启）。开启 = 把主档中已启用服务器镜像写入全部选中本地 JSON 文件（只替换 mcpServers 字段，保留其他顶层字段）；关闭/删除 = 从全部文件移除。存放位置按机器隔离存 agentdeck_mcp_local_targets_<nativeId>（未配置默认 ~/.mcp.json），可多选预置路径（~/.mcp.json、~/.config/mcp/mcp.json、~/.agents/mcp.json、~/.agents/mcp/mcp.json）或自定义（仅限 .json）。刷新/变更时先把本地文件中主档没有的服务器回收进主档（首次进入按「在文件中 → 开启，仅云端 → 关闭」初始化启停），同名冲突以云端主档为准，再统一写回全部位置
   通用 Skill → 只读扫描 ~/.agents/skills（SKILL.md 元数据），启停 = 物理移动到 ~/.agents/.disabled/（skills 根目录同级）
     Skill 安装弹窗的 skills.sh 入口 →「通用配置 → Skill → 安装 Skill」输入框同时接受 skills.sh 技能详情页链接

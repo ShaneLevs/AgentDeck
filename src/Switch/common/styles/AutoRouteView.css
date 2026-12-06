@@ -211,7 +211,17 @@
 .autoroute-log-meta { flex-wrap: wrap; row-gap: 2px; }
 .autoroute-log-route { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; }
 .autoroute-log-time { flex-shrink: 0; color: var(--td-text-color-placeholder); font-variant-numeric: tabular-nums; }
-.autoroute-log-model { flex: 1 1 auto; min-width: 0; color: var(--td-text-color-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.autoroute-log-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--td-text-color-primary);
+}
+/* 图标固定宽高、不参与收缩；截断只发生在文字上 */
+.autoroute-log-model-mark { flex: 0 0 auto; }
+.autoroute-log-model-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 映射模式：映射名（客户端请求的名字）+ 实际底层模型，两者同色会分不清主次 */
 .autoroute-log-alias { color: var(--td-brand-color); max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0; }
 .autoroute-log-model.is-mapped-target { color: var(--td-text-color-secondary); }

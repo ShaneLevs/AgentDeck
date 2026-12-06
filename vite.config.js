@@ -149,6 +149,14 @@ const copyPreloadSource = async (outDir) => {
     await replaceDir(path.join(PRELOAD_SRC, name), path.join(outDir, name))
   }
   await replaceDir(path.resolve(__dirname, 'shared/i18n'), path.join(outDir, 'shared', 'i18n'))
+  // 品牌解析与模型预设匹配同属 preload 运行时依赖（托盘 / 面板的模型图标）。
+  // 品牌数据 JSON 也在这里：托盘拿不到渲染层的打包产物。
+  await replaceDir(path.resolve(__dirname, 'shared/modelBrands'), path.join(outDir, 'shared', 'modelBrands'))
+  // 供应商上下文兜底需要预设表：与品牌数据放在同一目录，preload 只按 __dirname 找一次。
+  await replaceFile(
+    path.resolve(__dirname, 'src/data/modelPresets.json'),
+    path.join(outDir, 'shared', 'modelBrands', 'modelPresets.json')
+  )
   await pruneSourceMaps(path.join(outDir, 'node_modules'))
 }
 
@@ -266,12 +274,15 @@ function bundlePreloadPlugin() {
       // 共享文案目录会被 esbuild 内联进 services.js；共享面板与适配层也要触发静态页重建。
       watcher.add(path.resolve(__dirname, 'shared/i18n/**'))
       watcher.add(path.resolve(__dirname, 'shared/panel/**'))
+      // 品牌数据 / 判定模块同时被 preload 与渲染层使用，改动后两边都要重建。
+      watcher.add(path.resolve(__dirname, 'shared/modelBrands/**'))
       watcher.on('change', async (file) => {
         const normalized = file.replace(/\\/g, '/')
         if (
           normalized.includes('public/preload/') ||
           normalized.includes('shared/i18n/') ||
-          normalized.includes('shared/panel/')
+          normalized.includes('shared/panel/') ||
+          normalized.includes('shared/modelBrands/')
         ) {
           console.log('[preload] 文件变动，重新构建...')
           await buildPreloadForDev()
@@ -325,8 +336,58 @@ const disableTDesignIconCdnPlugin = {
   },
 }
 
+// 共享解析模块（shared/modelBrands/*.cjs）在 preload / 托盘中以 CommonJS 运行，
+// 渲染层用 ESM 导入。Rolldown 对 .cjs 会按 CJS 解析，再往 ESM 转时 span 语法在
+// 「.cjs 文件里的 export」上会报错；dev 服务器同样不会转换源码里的 CJS。
+// 这里用 esbuild 把它们打成 IIFE 再以 default 导出，dev / build 走同一条路径。
+const SHARED_CJS_PREFIX = '\0ccSharedCjs:'
+const sharedCjsPlugin = () => {
+  // 同一个文件在 dev 里会被多次请求（HMR / 多次 import），打包结果按 mtime 缓存。
+  const cache = new Map()
+  const isSharedCjs = (id) => {
+    const file = id.split('?')[0].replace(/\\/g, '/')
+    return file.includes('/shared/modelBrands/') && file.endsWith('.cjs')
+  }
+  return {
+    name: 'shared-model-brands-cjs',
+    enforce: 'pre',
+    resolveId(id, importer) {
+      if (!isSharedCjs(id)) return null
+      // 去掉扩展名：Rolldown 不按扩展名猜语言，虚拟 id 自带 .cjs 会被当成 ESM 校验。
+      return SHARED_CJS_PREFIX + path.resolve(path.dirname(importer || __dirname), id).replace(/\.cjs$/, '')
+    },
+    async load(id) {
+      if (!id.startsWith(SHARED_CJS_PREFIX)) return null
+      const file = `${id.slice(SHARED_CJS_PREFIX.length)}.cjs`
+      let stamp = 0
+      try {
+        stamp = fs.statSync(file).mtimeMs
+      } catch {
+        /* 文件不存在时照常让 esbuild 报错 */
+      }
+      const cached = cache.get(file)
+      if (cached && cached.stamp === stamp) return cached.code
+      const result = await esbuildBuild({
+        entryPoints: [file],
+        bundle: true,
+        format: 'iife',
+        globalName: '__ccSharedCjs',
+        platform: 'browser',
+        target: 'es2020',
+        write: false,
+        logLevel: 'silent',
+      })
+      // 每个文件一个模块作用域：body 由 esbuild 自带的 CommonJS 运行时包装。
+      const code = `${result.outputFiles[0].text}\nexport default __ccSharedCjs;\n`
+      cache.set(file, { stamp, code })
+      return code
+    },
+  }
+}
+
 export default defineConfig({
   plugins: [
+    sharedCjsPlugin(),
     disableTDesignIconCdnPlugin,
     vue(),
     bundlePreloadPlugin(),
