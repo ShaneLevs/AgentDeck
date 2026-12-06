@@ -1,7 +1,7 @@
 // 文档文件名与 _id 一致性冒烟测试：node tests/smoke-doc-filename-test.cjs
 //
 // 3.0.0 的迁移必须把「目录 + 文档 ID + 文件名」三者一起搬：
-// 只改 JSON 里的 _id、把 ccconfig_*.json 留在磁盘上，allDocs() 会按文件枚举，
+// 只改 JSON 里的 _id、把旧前缀的 *.json 留在磁盘上，allDocs() 会按文件枚举，
 // 把旧文件当成第二份文档读回来（或让旧 ID 从 allDocs 里"复活"）。
 //
 // 覆盖：
