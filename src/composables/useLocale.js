@@ -8,7 +8,7 @@ import {
 } from '../i18n/locales'
 
 // 语言偏好：'system' | 'zh-CN' | 'en-US'。
-// 按机器隔离（_<nativeId> 后缀，同外观/Agent 启停），旧共享档 ccconfig_locale 仅作迁移种子。
+// 按机器隔离（_<nativeId> 后缀，同外观/Agent 启停），旧共享档 agentdeck_locale 仅作迁移种子。
 const getNativeId = () => {
   try {
     return window.services?.getNativeId?.() || ''
@@ -26,10 +26,10 @@ const resolvedLocale = computed(() => resolveLocalePreference(preference.value))
 
 const readDoc = () => {
   try {
-    const doc = window.ccconfigDb?.get(DOC_ID)
+    const doc = window.agentdeckDb?.get(DOC_ID)
     if (!doc && DOC_ID !== LEGACY_DOC_ID) {
       // 本机尚无记录：回退读旧版共享档（只作种子，writeDoc 总写本机档）
-      return window.ccconfigDb?.get(LEGACY_DOC_ID) || null
+      return window.agentdeckDb?.get(LEGACY_DOC_ID) || null
     }
     return doc || null
   } catch (e) {
@@ -40,10 +40,10 @@ const readDoc = () => {
 const writeDoc = (tries = 0) => {
   try {
     // 只取本机档的 _rev（旧共享档只读）
-    const existing = window.ccconfigDb?.get(DOC_ID) || null
+    const existing = window.agentdeckDb?.get(DOC_ID) || null
     const doc = { _id: DOC_ID, locale: preference.value }
     if (existing?._rev) doc._rev = existing._rev
-    const res = window.ccconfigDb?.put(doc)
+    const res = window.agentdeckDb?.put(doc)
     if (res && res.error && res.name === 'conflict' && tries < 1) {
       return writeDoc(tries + 1)
     }

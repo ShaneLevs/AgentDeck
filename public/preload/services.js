@@ -1,20 +1,34 @@
-// uTools 与桌面版共用 ~/.ccconfig 本地文档库：先于其它 service 模块执行，
+// uTools 与桌面版共用 ~/.agentdeck 本地文档库：先于其它 service 模块执行，
 // 让 config / i18n / 统计等全部走同一份数据。
 // 单测与 usage-worker 不走本入口，仍使用注入的 window.utools.db（见 services/db.js）。
 try {
   const localDb = require("./services/local-db");
   localDb.getNativeId(); // 触发目录创建并验证可写
-  globalThis.__CCCONFIG_USE_LOCAL_DB__ = true;
-  if (typeof window !== "undefined") {
-    window.ccconfigDb = require("./services/renderer-db").createRendererDb(localDb.db);
+  globalThis.__AGENTDECK_USE_LOCAL_DB__ = true;
+  // 先改名再读：2.x 的旧前缀文档要在本机库被其它模块读到之前换成 agentdeck_*
+  // （Rust 侧已把数据目录整体搬到 ~/.agentdeck，这里只处理文档 ID）。
+  // 必须在上面的标记之后跑：db() 据此指向本机库，不会去删 uTools 宿主 DB。
+  try {
+    require("./services/db-migrate").migrateLegacyData();
+  } catch (e) {
+    console.error("[db-migrate] 启动期迁移失败", e);
   }
-  // uTools 旧宿主 DB → 共享库（桌面 sidecar 会按 __CCCONFIG_DESKTOP__ 跳过）
+  if (typeof window !== "undefined") {
+    window.agentdeckDb = require("./services/renderer-db").createRendererDb(localDb.db);
+  }
+  // uTools 旧宿主 DB → 共享库（桌面 sidecar 会按 __AGENTDECK_DESKTOP__ 跳过）
   var utoolsImportResult = require("./services/db-import").importUtoolsData();
+  // 换过文档 ID 前缀后，云端可能只剩别的设备留下的旧前缀可移植文档：单向导入一次
+  try {
+    require("./services/db-import").importLegacyCloudDocs();
+  } catch (e) {
+    console.error("[db-import] 云端旧前缀文档导入失败", e);
+  }
 } catch (error) {
   console.error("[local-db] 初始化失败，回退到 uTools DB:", error);
-  globalThis.__CCCONFIG_USE_LOCAL_DB__ = false;
+  globalThis.__AGENTDECK_USE_LOCAL_DB__ = false;
   if (typeof window !== "undefined" && window.utools) {
-    window.ccconfigDb = require("./services/renderer-db").createRendererDb(window.utools.db);
+    window.agentdeckDb = require("./services/renderer-db").createRendererDb(window.utools.db);
   }
 }
 
@@ -139,7 +153,7 @@ const wrapAutoRouteWrite = (write) =>
 
 window.services = {
   getNativeId,
-  // 一次性数据迁移（旧命名 ccswitch → ccconfig）：装载期已自动跑过，暴露出来供调试/测试手动触发
+  // 一次性数据迁移（旧命名 ccswitch → agentdeck）：装载期已自动跑过，暴露出来供调试/测试手动触发
   migrateLegacyData: dbMigrate.migrateLegacyData,
   getLocale: i18n.getLocale,
   setLocale: (locale) => i18n.setLocale(locale),
@@ -762,7 +776,7 @@ window.services = {
       if (!hasData.claude) {
         hasData.claude = db
           .allDocs()
-          .some((d) => d._id.startsWith("ccconfig_config_"));
+          .some((d) => d._id.startsWith("agentdeck_config_"));
       }
     } catch (e) {
       /* ignore */
@@ -919,7 +933,8 @@ try {
 // 覆盖 uTools 重启 / 插件更新 / 开发者工具重新导入后静态指令（plugin.json
 // features）回归的场景：停用的 agent 命令在插件装载/进入后即被移除。
 const syncLifecycle = () => {
-  // 必须最先跑：把旧命名（ccswitch）的文档 ID / 密文迁移完，后面所有读库才是新 ID
+  // 必须最先跑：把历史两代命名的文档 ID / 密文都迁移完，
+  // 后面所有读库才是新 ID
   try { dbMigrate.migrateLegacyData(); } catch (e) { console.error("[db-migrate] 迁移失败", e); }
   // 生效中的 Skill 场景在每次装载/进入时重新落实，防止外部安装/手动移动目录绕过白名单
   try { common.enforceActiveSkillScene(); } catch (e) { console.error("[skill-scene] 应用生效场景失败", e); }
@@ -930,7 +945,11 @@ const syncLifecycle = () => {
   try {
     utoolsSync.start({
       cloudPending: !!(utoolsImportResult && utoolsImportResult.cloudPending),
-      reimport: () => require("./services/db-import").importUtoolsData(true),
+      reimport: () => {
+        // 云端拉取完成后补跑：旧前缀可移植文档的单向导入 + uTools 宿主库全量重扫
+        require("./services/db-import").importLegacyCloudDocs();
+        require("./services/db-import").importUtoolsData(true);
+      },
     });
   } catch (e) {
     console.error("[utools-sync] 启动失败", e);

@@ -9,8 +9,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8'))
 
-// 双 target：默认产出 uTools 插件（dist/），CCCONFIG_TARGET=app 产出桌面版（dist-app/）
-const IS_APP = process.env.CCCONFIG_TARGET === 'app'
+// 双 target：默认产出 uTools 插件（dist/），AGENTDECK_TARGET=app 产出桌面版（dist-app/）
+const IS_APP = process.env.AGENTDECK_TARGET === 'app'
 const OUT_DIR = IS_APP ? 'dist-app' : 'dist'
 const PRELOAD_SRC = path.resolve(__dirname, 'public/preload')
 
@@ -33,7 +33,7 @@ const withFsRetry = async (action, retries = 8) => {
 }
 
 // 锁放在 node_modules（已被 .gitignore 忽略），不会被 Vite 清空 dist 时删掉。
-const LOCK_PATH = path.resolve(__dirname, 'node_modules/.cache/ccconfig-dist.lock')
+const LOCK_PATH = path.resolve(__dirname, 'node_modules/.cache/agentdeck-dist.lock')
 
 const lockHolderAlive = () => {
   let pid

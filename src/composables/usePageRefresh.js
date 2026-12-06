@@ -1,7 +1,7 @@
 import { inject, nextTick, provide, ref, watch } from "vue";
 import { useAppContext } from "./useAppContext";
 
-const PAGE_CONTEXT = Symbol("ccconfig.pageContext");
+const PAGE_CONTEXT = Symbol("agentdeck.pageContext");
 
 // 自动刷新结束后至少保留的加载态时长：数据是同步读文件时刷新瞬间完成，
 // 没有这段最短展示，右上角刷新按钮的 loading 会一闪而过甚至看不到。

@@ -81,7 +81,7 @@ const clearSensitiveFields = (data) => {
   if (isObject(next.data) && Array.isArray(next.data.extraFields)) {
     next.data.extraFields = []
   }
-  if (typeof next._id === 'string' && next._id.startsWith('ccconfig_config_') && next.key !== undefined) {
+  if (typeof next._id === 'string' && next._id.startsWith('agentdeck_config_') && next.key !== undefined) {
     next.key = ''
   }
   if (Array.isArray(next.extraFields)) next.extraFields = []
@@ -164,7 +164,7 @@ const mergeLocalSensitive = (incoming, local) => {
   if (isObject(next.data) && Array.isArray(next.data.extraFields) && next.data.extraFields.length === 0 && Array.isArray(prev.data?.extraFields)) {
     next.data.extraFields = prev.data.extraFields
   }
-  if (typeof next._id === 'string' && next._id.startsWith('ccconfig_config_') && next.key === '' && typeof prev.key === 'string') {
+  if (typeof next._id === 'string' && next._id.startsWith('agentdeck_config_') && next.key === '' && typeof prev.key === 'string') {
     next.key = prev.key
   }
   if (Array.isArray(next.extraFields) && next.extraFields.length === 0 && Array.isArray(prev.extraFields)) {

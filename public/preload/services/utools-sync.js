@@ -1,7 +1,7 @@
 // uTools 跨设备同步桥。
 //
 // 背景：uTools 数据库自带云同步（用户开启「数据同步」后生效）。新的共享本地库
-// `~/.ccconfig/db` 不参与 uTools 云同步，所以这里把「可移植文档」额外镜像到
+// `~/.agentdeck/db` 不参与 uTools 云同步，所以这里把「可移植文档」额外镜像到
 // `window.utools.db`，并在每次进入插件 / 云端拉取完成后做一次三向合并：
 //
 //   host（uTools DB，云端会更新） ↔ local（共享本地库） ↔ synced（上次同步快照）
@@ -14,11 +14,12 @@
 //
 // 桌面 sidecar 没有 uTools DB，install 直接返回 false，不会安装写钩子。
 const crypto = require('node:crypto')
+const legacy = require('./legacy')
 const localDb = require('./local-db')
 const { isPortableDoc } = require('./portable-docs')
 const { clearSensitiveFields, mergeLocalSensitive } = require('./portable-sanitize')
 
-const SYNC_STATE_ID = 'ccconfig_utools_sync_state'
+const SYNC_STATE_ID = 'agentdeck_utools_sync_state'
 const CLOUD_POLL_MS = 500
 const CLOUD_MAX_TRIES = 120
 
@@ -30,7 +31,7 @@ let cloudReimported = false
 let options = {}
 
 const hostDb = () => {
-  if (globalThis.__CCCONFIG_DESKTOP__) return null
+  if (legacy.readGlobal('desktop')) return null
   if (typeof window === 'undefined' || !window.utools || !window.utools.db) return null
   return window.utools.db
 }

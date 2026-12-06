@@ -122,14 +122,14 @@ const upsertDispatchModel = (list, model, extra = {}) => {
   return 'updated'
 }
 
-// Claude Code：下发 = 在 uTools DB 保存一份「以 provider 命名」的配置（ccconfig_config_dispatch_<provider>），
+// Claude Code：下发 = 在 uTools DB 保存一份「以 provider 命名」的配置（agentdeck_config_dispatch_<provider>），
 // 与 Claude 配置页的配置列表互通（切换时由 useConfigSwitch 写入 settings.json）。
 // 一个 provider 一份配置；模型自动填入空闲槽位（默认 → Haiku → Sonnet → Opus → Fable → Subagent），
 // 已有同模型跳过，6 个槽位全满时报错提示（不覆盖已有模型）。
 // 1M 上下文：与 Claude 配置页的「1m」勾选框互认——通用库模型 contextWindow ≥ 100 万时槽位值带 [1m]
 // 后缀；已有同模型缺后缀时原地补齐（不占新槽位），已有后缀则永不删除（尊重配置页手动勾选）。
 // 仅接受 anthropic-messages 协议的供应商（激活后写入 ANTHROPIC_* env，其余协议不可用）。
-const DB_PREFIX = 'ccconfig_config_'
+const DB_PREFIX = 'agentdeck_config_'
 const DISPATCH_DB_PREFIX = DB_PREFIX + 'dispatch_'
 // 槽位与 Claude 配置页 / 激活逻辑（useConfigSwitch）保持同一套顺序：默认 → Haiku → Sonnet → Opus →
 // Fable → Subagent（Fable 槽位是后加的，历史上网关下发漏了它，导致最多只能填 5 个模型）
@@ -966,7 +966,7 @@ const cleanupLegacyAutoRoute = (app) => {
       const doc = db.get(docId);
       if (!doc) return;
       let active = null;
-      try { active = db.get("ccconfig_active_config_id"); } catch (e) { /* ignore */ }
+      try { active = db.get("agentdeck_active_config_id"); } catch (e) { /* ignore */ }
       if (active && active.configId === docId) return; // 是当前启用的 Claude 配置，不清理
       db.remove(docId);
     } else if (app === "opencode") {
@@ -1046,7 +1046,7 @@ const cleanupLegacyAutoRoute = (app) => {
 //   snapshot 读出 router 条目的真实状态（连接信息 + 协议 + 模型清单，含 key），用于「持续接管」
 //          的手动编辑判定：下发成功后用它算指纹，之后任何来源的改动都会让比对失配。
 //          只含受管字段，默认模型 / 启用状态等继承项不进快照（换默认模型不算手动编辑）。
-const AUTOROUTE_ACTIVE_CLAUDE_DOC = 'ccconfig_active_config_id'
+const AUTOROUTE_ACTIVE_CLAUDE_DOC = 'agentdeck_active_config_id'
 const claudeRouterDocId = () => DISPATCH_DB_PREFIX + AUTOROUTE_PROVIDER_NAME
 const pickAppliedModel = (prior, applied) => (prior && applied.includes(prior.model) ? prior.model : applied[0])
 

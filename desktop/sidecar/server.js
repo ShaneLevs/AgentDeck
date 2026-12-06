@@ -33,7 +33,8 @@ const PORT = Number(readArg("port", "0")) || 0;
 const TOKEN = readArg("token", "");
 const PARENT_PID = Number(readArg("parent-pid", "0")) || 0;
 const DATA_DIR = readArg("data-dir", "");
-if (DATA_DIR) process.env.CCCONFIG_DATA_DIR = DATA_DIR;
+// 数据目录由 Rust 传入（已按 AGENTDECK_DATA_DIR → 旧变量 → ~/.agentdeck 解析）
+if (DATA_DIR) process.env.AGENTDECK_DATA_DIR = DATA_DIR;
 
 const MAX_BODY_BYTES = 32 * 1024 * 1024; // exportConfigs 等可能携带大 payload
 const SLOW_CALL_WARN_MS = 10000;
@@ -175,7 +176,7 @@ function sendJson(res, status, payload) {
 
 function applyCors(req, res) {
   res.setHeader("Access-Control-Allow-Origin", req.headers.origin || "*");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-CCConfig-Token");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-AgentDeck-Token");
   res.setHeader("Access-Control-Allow-Methods", "POST, GET, OPTIONS");
   res.setHeader("Access-Control-Max-Age", "86400");
 }
@@ -235,7 +236,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   // 除 /health 外一律校验 token
-  if (TOKEN && req.headers["x-ccconfig-token"] !== TOKEN) {
+  if (TOKEN && req.headers["x-agentdeck-token"] !== TOKEN) {
     sendJson(res, 403, { ok: false, error: "token validation failed" });
     return;
   }
@@ -341,7 +342,7 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, "127.0.0.1", () => {
   const actual = server.address().port;
   // 端口经 stdout 回传给 Rust（--port 0 时由系统分配）
-  console.log(`CCCONFIG_SIDECAR_PORT=${actual}`);
+  console.log(`AGENTDECK_SIDECAR_PORT=${actual}`);
   console.error(`[sidecar] 监听 127.0.0.1:${actual} (pid ${process.pid})`);
 
   // 等价「插件进入」：让 autoroute 按配置自启动

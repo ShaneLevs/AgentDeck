@@ -20,7 +20,7 @@ const emit = defineEmits(["drag-mousedown", "batch-edit", "preview", "switch", "
 const { t } = useI18n();
 
 // 网关下发的 router 配置文档 ID（dispatch.js 的 DISPATCH_DB_PREFIX + 'router'）
-const ROUTER_CONFIG_ID = "ccconfig_config_dispatch_router";
+const ROUTER_CONFIG_ID = "agentdeck_config_dispatch_router";
 const isRouterConfig = (config) => !!config && config.id === ROUTER_CONFIG_ID;
 
 const maskKey = (key) => {

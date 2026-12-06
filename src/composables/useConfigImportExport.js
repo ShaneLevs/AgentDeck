@@ -62,7 +62,7 @@ export function useConfigImportExport(savedConfigs, loadSavedConfigs) {
       });
     });
 
-    const DB_PREFIX = "ccconfig_config_";
+    const DB_PREFIX = "agentdeck_config_";
     let ok = 0, fail = 0;
     for (const c of configs) {
       if (!c.name || !c.key) { fail++; continue; }
@@ -79,7 +79,7 @@ export function useConfigImportExport(savedConfigs, loadSavedConfigs) {
         subagentModel: c.subagentModel?.trim() || "",
         updatedAt: Date.now(),
       };
-      window.ccconfigDb.put(doc).ok ? ok++ : fail++;
+      window.agentdeckDb.put(doc).ok ? ok++ : fail++;
     }
     loadSavedConfigs();
     showImportStringDialog.value = false;

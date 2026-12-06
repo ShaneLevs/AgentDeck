@@ -7,7 +7,7 @@
 //   - 单文档上限 1 MB
 //   - db.remove 接受 id 字符串或 doc 对象
 //   - db.allDocs() 无参返回全部、传字符串按 ID 前缀过滤、传数组按 ID 取
-// 存储：~/.ccconfig/db/ 下一个文档一个 JSON 文件，由 ./local-db.js 实现
+// 存储：~/.agentdeck/db/ 下一个文档一个 JSON 文件，由 ./local-db.js 实现
 //（与 uTools preload 共用同一份代码）；本文件只保留路径 / 生命周期等 uTools API。
 // 与文档的唯一有意偏差：新建文档时若携带 _rev（例如从旧导出数据导入）忽略之，不报 not_found，
 // 以免迁移数据因残留 _rev 而写入失败。
@@ -20,7 +20,7 @@ const { execFileSync, spawnSync } = require("node:child_process");
 
 const localDb = require("./local-db");
 
-// uTools 与桌面版共用同一份本地文档库（~/.ccconfig/db，一文档一文件）。
+// uTools 与桌面版共用同一份本地文档库（~/.agentdeck/db，一文档一文件）。
 // 实现见 public/preload/services/local-db.js：写穿、无进程内缓存，两个应用进程能立即看到彼此的写入。
 const db = localDb.db;
 const flushNow = localDb.flushNow;
@@ -30,7 +30,7 @@ const flushNow = localDb.flushNow;
 const APP_SUPPORT = () => localDb.dataDir();
 
 // services.js 据此跳过「uTools 宿主 DB → 本地库」的一次性导入（桌面版本来就用本地库）
-globalThis.__CCCONFIG_DESKTOP__ = true;
+globalThis.__AGENTDECK_DESKTOP__ = true;
 
 // ==================== 路径 / 设备 ID ====================
 
@@ -45,11 +45,8 @@ const PATH_RESOLVERS = {
   videos: () => path.join(os.homedir(), "Movies"),
   userData: () => APP_SUPPORT(),
   appData: () => APP_SUPPORT(),
-  logs: () => {
-    // Windows 没有 ~/Library/Logs；与 Rust 侧 sidecar.log 的落点保持一致
-    if (process.platform === "win32") return path.join(APP_SUPPORT(), "logs");
-    return path.join(os.homedir(), "Library", "Logs", "CCConfig");
-  },
+  // 与 Rust 侧 sidecar.log 的落点保持一致：数据目录下的 logs/
+  logs: () => path.join(APP_SUPPORT(), "logs"),
 };
 
 function getPath(name) {

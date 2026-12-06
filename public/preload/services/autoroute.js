@@ -34,10 +34,10 @@ const { createSseOutputTokenProbe, createOutputRateMeter } = require("./output-r
 // 而同一台电脑上桌面版与 uTools 版可以同时运行、各自监听不同端口，所以文档 ID 在设备码之后再
 // 追加 desktop / utools。旧版机器档与更早的共用档只作为升级种子：首次读取时继承一次，
 // 之后两种运行形态各自独立演进；旧文档保留不删（另一形态可能还没迁移过）。
-const LEGACY_DOC_ID = "ccconfig_autoroute_config";
-const runtimeKey = () => (globalThis.__CCCONFIG_DESKTOP__ === true ? "desktop" : "utools");
-const getDocId = () => `ccconfig_autoroute_config_${db.getNativeId()}_${runtimeKey()}`;
-const getLegacyMachineDocId = () => `ccconfig_autoroute_config_${db.getNativeId()}`;
+const LEGACY_DOC_ID = "agentdeck_autoroute_config";
+const runtimeKey = () => (legacy.readGlobal("desktop") === true ? "desktop" : "utools");
+const getDocId = () => `agentdeck_autoroute_config_${db.getNativeId()}_${runtimeKey()}`;
+const getLegacyMachineDocId = () => `agentdeck_autoroute_config_${db.getNativeId()}`;
 
 const DEFAULT_CONFIG = { enabled: false, port: 17877, key: "", selection: [], mode: "direct", mappings: [], mappingSeeded: false, rewriteModel: true, takeover: {} };
 // 网关「持续接管」记录的合法 agent id（下发与校验共用；dispatch.js 从这里取，避免反向 require 成环）。
@@ -267,8 +267,8 @@ function emptyStats() {
 // 本地日志里，不能并进「通用统计」求和。这里只存每日聚合计数，不存请求日志。
 // 文档按「电脑 + 运行形态」隔离：桌面版与 uTools 版可以各跑一个网关（不同端口），
 // 共用一份历史档会在并发写入时互相覆盖 _rev / 天数，因此再追加 desktop / utools。
-// 旧机器档 ccconfig_autoroute_usage_<nativeId> 作为首次读取的种子。
-const HISTORY_DOC_PREFIX = "ccconfig_autoroute_usage_";
+// 旧机器档 agentdeck_autoroute_usage_<nativeId> 作为首次读取的种子。
+const HISTORY_DOC_PREFIX = "agentdeck_autoroute_usage_";
 
 let historyState = null; // { days, rev }
 let historyDirty = false;
@@ -867,7 +867,7 @@ const handleRequest = async (req, res) => {
 
     // 健康检查
     if (method === "GET" && (path === "/" || path === "/health")) {
-      sendJson(res, 200, { status: "ok", service: "ccconfig-autoroute" });
+      sendJson(res, 200, { status: "ok", service: "agentdeck-autoroute" });
       return;
     }
 
@@ -926,9 +926,10 @@ const handleRequest = async (req, res) => {
         models.push(entryWithoutBase);
       }
       if (leftOut) {
-        res.setHeader("x-ccconfig-left-out", String(leftOut));
-        // 改名前的旧头一并补发，避免外部脚本/日志解析失效
-        res.setHeader(legacy.GATEWAY_LEFT_OUT_HEADER, String(leftOut));
+        // 三代并存：外部脚本 / 日志解析可能仍读旧名
+        res.setHeader("x-agentdeck-left-out", String(leftOut));
+        res.setHeader(legacy.GATEWAY_LEFT_OUT_HEADER, String(leftOut)); // 2.x 的旧头
+        res.setHeader(legacy.GATEWAY_LEFT_OUT_HEADER_1X, String(leftOut)); // 1.x 的旧头
       }
       sendJson(res, 200, { models });
       finish({ protocol: "models", model: "", status: 200 });

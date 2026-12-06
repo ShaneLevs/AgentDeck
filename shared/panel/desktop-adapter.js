@@ -3,8 +3,8 @@
 (function () {
   'use strict'
 
-  const port = () => window.__CCCONFIG_PORT__
-  const token = () => window.__CCCONFIG_TOKEN__ || ''
+  const port = () => window.__AGENTDECK_PORT__
+  const token = () => window.__AGENTDECK_TOKEN__ || ''
   const i18n = () => window.__CC_TRAY_I18N__ || {}
   const locale = () => window.__CC_LOCALE__ || 'zh-CN'
   const statsUnit = () => (window.__CC_STATS_UNIT__ === 'cn' ? 'cn' : 'compact')
@@ -24,7 +24,7 @@
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-CCConfig-Token': token(),
+        'X-AgentDeck-Token': token(),
       },
       body: JSON.stringify({ method, args }),
     })
@@ -41,7 +41,7 @@
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-CCConfig-Token': token(),
+          'X-AgentDeck-Token': token(),
         },
         body: JSON.stringify({ taskId }),
       })

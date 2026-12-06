@@ -3,7 +3,7 @@
 // 数据源为 ~/.commandcode/projects/<项目slug>/<会话ID>.jsonl 的逐轮 usage
 // （每行 message 顶层带 usage: inputTokens / outputTokens / cacheReadTokens / cacheWriteTokens）。
 // 重统计走后台线程（readCommandCodeUsageAsync），页面由 index.vue 的 isTabVisited + v-show 保活。
-// 源文件被清理后从落库历史回放（ccconfig_agent_usage_commandcode_<nativeId>），历史不归零。
+// 源文件被清理后从落库历史回放（agentdeck_agent_usage_commandcode_<nativeId>），历史不归零。
 import { useI18n } from "vue-i18n";
 import UsagePage from "../shared/UsagePage.vue";
 

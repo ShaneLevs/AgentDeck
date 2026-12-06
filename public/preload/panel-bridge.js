@@ -3,9 +3,9 @@
 (function () {
   'use strict'
 
-  const REQUEST = 'ccconfig-panel:rpc'
-  const RESULT = 'ccconfig-panel:result'
-  const ACTION = 'ccconfig-panel:action'
+  const REQUEST = 'agentdeck-panel:rpc'
+  const RESULT = 'agentdeck-panel:result'
+  const ACTION = 'agentdeck-panel:action'
   const pending = new Map()
   let seq = 0
 
