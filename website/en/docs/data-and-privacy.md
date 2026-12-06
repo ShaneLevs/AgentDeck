@@ -8,7 +8,7 @@ AgentDeck is a local tool. Configs, credentials and usage stay on your machine a
 
 ## Data directory
 
-Everything lives in `~/.ccconfig/` (`%USERPROFILE%\.ccconfig` on Windows):
+Everything lives in `~/.agentdeck/` (`%USERPROFILE%\.agentdeck` on Windows):
 
 | Path | Contents |
 |---|---|
@@ -69,7 +69,7 @@ Never to an AgentDeck server, and never to a model provider. Auto-linked provide
 
 - **Disable the feature**: Settings → General → Subscription quota. No more cookie reads, no more quota calls.
 - **Delete one subscription**: Shared config → Subscription; deletion clears the stored credential.
-- **Remove everything**: delete the matching files under `~/.ccconfig/db/`, or the whole data directory (which also drops all configs and usage).
+- **Remove everything**: delete the matching files under `~/.agentdeck/db/`, or the whole data directory (which also drops all configs and usage).
 
 ## Cross-device sync
 

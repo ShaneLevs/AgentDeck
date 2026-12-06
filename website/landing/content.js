@@ -97,7 +97,7 @@ const zh = {
     points: [
       {
         title: '数据留在本机',
-        desc: '配置、统计和订阅额度都写在 ~/.ccconfig/，一个文档一个 JSON 文件。',
+        desc: '配置、统计和订阅额度都写在 ~/.agentdeck/，一个文档一个 JSON 文件。',
       },
       {
         title: 'Key 加密保存',
@@ -195,7 +195,7 @@ const en = {
     points: [
       {
         title: 'Data stays local',
-        desc: 'Config, usage and quota go to ~/.ccconfig/, one JSON file per document.',
+        desc: 'Config, usage and quota go to ~/.agentdeck/, one JSON file per document.',
       },
       {
         title: 'Keys encrypted',

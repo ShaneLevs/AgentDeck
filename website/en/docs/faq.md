@@ -22,18 +22,18 @@ Point the app at it before launching:
 
 ```bash
 # macOS
-CCCONFIG_NODE=$(which node) open -a AgentDeck
+AGENTDECK_NODE=$(which node) open -a AgentDeck
 ```
 
 ```powershell
 # Windows PowerShell
-$env:CCCONFIG_NODE = (Get-Command node).Source
+$env:AGENTDECK_NODE = (Get-Command node).Source
 & "C:\Path\To\AgentDeck.exe"
 ```
 
 Confirm with `node --version` that it is 18 or newer. Older versions are skipped during detection and look the same as "not installed".
 
-The detailed reason is in `~/.ccconfig/logs/sidecar.log`.
+The detailed reason is in `~/.agentdeck/logs/sidecar.log`.
 
 ## Gateway port is in use
 
@@ -47,7 +47,7 @@ After changing the port, dispatch to agents again, or they keep pointing at the 
 
 ## Can both distributions run at once?
 
-Yes. The uTools plugin and the desktop app share the data and local database in `~/.ccconfig/`, so both read the same configs and usage.
+Yes. The uTools plugin and the desktop app share the data and local database in `~/.agentdeck/`, so both read the same configs and usage.
 
 Differences to keep in mind:
 
@@ -69,7 +69,7 @@ Subscription credentials do not take this path; they stay encrypted locally and 
 
 ## Do uTools and desktop share the same data?
 
-Yes. Both read and write `~/.ccconfig/`, including the provider inventory, Claude config sets, usage aggregates and subscriptions.
+Yes. Both read and write `~/.agentdeck/`, including the provider inventory, Claude config sets, usage aggregates and subscriptions.
 
 On first load, the uTools build imports data the old plugin kept in the uTools host database into that shared directory. The import is idempotent and does not duplicate records.
 

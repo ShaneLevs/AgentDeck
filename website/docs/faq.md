@@ -22,18 +22,18 @@ title: 常见问题
 
 ```bash
 # macOS
-CCCONFIG_NODE=$(which node) open -a AgentDeck
+AGENTDECK_NODE=$(which node) open -a AgentDeck
 ```
 
 ```powershell
 # Windows PowerShell
-$env:CCCONFIG_NODE = (Get-Command node).Source
+$env:AGENTDECK_NODE = (Get-Command node).Source
 & "C:\Path\To\AgentDeck.exe"
 ```
 
 也可以先 `node --version` 确认版本 ≥ 18。版本太低会在探测阶段被跳过，表现和「没装」一样。
 
-详细原因写在 `~/.ccconfig/logs/sidecar.log`。
+详细原因写在 `~/.agentdeck/logs/sidecar.log`。
 
 ## 网关端口被占用
 
@@ -47,7 +47,7 @@ $env:CCCONFIG_NODE = (Get-Command node).Source
 
 ## 两种形态能同时用吗
 
-可以。uTools 插件与桌面版共用 `~/.ccconfig/` 里的数据和本机数据库，读到的配置和统计是同一份。
+可以。uTools 插件与桌面版共用 `~/.agentdeck/` 里的数据和本机数据库，读到的配置和统计是同一份。
 
 需要注意的差异：
 
@@ -69,7 +69,7 @@ $env:CCCONFIG_NODE = (Get-Command node).Source
 
 ## uTools 版和桌面版的数据是同一份吗
 
-是。两者都读写 `~/.ccconfig/`，包括供应商主数据、Claude 配置方案、统计汇总和订阅。
+是。两者都读写 `~/.agentdeck/`，包括供应商主数据、Claude 配置方案、统计汇总和订阅。
 
 uTools 版第一次装载时会把旧版插件在 uTools 宿主数据库里的数据导入这个共享目录。导入是幂等的，重复执行不会产生重复记录。
 

@@ -41,7 +41,7 @@ Each supports some subset of config, MCP, skills, plugins and usage. The full ta
 - **uTools plugin** — search for **AgentDeck** in the uTools plugin store, then open it with a keyword.
 - **Desktop app** — download the dmg or setup exe from [Releases](https://github.com/ShaneLevs/AgentDeck/releases). It opens on Shared config; switch apps from the left rail.
 
-Both can sit on the same machine and share the data in `~/.ccconfig/`. See [Install](./install) for details.
+Both can sit on the same machine and share the data in `~/.agentdeck/`. See [Install](./install) for details.
 
 ## Privacy
 

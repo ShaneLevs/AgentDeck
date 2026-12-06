@@ -30,7 +30,7 @@ Product page, install steps and the full documentation: **<https://shanelevs.git
 
 ### Subscription privacy notice
 
-The subscription quota feature reads local browser cookies, or uses an API key you paste, only after you enable the feature and add a subscription. On macOS, reading browser cookies decrypts the corresponding "Safe Storage" key through the system Keychain. Cookies and API keys are stored locally with AES-256-CBC encryption; the key is generated in `~/.ccconfig/crypto.key`, is readable only by the current user, and is never included in uTools sync. Credentials are sent only to the corresponding official domains: `open-design.ai` / `amr-api.open-design.ai`, `opencode.ai`, and `api.commandcode.ai`. They are never uploaded to AgentDeck servers or shared with any model provider. Common Config links store only the provider name and read the current key on every refresh instead of copying it. You can remove a subscription under "Common Config → Subscription", or disable the feature in Settings; once disabled, browser cookies are no longer read and quota APIs are no longer called.
+The subscription quota feature reads local browser cookies, or uses an API key you paste, only after you enable the feature and add a subscription. On macOS, reading browser cookies decrypts the corresponding "Safe Storage" key through the system Keychain. Cookies and API keys are stored locally with AES-256-CBC encryption; the key is generated in `~/.agentdeck/crypto.key`, is readable only by the current user, and is never included in uTools sync. Credentials are sent only to the corresponding official domains: `open-design.ai` / `amr-api.open-design.ai`, `opencode.ai`, and `api.commandcode.ai`. They are never uploaded to AgentDeck servers or shared with any model provider. Common Config links store only the provider name and read the current key on every refresh instead of copying it. You can remove a subscription under "Common Config → Subscription", or disable the feature in Settings; once disabled, browser cookies are no longer read and quota APIs are no longer called.
 
 ## Supported apps
 
@@ -71,15 +71,15 @@ npm run tauri:build
 # scripts/collect-release.mjs copies it to release/
 ```
 
-App data lives in `~/.ccconfig/` (`%USERPROFILE%\.ccconfig` on Windows). Closing the window keeps the app in the tray so the local gateway keeps serving: left-click the tray icon for the status panel (gateway stats, subscription usage, actions), right-click to reopen the main window.
+App data lives in `~/.agentdeck/` (`%USERPROFILE%\.agentdeck` on Windows). Closing the window keeps the app in the tray so the local gateway keeps serving: left-click the tray icon for the status panel (gateway stats, subscription usage, actions), right-click to reopen the main window.
 
 If Node was installed via nvm/fnm/volta and the app cannot find it when launched from Finder / the Start menu, point it explicitly:
 
 ```bash
 # macOS
-CCCONFIG_NODE=$(which node) open -a AgentDeck
+AGENTDECK_NODE=$(which node) open -a AgentDeck
 # Windows (PowerShell: set the variable, then launch the app)
-$env:CCCONFIG_NODE = (Get-Command node).Source
+$env:AGENTDECK_NODE = (Get-Command node).Source
 & "C:\Path\To\AgentDeck.exe"
 ```
 
