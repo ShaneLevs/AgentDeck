@@ -2,7 +2,8 @@
 //
 // 验证 local-db.js 的 migrateLegacyDataDir()（uTools 渠道没有 Rust 壳，必须由 JS 搬）：
 //   1. 只有旧数据目录时，dataDir() 解析到 ~/.agentdeck，旧目录消失（rename）
-//   2. 目标目录已存在 → 跳过，不覆盖、不合并
+//   2. 目标目录已存在：真的数据（db/ 等）跳过不合并；只有 crypto.key / 空目录 / 杂项
+//      这类残壳则先挪到 .pre-migrate-* 再迁（残壳挪不开就回退旧目录）
 //   3. 设了 AGENTDECK_DATA_DIR → 完全不动真实目录（测试与特殊部署）
 //   4. 幂等：第二次启动什么都不做
 //
@@ -56,8 +57,33 @@ const docFileName = (id) => {
   return `${slug}-${hash}.json`
 }
 
-/** 造一份 2.x 形态的旧数据目录：真文档（哈希文件名）+ 密钥 + runtime.json */
-const seedLegacy = (home, docs) => {
+// 文件树指纹（相对路径 + 大小 + 内容摘要），用来断言「完全没被改动」
+const listTree = (dir) => {
+  const out = []
+  const walk = (base, rel) => {
+    let entries
+    try {
+      entries = fs.readdirSync(base, { withFileTypes: true })
+    } catch (e) {
+      return
+    }
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      const abs = path.join(base, entry.name)
+      const key = rel ? `${rel}/${entry.name}` : entry.name
+      if (entry.isDirectory()) {
+        out.push(`d ${key}`)
+        walk(abs, key)
+      } else {
+        const body = fs.readFileSync(abs)
+        out.push(`f ${key} ${body.length} ${require('node:crypto').createHash('sha256').update(body).digest('hex').slice(0, 16)}`)
+      }
+    }
+  }
+  walk(dir, '')
+  return out
+}
+
+/** 造一份 2.x 形态的旧数据目录：真文档（哈希文件名）+ 密钥 + runtime.json */const seedLegacy = (home, docs) => {
   const dir = path.join(home, LEGACY_DIR)
   fs.mkdirSync(path.join(dir, 'db'), { recursive: true })
   for (const doc of docs) {
@@ -141,6 +167,98 @@ console.log(JSON.stringify({
     fs.readdirSync(path.join(home, '.agentdeck', 'db')).join(',') === docFileName('agentdeck_new'),
     '新目录没有被旧文档污染',
   )
+  fs.rmSync(home, { recursive: true, force: true })
+}
+
+// ==================== 2b. 目标目录只有空壳（crypto.key）：挪开后正常迁移 ====================
+// 真实升级路径里出现过这种状态：早期启动只在 ~/.agentdeck 写了一把 crypto.key，
+// 没有 db/ → 旧逻辑会判定「目标已存在」直接跳过，用户升级后看到空库。
+{
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-datadir-partial-'))
+  const legacyDir = seedLegacy(home, [
+    { _id: OLD + 'common_providers', _rev: '1-a', providers: [{ name: 'P1' }] },
+    { _id: OLD + 'runtime_id', _rev: '1-b', value: 'f'.repeat(32) },
+  ])
+  // 目标目录只有一把密钥（模拟真实残留）
+  const target = path.join(home, '.agentdeck')
+  fs.mkdirSync(target, { recursive: true })
+  fs.writeFileSync(path.join(target, 'crypto.key'), 'b'.repeat(64))
+
+  const out = runProbe(home)
+  ok(out.dataDir === target, `残缺目标目录也迁到 ~/.agentdeck（got=${out.dataDir}）`)
+  ok(!fs.existsSync(legacyDir), '旧目录已消失（残壳不挡迁移）')
+  const docs = fs.readdirSync(path.join(target, 'db'))
+  ok(docs.length === 2, `db/ 文档齐全（got=${docs.length} want=2）`)
+  const aside = fs
+    .readdirSync(home)
+    .filter((name) => name.startsWith('.agentdeck.pre-migrate-'))
+  ok(aside.length === 1, `残壳被挪到 .pre-migrate-<时间戳>（got=${JSON.stringify(aside)}）`)
+  const asideKey = aside[0] && fs.readFileSync(path.join(home, aside[0], 'crypto.key'), 'utf8')
+  ok(asideKey === 'b'.repeat(64), '被挪走的残目录里留着原来那把 crypto.key')
+  // 迁移后真实密钥来自旧目录，不是残壳里那把假的
+  const keyNow = fs.readFileSync(path.join(target, 'crypto.key'), 'utf8')
+  ok(keyNow === 'a'.repeat(64), '迁移后用的是旧目录的密钥（不是残壳里的假密钥）')
+  fs.rmSync(home, { recursive: true, force: true })
+}
+
+// ==================== 2c. 目标只有空目录 / 杂项：同样挪开后迁移 ====================
+for (const [tag, populate] of [
+  ['empty', () => {}],
+  ['junk', (target) => {
+    fs.mkdirSync(path.join(target, 'logs'))
+    fs.writeFileSync(path.join(target, '.DS_Store'), 'junk')
+    fs.writeFileSync(path.join(target, 'notes.txt'), 'hello')
+  }],
+]) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), `agentdeck-datadir-${tag}-`))
+  const legacyDir = seedLegacy(home, [
+    { _id: OLD + 'common_providers', _rev: '1-a', providers: [{ name: 'P1' }] },
+  ])
+  const target = path.join(home, '.agentdeck')
+  fs.mkdirSync(target, { recursive: true })
+  populate(target)
+
+  const out = runProbe(home)
+  ok(out.dataDir === target, `[${tag}] 残壳不挡迁移（got=${out.dataDir}）`)
+  ok(!fs.existsSync(legacyDir), `[${tag}] 旧目录已消失`)
+  ok(fs.readdirSync(path.join(target, 'db')).length === 1, `[${tag}] db/ 文档齐全`)
+  const aside = fs.readdirSync(home).filter((n) => n.startsWith('.agentdeck.pre-migrate-'))
+  ok(aside.length === 1, `[${tag}] 残壳被挪到 .pre-migrate-*（got=${JSON.stringify(aside)}）`)
+  if (aside[0] && tag === 'junk') {
+    ok(fs.existsSync(path.join(home, aside[0], 'notes.txt')), `[${tag}] 残壳里的杂项文件被保留`)
+  }
+  fs.rmSync(home, { recursive: true, force: true })
+}
+
+// ==================== 2d. 残壳挪不开：回退旧目录，不落到空库 ====================
+{
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-datadir-blocked-'))
+  const legacyDir = seedLegacy(home, [
+    { _id: OLD + 'common_providers', _rev: '1-a', providers: [{ name: 'P1' }] },
+  ])
+  const target = path.join(home, '.agentdeck')
+  fs.mkdirSync(target, { recursive: true })
+  fs.writeFileSync(path.join(target, 'crypto.key'), 'b'.repeat(64))
+
+  const legacyBefore = JSON.stringify(listTree(legacyDir))
+  // home 只读 → 既挪不动残壳，也建不了新目录
+  fs.chmodSync(home, 0o500)
+  let out
+  try {
+    out = runProbe(home)
+  } finally {
+    fs.chmodSync(home, 0o700)
+  }
+
+  if (out.dataDir === legacyDir) {
+    ok(true, '残壳挪不开时回退旧目录')
+    ok(!fs.existsSync(path.join(target, 'db')), '回退时不落到空壳目标上（不会看到空库）')
+    ok(JSON.stringify(listTree(legacyDir)) === legacyBefore, '回退时旧目录内容完全没变')
+  } else {
+    // root 等有权限身份下 rename 会成功：此时必须真迁移完，不能停在空壳
+    ok(out.dataDir === target, `有权限时迁到 ~/.agentdeck（got=${out.dataDir}）`)
+    ok(fs.existsSync(path.join(target, 'db')), '有权限时目标目录已有真实 db/')
+  }
   fs.rmSync(home, { recursive: true, force: true })
 }
 
