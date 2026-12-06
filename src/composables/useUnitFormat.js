@@ -13,14 +13,14 @@ const getNativeId = () => {
 
 const DOC_ID = (() => {
   const id = getNativeId()
-  return id ? `ccconfig_stats_unit_${id}` : 'ccconfig_stats_unit'
+  return id ? `agentdeck_stats_unit_${id}` : 'agentdeck_stats_unit'
 })()
 
 const unitMode = ref(STAT_UNIT_COMPACT)
 
 const readDoc = () => {
   try {
-    return window.ccconfigDb?.get(DOC_ID) || null
+    return window.agentdeckDb?.get(DOC_ID) || null
   } catch (e) {
     return null
   }
@@ -28,10 +28,10 @@ const readDoc = () => {
 
 const saveDoc = (tries = 0) => {
   try {
-    const existing = window.ccconfigDb?.get(DOC_ID) || null
+    const existing = window.agentdeckDb?.get(DOC_ID) || null
     const doc = { _id: DOC_ID, unit: unitMode.value }
     if (existing?._rev) doc._rev = existing._rev
-    const res = window.ccconfigDb?.put(doc)
+    const res = window.agentdeckDb?.put(doc)
     if (res && res.error && res.name === 'conflict' && tries < 1) {
       return saveDoc(tries + 1)
     }

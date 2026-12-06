@@ -7,8 +7,8 @@ const os = require('node:os')
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cline-test-'))
 process.env.CLINE_DIR = tmp
 process.env.CLINE_DATA_DIR = path.join(tmp, 'data')
-delete process.env.CCCONFIG_LOCALE
-process.env.CCCONFIG_LOCALE = 'zh-CN'
+delete process.env.AGENTDECK_LOCALE
+process.env.AGENTDECK_LOCALE = 'zh-CN'
 
 // 最小 uTools stub：cline.js 只在 shellOpenPath / db（统计落库）上用到
 const dbDocs = new Map()

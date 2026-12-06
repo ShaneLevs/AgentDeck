@@ -53,8 +53,8 @@ const freePort = () => new Promise((resolve, reject) => {
 const profile = 'tps-smoke'
 const gatewayKey = 'sk-gateway-smoke'
 const configure = (port, upstreamPort, api) => {
-  store.set('ccconfig_common_providers', {
-    _id: 'ccconfig_common_providers',
+  store.set('agentdeck_common_providers', {
+    _id: 'agentdeck_common_providers',
     _rev: nextRev(),
     data: {
       providers: [{
@@ -64,8 +64,8 @@ const configure = (port, upstreamPort, api) => {
       }],
     },
   })
-  store.set(`ccconfig_autoroute_config_${profile}_utools`, {
-    _id: `ccconfig_autoroute_config_${profile}_utools`,
+  store.set(`agentdeck_autoroute_config_${profile}_utools`, {
+    _id: `agentdeck_autoroute_config_${profile}_utools`,
     _rev: nextRev(),
     data: {
       enabled: true, port, key: gatewayKey, mode: 'direct', mappingSeeded: true,

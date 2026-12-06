@@ -335,7 +335,7 @@ function _buildNpxArgs({ target, skill }) {
 }
 
 const _npxWorkDir = () =>
-  path.join(window.utools.getPath("temp"), "ccconfig-skill-market");
+  path.join(window.utools.getPath("temp"), "agentdeck-skill-market");
 
 const _cleanupWorkDir = () => {
   try {

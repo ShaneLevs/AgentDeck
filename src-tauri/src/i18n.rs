@@ -59,7 +59,7 @@ pub fn system_locale() -> Locale {
     Locale::En
 }
 
-/// 显式偏好（DB 里的 ccconfig_locale）→ Locale；'system' / 缺失 / 未知值返回 None
+/// 显式偏好（DB 里的 agentdeck_locale）→ Locale；'system' / 缺失 / 未知值返回 None
 pub fn from_preference(value: Option<&str>) -> Option<Locale> {
     match value {
         Some("zh-CN") => Some(Locale::Zh),

@@ -52,15 +52,15 @@ function readTarget(target) {
 
 /**
  * 取版本号。json / cargo 取第一个版本字段（都是文件里唯一表达「本项目版本」的那个），
- * Cargo.lock 只认 name = "ccconfig" 那一块（否则会命中任意依赖的 version）。
+ * Cargo.lock 只认 name = "agentdeck" 那一块（否则会命中任意依赖的 version）。
  */
 export function readVersion(target) {
   const { text } = readTarget(target);
 
   if (target.mode === "cargo-lock") {
     // Windows 检出可能把文件转成 CRLF（runner 的 core.autocrlf），这里两种换行都认
-    const m = text.match(/\[\[package\]\]\r?\nname = "ccconfig"\r?\nversion = "([^"]+)"/);
-    if (!m) throw new Error(`在 ${target.file} 里找不到 name = "ccconfig" 的 package 块`);
+    const m = text.match(/\[\[package\]\]\r?\nname = "agentdeck"\r?\nversion = "([^"]+)"/);
+    if (!m) throw new Error(`在 ${target.file} 里找不到 name = "agentdeck" 的 package 块`);
     return m[1];
   }
   if (target.mode === "cargo") {
@@ -78,8 +78,8 @@ export function writeVersion(target, version) {
   let next;
 
   if (target.mode === "cargo-lock") {
-    const re = /(\[\[package\]\]\r?\nname = "ccconfig"\r?\nversion = ")[^"]+(")/;
-    if (!re.test(text)) throw new Error(`在 ${target.file} 里找不到 name = "ccconfig" 的 package 块`);
+    const re = /(\[\[package\]\]\r?\nname = "agentdeck"\r?\nversion = ")[^"]+(")/;
+    if (!re.test(text)) throw new Error(`在 ${target.file} 里找不到 name = "agentdeck" 的 package 块`);
     next = text.replace(re, `$1${version}$2`);
   } else if (target.mode === "cargo") {
     next = text.replace(/^version = "[^"]+"/m, `version = "${version}"`);

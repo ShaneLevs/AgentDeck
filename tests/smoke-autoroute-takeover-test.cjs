@@ -13,12 +13,12 @@ const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ccconfig-takeover-'))
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-takeover-'))
 process.env.HOME = tmp
 process.env.USERPROFILE = tmp
-process.env.CCCONFIG_LOCALE = 'zh-CN'
-// 装载 preload 入口会用共享本地库（~/.ccconfig/db）：把它指到临时目录，避免碰真实数据
-process.env.CCCONFIG_DATA_DIR = path.join(tmp, '.ccconfig')
+process.env.AGENTDECK_LOCALE = 'zh-CN'
+// 装载 preload 入口会用共享本地库（~/.agentdeck/db）：把它指到临时目录，避免碰真实数据
+process.env.AGENTDECK_DATA_DIR = path.join(tmp, '.agentdeck')
 // 统计/技能等无关域不参与本次测试，清掉外部覆盖变量避免读到真实目录
 for (const key of ['CLINE_DIR', 'CLINE_DATA_DIR', 'DSH_HOME', 'KIMI_HOME', 'MINIMAX_HOME', 'CODEX_HOME', 'ZCODE_HOME', 'GROK_HOME', 'HERMES_HOME', 'PI_HOME', 'OMP_HOME']) {
   delete process.env[key]
@@ -88,7 +88,7 @@ const writeConfig = (patch) => {
 const ALL_APPS = ['claude', 'opencode', 'pi', 'omp', 'reasonix', 'codex', 'kimi', 'minimax', 'qoder', 'zcode', 'hermes', 'dsh', 'grok', 'cline', 'commandcode']
 
 // ==================== 网关配置与主数据 ====================
-const CONFIG_DOC_ID = `ccconfig_autoroute_config_${localDb.getNativeId()}_utools`
+const CONFIG_DOC_ID = `agentdeck_autoroute_config_${localDb.getNativeId()}_utools`
 
 const makeProvider = (models, extra = {}) => ({
   name: 'gw-upstream',
@@ -101,7 +101,7 @@ const makeProvider = (models, extra = {}) => ({
 })
 
 const writeCommonProviders = (providers) => {
-  putDoc({ _id: 'ccconfig_common_providers', data: { providers } })
+  putDoc({ _id: 'agentdeck_common_providers', data: { providers } })
 }
 
 // 共享库与 uTools DB 一样校验 _rev：覆盖写前先取当前版本（putForce 会绕过冲突校验）

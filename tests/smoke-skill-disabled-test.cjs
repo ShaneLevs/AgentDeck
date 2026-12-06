@@ -11,10 +11,10 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ccconfig-skill-disabled-'))
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-skill-disabled-'))
 const root = path.join(home, '.agents', 'skills')
 const store = path.join(home, '.agents', '.disabled')
-process.env.CCCONFIG_LOCALE = 'zh-CN'
+process.env.AGENTDECK_LOCALE = 'zh-CN'
 
 const helper = require('../public/preload/services/skill-disabled')
 

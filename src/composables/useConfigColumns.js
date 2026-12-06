@@ -2,7 +2,7 @@ import { ref, computed, watch } from "vue";
 import { MessagePlugin } from "tdesign-vue-next";
 import { t } from "../i18n";
 
-const GROUP_ORDER_ID = "ccconfig_group_order";
+const GROUP_ORDER_ID = "agentdeck_group_order";
 const hashId = async (value) => {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -62,7 +62,7 @@ export function useConfigColumns(savedConfigs) {
 
   const loadGroupOrder = async () => {
     await ensureTokens();
-    const doc = window.ccconfigDb.get(GROUP_ORDER_ID);
+    const doc = window.agentdeckDb.get(GROUP_ORDER_ID);
     if (doc?.version === 2) {
       groupOrder.value = doc.order || [];
       columnAssignments.value = doc.columns || {};
@@ -113,9 +113,9 @@ export function useConfigColumns(savedConfigs) {
       order.push(tokenCache.get(`${group.key}|${group.baseUrl}`));
     }
     const doc = { _id: GROUP_ORDER_ID, version: 2, order, columns };
-    const existing = window.ccconfigDb.get(GROUP_ORDER_ID);
+    const existing = window.agentdeckDb.get(GROUP_ORDER_ID);
     if (existing) doc._rev = existing._rev;
-    window.ccconfigDb.put(doc);
+    window.agentdeckDb.put(doc);
     groupOrder.value = doc.order;
     columnAssignments.value = columns;
   };

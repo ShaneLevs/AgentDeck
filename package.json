@@ -1,6 +1,6 @@
 {
-  "name": "ccconfig",
-  "version": "2.1.1",
+  "name": "agentdeck",
+  "version": "3.0.0",
   "description": "Multi-app AI configuration manager for Claude Code, OpenCode, Pi, Codex, Kimi Code, MiniMax Code, Qoder, ZCode, Hermes, DSH, Grok Build and Command Code. Ships as a uTools plugin and a standalone desktop app (macOS / Windows).",
   "license": "MIT",
   "repository": {
@@ -46,7 +46,7 @@
     "dev": "vite",
     "postinstall": "node scripts/install-preload-deps.mjs",
     "build": "npm run version:check && npm run i18n:check && npm run routes:check && npm run services:check && vite build && node scripts/check-utools-release.mjs --dist",
-    "build:app": "npm run version:check && npm run i18n:check && npm run routes:check && npm run services:check && cross-env CCCONFIG_TARGET=app vite build && node scripts/prepare-sidecar.mjs",
+    "build:app": "npm run version:check && npm run i18n:check && npm run routes:check && npm run services:check && cross-env AGENTDECK_TARGET=app vite build && node scripts/prepare-sidecar.mjs",
     "tauri:dev": "npm run build:app && tauri dev",
     "tauri:build": "npm run build:app && tauri build && node scripts/collect-release.mjs",
     "bump": "node scripts/bump-version.mjs",

@@ -41,7 +41,7 @@ AgentDeck 做三件事：
 - **uTools 插件**：在 uTools 插件商店搜索 **AgentDeck**，装好后用关键词唤起。
 - **桌面应用**：从 [Releases](https://github.com/ShaneLevs/AgentDeck/releases) 下载 dmg 或 setup exe，启动后进入「通用配置」，用左侧栏切换应用。
 
-两种可以同时装在同一台机器上，共用 `~/.ccconfig/` 里的数据。安装细节见[安装](./install)。
+两种可以同时装在同一台机器上，共用 `~/.agentdeck/` 里的数据。安装细节见[安装](./install)。
 
 ## 隐私
 

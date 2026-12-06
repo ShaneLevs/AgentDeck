@@ -31,7 +31,7 @@ const omp = require('./omp')
 //   日期按时间戳的本地时区取（toISOString 是 UTC，会让东八区凌晨算到前一天）。
 // 去重：同一 entry id 在多处出现只算一次（归档副本 / 子 agent 复制会话头）。缺 id 的
 //   条目直接跳过——omp 自己的 parser 出于同样的原因跳过（entry_id 是 stats.db 的主键）。
-// 落库：ccconfig_agent_usage_omp_<nativeId>（与「通用」统计页同源）；源文件被 gc 清理后
+// 落库：agentdeck_agent_usage_omp_<nativeId>（与「通用」统计页同源）；源文件被 gc 清理后
 //   回放落库历史，不归零。
 // 重统计走后台线程（usage-worker.js 的 omp runner）；冒烟测试 tests/smoke-omp-usage-test.js。
 

@@ -47,12 +47,12 @@ Node installed through nvm, fnm or volta usually is not on the PATH that Finder 
 
 ```bash
 # macOS
-CCCONFIG_NODE=$(which node) open -a AgentDeck
+AGENTDECK_NODE=$(which node) open -a AgentDeck
 ```
 
 ```powershell
 # Windows PowerShell
-$env:CCCONFIG_NODE = (Get-Command node).Source
+$env:AGENTDECK_NODE = (Get-Command node).Source
 & "C:\Path\To\AgentDeck.exe"
 ```
 
@@ -72,7 +72,7 @@ Builds without the signing key publish plain installers only, so you reinstall m
 
 ## Data directory
 
-Both distributions share `~/.ccconfig/` (`%USERPROFILE%\.ccconfig` on Windows). Install the plugin first and the desktop app already has your configs and usage.
+Both distributions share `~/.agentdeck/` (`%USERPROFILE%\.agentdeck` on Windows). Install the plugin first and the desktop app already has your configs and usage.
 
 Uninstalling keeps this directory. Remove it by hand for a clean slate — see [Data and privacy](./data-and-privacy).
 

@@ -4,7 +4,7 @@
 // 含 inputTokens / outputTokens / cacheReadTokens / cacheWriteTokens / totalCost），
 // 与 CLI 自身 `cline` 会话记录同源；日期取会话的 updated_at / started_at。
 // 重统计走后台线程（readClineUsageAsync），页面由 index.vue 的 isTabVisited + v-show 保活。
-// 源会话被清理后从落库历史回放（ccconfig_agent_usage_cline_<nativeId>），历史不归零。
+// 源会话被清理后从落库历史回放（agentdeck_agent_usage_cline_<nativeId>），历史不归零。
 import { useI18n } from "vue-i18n";
 import UsagePage from "../shared/UsagePage.vue";
 

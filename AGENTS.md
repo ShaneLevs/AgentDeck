@@ -27,17 +27,17 @@ npm run web:build      # 产品站 → website/.vitepress/dist/
 
 ## 核心结构
 
-- **Fat Preload**：文件、网络、子进程都在 `public/preload/services/`；`services.js` 初始化共享 DB（`local-db.js`）并装配 `window.services` / `window.ccconfigDb`，公开 API 面保持稳定。preload 以源码模块发布：`public/preload/services.js` 直接作为入口，`services/`（含 `usage-worker.js`）、`node_modules` 与 `shared/i18n` 随包复制到 `dist/preload/`；只有 `panel-bridge.js` 由 esbuild 独立打包。`window.ccconfigDb` 经 `renderer-db.js` 按业务文档 ID 白名单收窄，不直接暴露本地库实例。
+- **Fat Preload**：文件、网络、子进程都在 `public/preload/services/`；`services.js` 初始化共享 DB（`local-db.js`）并装配 `window.services` / `window.agentdeckDb`，公开 API 面保持稳定。preload 以源码模块发布：`public/preload/services.js` 直接作为入口，`services/`（含 `usage-worker.js`）、`node_modules` 与 `shared/i18n` 随包复制到 `dist/preload/`；只有 `panel-bridge.js` 由 esbuild 独立打包。`window.agentdeckDb` 经 `renderer-db.js` 按业务文档 ID 白名单收窄，不直接暴露本地库实例。
 - **App Context**：`useAppContext` 使用模块级 ref，不用 provide/inject 共享页面状态。
 - **视图**：`src/Switch/<app>/ConfigView|McpView|SkillView|PluginView|UsageView|TasteView.vue` + 同名 `styles/`（按应用能力取舍，TasteView 目前仅 Command Code 使用）。共享组件放 `src/components/`，共享逻辑放 `src/composables/`，单应用子组件放 `src/Switch/<app>/components/`。Agent 名称、图标、默认顺序只维护在 `composables/agentMeta.js`，该文件必须纯数据、无副作用。
 - **自动刷新**：`index.vue` 调 `providePageContext(activeTab)`；`v-show` 页面用 `usePageRefresh(app, tab, refresh)`，首屏也用同一 refresh。刷新按钮绑定 `loading || autoRefreshing`，自动刷新至少显示 400ms。`ConfigView` 通常因 `v-if` 重建，用 `onMounted(refreshNow)`。
-- **共享 DB**：uTools 与桌面版共用 `~/.ccconfig/db`（`public/preload/services/local-db.js`，一文档一 JSON，写穿、无进程内缓存）。uTools 首次装载把宿主 DB 导入本地库（`db-import.js`，宿主旧库保留）：统计档按天合并（同 agent 同一天取较大 tokens），其余按 `updatedAt`；导入标记带逻辑版本，升级后会自动重跑一次合并；其他设备同步进宿主 DB 的机器档会被 `shouldImport()` 过滤掉。渲染层通过 `window.ccconfigDb` 访问，preload services 通过 `services/db.js`。设备 ID 统一用桌面算法（`ccconfig_runtime_id`），两端一致。API Key 用 AES-256-CBC 加密。机器隔离文档统一带 `_<nativeId>`，包括自动网关、Env 额外字段、通用 MCP 本地状态、统计缓存、Agent 显隐、外观、语言等；旧共享档只作迁移种子。切换 Claude 配置 = 写 managed env + 清非 managed + 合并 extra fields，激活 ID 在 `ccconfig_active_config_id`。
-- **跨设备同步**：本地库不参与 uTools 云同步，可移植文档（`portable-docs.js`：通用供应商/模型、通用 MCP、env 字段候选、分组顺序、`ccconfig_config_*`）由 `utools-sync.js` 双写回 `utools.db`，并靠 uTools「数据同步」在设备间流转。镜像前必须经 `portable-sanitize.js` 清空供应商 API Key、MCP env/headers、请求头、Claude 配置 key 与 extraFields 等敏感值；从云端拉回时不能用空值覆盖本机已有凭据。写入即时镜像；装载/进入时做 host ↔ local ↔ `ccconfig_utools_sync_state` 快照的三向合并。`replicateStateFromCloud()` 为 `1` 时只拉不推并轮询，拉完重跑一次旧库导入再完整合并。桌面端无 `utools.db`，`start()` 返回 `false`。新增可移植文档必须登记到 `portable-docs.js`，机器档不要登记。
-- **旧名兼容**：历史名 CCSwitch、CCConfig 只能作为数据兼容常量存在。JS 集中在 `services/legacy.js`；`db-migrate.js` 幂等迁移 `ccswitch_*` 文档和旧密文；Rust 常量在 `main.rs` / `node_runtime.rs`，桌面 shim 也保留旧目录与 nativeId 缓存回退。设备 ID 哈希种子和旧文档 ID 永不可改。uTools 旧宿主 DB 由 `db-import.js` 一次性导入共享库，导入时重写 `_<宿主 nativeId>` 并保留宿主旧库。
-- **改名层次（AgentDeck）**：产品名是 AgentDeck，内部标识仍用 `ccconfig`（数据目录 `~/.ccconfig`、`ccconfig_*` 文档 ID/事件名/密钥、`CCCONFIG_*` 环境变量、`ccconfig` crate 名与 bundle identifier）。改显示名只动 i18n、`AboutSettings.vue`、`plugin.json`、`tauri.conf.json` 的 `productName`、Rust 窗口标题与 README；磁盘字面量保持在 `legacy.js` / `main.rs` 常量区。
-- **Skill**：停用目录在 skills 根目录**同级** `.disabled/`，不能放进根目录内。扫描必须用 `fs-utils.js` 的 `isDirEntry` / `isFileEntry` / `countEntries` 跟随软链；删除必须用 `rmEntry`，软链只删链接。不要裸用 `Dirent.isDirectory()` 或递归 `fs.rmSync`。通用 Skill 场景按机器存 `ccconfig_skill_scenes_<nativeId>`；未安装的绑定记入 `missing`，安装后自动补启用。
+- **共享 DB**：uTools 与桌面版共用 `~/.agentdeck/db`（`public/preload/services/local-db.js`，一文档一 JSON，写穿、无进程内缓存）。目录搬迁在两端各做一次：桌面版由 Rust `setup()` 搬，uTools 由 `local-db.js` 在打开目录前搬。两处判据必须一致：目标有真实数据（`db/` 目录或 `runtime.json` / `client.json` 文件）才跳过；只有 `crypto.key` 的残壳要先 `rename` 到 `<target>.pre-migrate-<unix 秒>` 再迁，挪不开就回退旧目录（Rust 置 `DATA_DIR_LEGACY_FALLBACK`，JS 返回 `partial-blocked`），绝不落到空库上。uTools 首次装载把宿主 DB 导入本地库（`db-import.js`，宿主旧库保留）：统计档按天合并（同 agent 同一天取较大 tokens），其余按 `updatedAt`；导入标记带逻辑版本，升级后会自动重跑一次合并；其他设备同步进宿主 DB 的机器档会被 `shouldImport()` 过滤掉。渲染层通过 `window.agentdeckDb` 访问，preload services 通过 `services/db.js`。设备 ID 统一用桌面算法（`agentdeck_runtime_id`，2.x 的旧档由 `db-migrate.js` 改名），两端一致。API Key 用 AES-256-CBC 加密；**读密钥路径只读**：`decrypt()` / `readKey()` 缺 `crypto.key` 抛 `ENOKEY`，绝不 `mkdir` 或写密钥（否则空目录里留下残壳，挡住目录迁移），只有 `encrypt()` / `ensureCurrentKey()` 才创建。机器隔离文档统一带 `_<nativeId>`，包括自动网关、Env 额外字段、通用 MCP 本地状态、统计缓存、Agent 显隐、外观、语言等；旧共享档只作迁移种子。切换 Claude 配置 = 写 managed env + 清非 managed + 合并 extra fields，激活 ID 在 `agentdeck_active_config_id`。
+- **跨设备同步**：本地库不参与 uTools 云同步，可移植文档（`portable-docs.js`：通用供应商/模型、通用 MCP、env 字段候选、分组顺序、`agentdeck_config_*`）由 `utools-sync.js` 双写回 `utools.db`，并靠 uTools「数据同步」在设备间流转。镜像前必须经 `portable-sanitize.js` 清空供应商 API Key、MCP env/headers、请求头、Claude 配置 key 与 extraFields 等敏感值；从云端拉回时不能用空值覆盖本机已有凭据。写入即时镜像；装载/进入时做 host ↔ local ↔ `agentdeck_utools_sync_state` 快照的三向合并。`replicateStateFromCloud()` 为 `1` 时只拉不推并轮询，拉完重跑一次旧库导入再完整合并。桌面端无 `utools.db`，`start()` 返回 `false`。新增可移植文档必须登记到 `portable-docs.js`，机器档不要登记。
+- **旧名兼容**：历史名 CCSwitch、CCConfig 只能作为数据兼容常量存在，全部集中在 `services/legacy.js`、`db-migrate.js` 的迁移映射、`main.rs` 常量区与 `node_runtime.rs` 的旧环境变量回退。`db-migrate.js` 幂等跑 `ccswitch_* → ccconfig_* → agentdeck_*` 两段改名再升级密文；文件名由 `_id` 派生（`local-db.js` 的 `canonicalDocName`），改名后必须把文件一起搬到新名字（`put` / `putForce` 的 `dropStaleFiles`、`remove` 删同 `_id` 全部文件、启动期 `repairDocFileNames`），不能只改 JSON 里的 `_id` 留下旧文件名——`allDocs()` 按文件枚举，旧文件会被当成第二份文档。`db-import.js` 一次性导入 uTools 宿主库（重写 `_<宿主 nativeId>`、保留宿主旧库）并补一次云端旧前缀可移植文档的单向导入。设备 ID 哈希种子（`ccswitch-desktop`）和旧文档 ID 永不可改。
+- **命名统一（3.0.0）**：产品名与内部标识都是 AgentDeck（数据目录 `~/.agentdeck`、`agentdeck_*` 文档 ID/事件名/密钥、`AGENTDECK_*` 环境变量、`agentdeck` crate 名与 bundle identifier `com.shanelevs.agentdeck`）。仓库里除 `legacy.js`、`db-migrate.js` 迁移映射、`main.rs` 常量区与 `node_runtime.rs` 的旧环境变量回退之外，不应再出现 `ccconfig` 字面量。2.x → 3.0.0 因 bundle id 变更不能就地自动更新，用户须手动覆盖安装。
+- **Skill**：停用目录在 skills 根目录**同级** `.disabled/`，不能放进根目录内。扫描必须用 `fs-utils.js` 的 `isDirEntry` / `isFileEntry` / `countEntries` 跟随软链；删除必须用 `rmEntry`，软链只删链接。不要裸用 `Dirent.isDirectory()` 或递归 `fs.rmSync`。通用 Skill 场景按机器存 `agentdeck_skill_scenes_<nativeId>`；未安装的绑定记入 `missing`，安装后自动补启用。
 - **网关**：`autoroute.js` + `autoroute-convert/`，默认 `127.0.0.1:17877`，支持 Anthropic Messages、OpenAI Chat、Responses；只监听本机回环，推理接口校验下发给 agent 的随机 key（Authorization Bearer / x-api-key），健康检查与只读模型列表免鉴权。网关配置与历史统计按「电脑 + 运行形态」隔离（`_<nativeId>_<desktop|utools>`），桌面版与 uTools 版可同时运行在不同端口；bind 失败会退避重试约 9s，避开更新后旧 sidecar 释放端口的窗口。映射行顺序就是下发顺序。网关下发后进入持续接管：网关自身配置改动会合并后自动重建托管 agent，手动编辑 agent 侧 `router` 会解除接管。映射模式默认把响应 `model` 改写为映射名，否则使用统计会记录上游真实名。出站有透传/转换 × 流式/非流式四条路径，修改转换规则必须同步四处、`canonical.js` 头注释和 `docs/architecture.md`。
-- **订阅用量**：`subscriptions.js` 支持浏览器 Cookie 与用户粘贴的 API Key，两类凭证都加密后按机器存 `ccconfig_subscriptions_<nativeId>`；对外只暴露 `hasCredential`（`hasCookie` 仅作兼容标记），不返回原文。OpenCode Go / Command Code 供应商若存在于通用配置，按 `baseUrl` 自动关联，刷新时实时读取通用配置的 Key，用户手填后会接管并脱离关联。新增站点只需扩展 `ADAPTERS`，详情见 `docs/architecture.md`。
+- **订阅用量**：`subscriptions.js` 支持浏览器 Cookie 与用户粘贴的 API Key，两类凭证都加密后按机器存 `agentdeck_subscriptions_<nativeId>`；对外只暴露 `hasCredential`（`hasCookie` 仅作兼容标记），不返回原文。OpenCode Go / Command Code 供应商若存在于通用配置，按 `baseUrl` 自动关联，刷新时实时读取通用配置的 Key，用户手填后会接管并脱离关联。新增站点只需扩展 `ADAPTERS`，详情见 `docs/architecture.md`。
 
 ## Agent 写入纪律
 
@@ -48,9 +48,9 @@ npm run web:build      # 产品站 → website/.vitepress/dist/
 
 ## Agent 启停与语言
 
-`plugin.json` 只静态声明 commonConfig / installCommonSkill。其余 Agent 指令由 `commands.js` 的 `FEATURE_DEFINITIONS` 根据 `ccconfig_visible_agents` 动态 `setFeature/removeFeature`；preload 顶层、`onPluginEnter`、显隐变化和语言切换都会重放。uTools 没有 `onPluginReady`，误用会中断注册。
+`plugin.json` 只静态声明 commonConfig / installCommonSkill。其余 Agent 指令由 `commands.js` 的 `FEATURE_DEFINITIONS` 根据 `agentdeck_visible_agents` 动态 `setFeature/removeFeature`；preload 顶层、`onPluginEnter`、显隐变化和语言切换都会重放。uTools 没有 `onPluginReady`，误用会中断注册。
 
-文案唯一来源是 `shared/i18n/{zh-CN,en-US}/*.json`。Vue、preload、Rust 分别读取同一套 JSON。所有用户可见文案走 `t()`；注释、日志、品牌名、DB id、env key、provider/model id 和外部配置生成内容不翻译。新增 key 必须中英同步，构建会跑 `i18n:check`。语言按机器存 `ccconfig_locale_<nativeId>`；切换后调 `window.services.setLocale()`。
+文案唯一来源是 `shared/i18n/{zh-CN,en-US}/*.json`。Vue、preload、Rust 分别读取同一套 JSON。所有用户可见文案走 `t()`；注释、日志、品牌名、DB id、env key、provider/model id 和外部配置生成内容不翻译。新增 key 必须中英同步，构建会跑 `i18n:check`。语言按机器存 `agentdeck_locale_<nativeId>`；切换后调 `window.services.setLocale()`。
 
 ## 样式与路由
 
@@ -93,9 +93,10 @@ GitHub Pages 部署的产品落地页 + 用户文档，与插件/桌面版构建
 
 ### 桌面版
 
-- 数据目录 `~/.ccconfig/`，与 uTools 版共用；DB 每文档一个 JSON，文件 `0600`、目录 `0700`。文件名是可读前缀 + ID 的 SHA1 前缀；真实 `_id` 在内容里。旧 `~/Library/Application Support/CCSwitch` 只迁移 runtime 与日志。
+- 数据目录 `~/.agentdeck/`，与 uTools 版共用；DB 每文档一个 JSON，文件 `0600`、目录 `0700`。文件名是可读前缀 + ID 的 SHA1 前缀；真实 `_id` 在内容里。2.x 的数据目录在 `setup()` 里最先整体搬迁（rename 优先，失败改复制校验后删旧），更早的 `~/Library/Application Support/CCSwitch` 只迁移 runtime 与日志。
+- 开机自启项按产品名登记。启动时校验 `~/Library/LaunchAgents/<名字>.plist` 的 `ProgramArguments[0]` 是否还存在，失效则 `launchctl bootout` + 删 plist，用户此前开过就按当前名字重建；Windows 侧同样清理历史 `Run` 值。
 - `setFeature/removeFeature/getFeatures` 在桌面版 no-op；`onPluginEnter` 首帧只触发一次，固定 `commonConfig`。
-- 前端错误转发到 `~/.ccconfig/logs/sidecar.log`，排查先看这里。
+- 前端错误转发到 `~/.agentdeck/logs/sidecar.log`，排查先看这里。
 - 主窗口透明 + vibrancy，`html/body` 不得注入不透明底色，否则背景特效被盖住。macOS 是 overlay 标题栏；新增顶部固定元素必须吃 `--cc-desktop-titlebar`，顶部交互元素必须验证不会吞掉拖动/点击。
 - 窗口拖动**不要用 fixed 浮层**：`data-tauri-drag-region` 只挂在页面根、内容容器（无值 = 只有直接点在空白处才拖）与 `.header`（`deep`）上，由 Tauri 内置 drag.js 按事件目标判定；固定高度的 drag 条会盖住滚动到顶部的内容并吞掉点击。Windows 保留原生标题栏，`ownsWindowDrag` 为 false 时不挂拖动区。
 - 托盘是自定义 WebView，不是 NSMenu。左键切换、右键打开主窗口；页面根节点保持透明。托盘通过 sidecar RPC 取缓存与刷新数据，Rust 只注入端口、token、语言，展开时刷新语言。失焦 350ms 内识别为收起；动作走 `tray_popup_*` 命令，不新增 `utools.xxx`。

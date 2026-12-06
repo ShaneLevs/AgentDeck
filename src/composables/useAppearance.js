@@ -6,7 +6,7 @@ import { computed, ref, watch } from 'vue'
 // - main.js 在 mount 前调用 installAppearance()，避免首帧主题闪变。
 //
 // 按设备区分同步（_<nativeId> 后缀）：各机器性能/外观偏好不同。
-// 文档 ID 沿用旧的 ccconfig_dark_background（schema 不迁移），新增 theme 字段。
+// 文档 ID 沿用旧的 agentdeck_dark_background（schema 不迁移），新增 theme 字段。
 const getNativeId = () => {
   try {
     return window.services?.getNativeId?.() || ''
@@ -15,7 +15,7 @@ const getNativeId = () => {
   }
 }
 
-const LEGACY_DOC_ID = 'ccconfig_dark_background'
+const LEGACY_DOC_ID = 'agentdeck_dark_background'
 const id = getNativeId()
 const DOC_ID = id ? `${LEGACY_DOC_ID}_${id}` : LEGACY_DOC_ID
 
@@ -43,10 +43,10 @@ const isThemeMismatch = computed(
 
 const readDoc = () => {
   try {
-    const doc = window.ccconfigDb?.get(DOC_ID)
+    const doc = window.agentdeckDb?.get(DOC_ID)
     if (!doc && DOC_ID !== LEGACY_DOC_ID) {
       // 本机尚无记录：回退读旧版共享档（只作种子，saveDoc 总写本机档）
-      return window.ccconfigDb?.get(LEGACY_DOC_ID) || null
+      return window.agentdeckDb?.get(LEGACY_DOC_ID) || null
     }
     return doc || null
   } catch (e) {
@@ -57,7 +57,7 @@ const readDoc = () => {
 const saveDoc = (tries = 0) => {
   try {
     // 只取本机档的 _rev（旧共享档内容只读，不可覆盖回写）
-    const existing = window.ccconfigDb?.get(DOC_ID) || null
+    const existing = window.agentdeckDb?.get(DOC_ID) || null
     const doc = {
       _id: DOC_ID,
       theme: themeMode.value,
@@ -65,7 +65,7 @@ const saveDoc = (tries = 0) => {
       effect: darkEffect.value,
     }
     if (existing?._rev) doc._rev = existing._rev
-    const res = window.ccconfigDb?.put(doc)
+    const res = window.agentdeckDb?.put(doc)
     if (res && res.error && res.name === 'conflict' && tries < 1) {
       return saveDoc(tries + 1)
     }

@@ -1,4 +1,4 @@
-// 一次性把 uTools 宿主 DB 搬到共享本地库（`~/.ccconfig/db`）。
+// 一次性把 uTools 宿主 DB 搬到共享本地库（`~/.agentdeck/db`）。
 //
 // 新版开始 uTools 与桌面版共用本地库，宿主 DB 只作为旧数据来源保留（不删除，
 // 方便回退到旧版插件时仍有数据）。迁移只在 uTools 里执行；桌面 sidecar 的
@@ -12,20 +12,26 @@
 //   3. 其余文档目标已存在时按 `updatedAt` 取较新的，没有时间戳时保留本地；
 //   4. 设备 ID 文档不导入，统一用共享库自己算的那份；
 //   5. 导入完成后写标记（带逻辑版本），同版本 + 同宿主 ID 不再重复扫描。
+//
+// 另有 importLegacyCloudDocs()：3.0.0 换了文档 ID 前缀，云端可能只剩别的设备留下的
+// 2.x 前缀的可移植文档。新设备从没跑过旧版时本地没有对应数据，这里做一次单向导入。
 const localDb = require('./local-db')
 const legacy = require('./legacy')
 const { isPortableDoc } = require('./portable-docs')
 
-const MARKER_ID = 'ccconfig_utools_import_v1'
+const MARKER_ID = 'agentdeck_utools_import_v1'
 // 合并逻辑版本：统计按天合并上线后 +1，旧版本写下的标记会再跑一次（幂等）
 const IMPORT_VERSION = 2
-const SYNC_STATE_ID = 'ccconfig_utools_sync_state'
+const SYNC_STATE_ID = 'agentdeck_utools_sync_state'
 
 // 这些文档的 days 是「日期 → 当日用量」，整份按 updatedAt 取舍会丢历史天数
-const DAY_MERGE_PREFIXES = ['ccconfig_agent_usage_', 'ccconfig_heatmap_']
+const DAY_MERGE_PREFIXES = ['agentdeck_agent_usage_', 'agentdeck_heatmap_']
 
-const isDesktop = () =>
-  typeof globalThis !== 'undefined' && globalThis.__CCCONFIG_DESKTOP__ === true
+// 3.0.0 之前云端可移植文档的前缀；只读不写、不改动云端原档
+const LEGACY_CLOUD_PREFIX = legacy.CCCONFIG_DOC_ID_PREFIX
+const LEGACY_CLOUD_MARKER_ID = 'agentdeck_utools_import_v2'
+
+const isDesktop = () => legacy.readGlobal('desktop') === true
 
 const isObject = (value) => value && typeof value === 'object' && !Array.isArray(value)
 
@@ -144,10 +150,19 @@ const importUtoolsData = (force = false) => {
     return { imported: 0, skipped: true, reason: 'done', cloudPending: pending }
   }
 
-  const docs = hostDocs(hostDb)
+  let docs = hostDocs(hostDb)
   if (docs.length === 0) {
     return { imported: 0, skipped: true, reason: 'empty', cloudPending: pending }
   }
+  // 3.0.0 之前的文档 ID 前缀：host DB 里还在（旧版写入 / 云端拉回），
+  // 统一按新前缀收拢后再走下面的合并逻辑，避免旧档被当作无关文档忽略。
+  docs = docs.map((doc) => {
+    if (!doc || typeof doc._id !== 'string') return doc
+    const legacyPrefixes = [legacy.CCCONFIG_DOC_ID_PREFIX, legacy.DOC_ID_PREFIX]
+    const prefix = legacyPrefixes.find((p) => doc._id.startsWith(p))
+    if (!prefix) return doc
+    return { ...doc, _id: 'agentdeck_' + doc._id.slice(prefix.length) }
+  })
 
   const sharedId = localDb.getNativeId()
   // uTools 重装后宿主 ID 可能变化：上一次导入记录的 ID 也要一起改写，
@@ -217,7 +232,7 @@ const importUtoolsData = (force = false) => {
   }
 
   console.log(
-    `[db-import] 已从 uTools 旧库迁移到 ~/.ccconfig：导入 ${imported} 个、` +
+    `[db-import] 已从 uTools 旧库迁移到 ~/.agentdeck：导入 ${imported} 个、` +
       `按天合并 ${merged} 个、保留本地 ${kept} 个、忽略 ${ignored} 个、失败 ${failed} 个文档`,
   )
   return {
@@ -233,4 +248,84 @@ const importUtoolsData = (force = false) => {
   }
 }
 
-module.exports = { importUtoolsData, MARKER_ID, IMPORT_VERSION }
+// ==================== 3.0.0：云端旧前缀可移植文档单向导入 ====================
+
+/**
+ * 把云端残留的 2.x 前缀可移植文档以新 ID 一次性写进本地库。
+ *
+ * - 只认可移植白名单（供应商、MCP、Claude 配置、group_order、extra_field_keys）：
+ *   机器档（统计、外观、语言、显隐…）不属于别的设备可覆盖的数据。
+ * - 本地已有对应 `agentdeck_*` 时不动（本地更可信），也不删除 / 不改写云端旧档。
+ * - 只跑一次，用 LEGACY_CLOUD_MARKER_ID 守住；失败不写标记，下次启动重试。
+ */
+const importLegacyCloudDocs = (force = false) => {
+  if (isDesktop()) return { imported: 0, skipped: true, reason: 'desktop' }
+  const hostDb = typeof window !== 'undefined' && window.utools && window.utools.db
+  if (!hostDb || typeof hostDb.allDocs !== 'function') {
+    return { imported: 0, skipped: true, reason: 'no-host-db' }
+  }
+  // 云端还在拉取时先不做：此刻 host DB 可能还没有别的设备写下的旧文档，
+  // 写完标记就再也不会重试了。拉取完成后由 utools-sync 的 reimport 再调一次。
+  if (cloudPending()) {
+    return { imported: 0, skipped: true, reason: 'cloud-pending' }
+  }
+  if (!force && localDb.get(LEGACY_CLOUD_MARKER_ID)) {
+    return { imported: 0, skipped: true, reason: 'done' }
+  }
+
+  let candidates = []
+  try {
+    const all = hostDb.allDocs(LEGACY_CLOUD_PREFIX)
+    candidates = Array.isArray(all) ? all : (all && Array.isArray(all.docs) ? all.docs : [])
+  } catch (e) {
+    console.error('[db-import] 读取云端旧文档失败:', e)
+    return { imported: 0, skipped: true, reason: 'read-failed' }
+  }
+
+  let imported = 0
+  let kept = 0
+  let failed = 0
+  let ignored = 0
+  for (const doc of candidates) {
+    if (!doc || typeof doc._id !== 'string' || !doc._id.startsWith(LEGACY_CLOUD_PREFIX)) continue
+    const nextId = 'agentdeck_' + doc._id.slice(LEGACY_CLOUD_PREFIX.length)
+    // 只处理当前版本的便携白名单：白名单本身就是按新前缀写的
+    if (!isPortableDoc(nextId)) {
+      ignored += 1
+      continue
+    }
+    if (localDb.get(nextId)) {
+      kept += 1
+      continue
+    }
+    const { _rev, ...fields } = doc
+    if (localDb.putForce({ ...fields, _id: nextId }).ok) imported += 1
+    else failed += 1
+  }
+
+  if (failed === 0) {
+    localDb.putForce({
+      _id: LEGACY_CLOUD_MARKER_ID,
+      imported,
+      kept,
+      ignored,
+      failed,
+      importedAt: Date.now(),
+    })
+  }
+  if (imported || failed) {
+    console.log(
+      `[db-import] 云端旧前缀文档导入 ${imported} 个、保留本地 ${kept} 个、` +
+        `忽略机器档 ${ignored} 个、失败 ${failed} 个`,
+    )
+  }
+  return { imported, kept, ignored, failed, skipped: false }
+}
+
+module.exports = {
+  importUtoolsData,
+  importLegacyCloudDocs,
+  MARKER_ID,
+  LEGACY_CLOUD_MARKER_ID,
+  IMPORT_VERSION,
+}

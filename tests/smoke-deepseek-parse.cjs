@@ -6,7 +6,7 @@
 const path = require('node:path')
 const https = require('node:https')
 
-process.env.CCCONFIG_LOCALE = process.env.CCCONFIG_LOCALE || 'zh-CN'
+process.env.AGENTDECK_LOCALE = process.env.AGENTDECK_LOCALE || 'zh-CN'
 
 // ---- window.utools 内存桩（服务模块加载前就位）----
 const store = new Map()
@@ -340,7 +340,7 @@ const callBalance = async (status, body) => {
   // 自动关联条目（Key 在通用配置里，本机没有副本）只补平台登录态：
   // 刷新时要能回通用配置取 Key，不能因为「本机没存 Key」就报 no_key
   reset()
-  const PROVIDERS_DOC = 'ccconfig_common_providers'
+  const PROVIDERS_DOC = 'agentdeck_common_providers'
   store.set(PROVIDERS_DOC, {
     _id: PROVIDERS_DOC,
     data: { providers: [{ name: 'deepseek官方', baseUrl: 'https://api.deepseek.com/anthropic', apiKey: DEEPSEEK_KEY }] },

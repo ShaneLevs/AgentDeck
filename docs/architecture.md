@@ -19,45 +19,68 @@ docs/         # 架构文档
 
 - **`src/`** — 渲染层。`main.js`/`App.vue` 入口；`i18n/` 语言解析与 vue-i18n 实例，`composables/useAppearance.js` 解析外观（跟随系统/浅色/深色），`composables/useLocale.js` 管理语言；`Switch/<app>/` 每个应用（claude / opencode / pi / omp / reasonix / codex / kimi / minimax / qoder / zcode / hermes / dsh / grok / cline / commandcode / common 通用配置）一个子目录，内含 ConfigView / McpView / SkillView / PluginView / UsageView / TasteView 视图（按应用能力取舍，TasteView 目前仅 Command Code 使用）与同名 `styles/`；`components/` 跨应用共享组件（MCP/Skill 卡片弹窗、外观设置等）；`composables/` 共享逻辑（应用上下文、配置切换/导入导出、Skill 安装等）。
 - **`shared/i18n/`** — 中英文案单一事实来源（按域拆 JSON）。Vue 通过 `src/i18n/index.js` 的 `import.meta.glob` 合并；preload 通过 `services/i18n.js` 按 `__dirname` 读取随包 `shared/i18n`（开发时回退仓库 `shared/`）；Rust 通过 `src-tauri/src/i18n.rs` 的 `include_str!` 读 `native.json`。
-- **`public/preload/`** — Node 敏感操作全部在这里：`services.js` 组装暴露为 `window.services`，具体实现在 `services/` 下按应用/职责分模块，包括各 Agent、config / common / mcp / skills / plugins / dispatch / autoroute / subscriptions / browser-cookies / sqlite-query / commands / usage / crypto / db / portable-docs / portable-sanitize / utools-sync / legacy / i18n 等。`api-manifest.js` 是 `window.services` 的静态允许清单，`renderer-db.js` 按业务文档 ID 白名单收窄 `window.ccconfigDb`。preload 以源码模块发布：`services.js` 是入口，`services/`（含 `usage-worker.js`）、随包 `node_modules/` 与 `shared/i18n/` 一起复制到 `dist/preload/`；只有 `panel-bridge.js` 由 esbuild 独立打包。preload 依赖清单在 `public/preload/package.json`。
+- **`public/preload/`** — Node 敏感操作全部在这里：`services.js` 组装暴露为 `window.services`，具体实现在 `services/` 下按应用/职责分模块，包括各 Agent、config / common / mcp / skills / plugins / dispatch / autoroute / subscriptions / browser-cookies / sqlite-query / commands / usage / crypto / db / portable-docs / portable-sanitize / utools-sync / legacy / i18n 等。`api-manifest.js` 是 `window.services` 的静态允许清单，`renderer-db.js` 按业务文档 ID 白名单收窄 `window.agentdeckDb`。preload 以源码模块发布：`services.js` 是入口，`services/`（含 `usage-worker.js`）、随包 `node_modules/` 与 `shared/i18n/` 一起复制到 `dist/preload/`；只有 `panel-bridge.js` 由 esbuild 独立打包。preload 依赖清单在 `public/preload/package.json`。
 - **`desktop/`** — 仅桌面版。`sidecar/server.js` 把源码模块形态的 preload 以回环 HTTP 服务暴露；`sidecar/utools-shim.js` 在 Node 里实现最小 uTools API 面；`bridge/window-shim.js` 构建时注入渲染层，提供 `window.utools` / `window.services`；`guide.html` 是启动失败引导页（提示没找到 Node，或 sidecar 起不来——原因由 Rust 注入 `window.__CC_GUIDE__` / `window.__CC_FAIL__`）。
-- **`src-tauri/`** — 仅桌面版的 Rust 外壳：Node 运行时探测、sidecar 生命周期、托盘、窗口主题；`i18n.rs` 负责托盘/引导页文案，语言偏好通过 sidecar RPC 先取 nativeId 再读 `ccconfig_locale_<nativeId>`（旧共享档作回退）。
+- **`src-tauri/`** — 仅桌面版的 Rust 外壳：Node 运行时探测、sidecar 生命周期、托盘、窗口主题；`i18n.rs` 负责托盘/引导页文案，语言偏好通过 sidecar RPC 先取 nativeId 再读 `agentdeck_locale_<nativeId>`（旧共享档作回退）。
 
 ### 命名迁移（CCSwitch → CCConfig → AgentDeck）
 
-产品名现在是 **AgentDeck**：界面文案、`plugin.json`、`tauri.conf.json` 的 `productName`、窗口标题、README 都用它。**内部标识沿用 `ccconfig`**（数据目录 `~/.ccconfig`、`ccconfig_*` 文档 ID / IPC 通道 / 加密上下文、`CCCONFIG_*` 环境变量、crate 名与 bundle identifier），改这些会让老用户数据孤儿化、自动更新与开机自启失效。
+项目改过两次名，每次的迁移策略不同：
 
-大部分标识符是纯代码命名，随手改即可；但**已经落到用户磁盘 / DB 里的字面量不能直接换**，否则老数据读不到、老用户丢配置。这些旧名以「数据兼容常量」的形式保留，只在读取/迁移旧数据时使用：
+1. **CCSwitch → CCConfig（1.x）**：只换产品名，内部标识（数据目录 `~/.ccswitch`、`ccswitch_*` 文档、`CCSWITCH_*` 环境变量、crate 名）全部保留，迁移只在同一套旧标识内部做。
+2. **CCConfig → AgentDeck（2.x）**：仍然只换显示名。数据目录、文档 ID、环境变量、bundle identifier 继续用 `ccconfig`，以免老用户数据孤儿化。这个决定在 3.0.0 作废。
+3. **AgentDeck（3.0.0）**：内部标识也一起换。数据目录 `~/.ccconfig` → `~/.agentdeck`，文档 ID `ccconfig_*` → `agentdeck_*`，**磁盘文件名** `ccconfig_*-<hash>.json` → `agentdeck_*-<hash>.json`，环境变量 `CCCONFIG_*` → `AGENTDECK_*`，bundle identifier `com.shanelevs.ccconfig` → `com.shanelevs.agentdeck`，crate / 可执行文件名 `ccconfig` → `agentdeck`，`window.ccconfigDb` → `window.agentdeckDb`，IPC、事件名、日志前缀、托盘 id、MCP client 名同步换掉。三者（目录、ID、文件名）在 3.0.0 首次启动时一起迁完，之后所有读取只按 `agentdeck` 命名。
+
+3.0.0 的可见后果（Release Notes 里也写了）：bundle id 变了，Tauri updater 按 identifier 匹配，2.x 装不上 3.0.0，必须手动下载 dmg 覆盖安装；macOS 要重新授予「完全磁盘访问权限」；开机自启项由迁移重建，失败时用户手动开关一次；旧版 uTools 插件读不到新桌面版的数据（目录硬切，不留软链）。
+
+新写入一律用 `agentdeck` 命名。**已经落到用户磁盘 / DB 里的旧字面量不能直接换**，它们以「数据兼容常量」的形式集中保留，只在读取/迁移旧数据时使用：
 
 | 旧名字面量 | 位置 | 为什么要留着 |
 |---|---|---|
-| DB 文档 ID 前缀 `ccswitch_*` | `public/preload/services/legacy.js` | 由 `db-migrate.js` 启动时整批改名为 `ccconfig_*`，常量仅用于扫描 |
-| 旧 AES 加密盐 `ccswitch-encryption-key` / `ccconfig-encryption-key` | `legacy.js`（`crypto.js` 兼容读取） | 仅用于解开并迁移上一代密文；新写入使用本机随机密钥 |
-| `由 CCSwitch 生成`（codex 条目标记） | 同上（`codex.js` 使用） | 识别改名前的 `~/.codex/models.json` 条目 |
-| 导出文件 `app: 'ccswitch'` | 同上（`config.js` 使用） | 导入旧导出文件时归一为新值 |
-| 网关响应头 `x-ccswitch-left-out` | 同上（`autoroute.js` 使用） | 新旧头同时补发，外部脚本不断 |
-| `~/Library/Application Support/CCSwitch`、`~/Library/Logs/CCSwitch` | `src-tauri/src/main.rs` 常量区 | 启动时把 `runtime.json` 与旧日志搬到 `~/.ccconfig`（DB 已改为 `db/` 每文档一文件，旧 `db.json` 不再迁移） |
-| `CCSWITCH_NODE` | `src-tauri/src/node_runtime.rs` | 旧环境变量作回退 |
-| `CCSWITCH_DATA_DIR` | `public/preload/services/legacy.js`（`local-db.js` 读取） | 同上 |
-| nativeId 哈希种子 `ccswitch-desktop`、旧文档 `ccswitch_runtime_id` | `public/preload/services/legacy.js`（`local-db.js` 使用） | **绝不能改**：变了会重算出新的 nativeId，`_<nativeId>` 文档全部孤儿化 |
-| codex 条目旧标记 `Generated by CCConfig` | `legacy.js` 的 `CODEX_MODEL_DESCRIPTIONS`（`codex.js` 使用） | 新写入 `Generated by AgentDeck`；旧标记的条目仍要识别，否则被当成用户条目不再自愈 |
-| 开机自启项名 `CCConfig` | `src-tauri/src/main.rs` 的 `LEGACY_PRODUCT_NAME` | 改名后旧项指向旧安装路径，启动时迁移到 `AgentDeck` 并删掉旧项 |
+| 数据目录 `.ccconfig` | `main.rs` 与 `legacy.js` 的 `LEGACY_DATA_DIR_NAME` | 启动时先把 `~/.ccconfig` 整体搬到 `~/.agentdeck`。桌面版在 Rust `setup()` 里搬；uTools 渠道没有 Rust，由 `local-db.js` 的 `migrateLegacyDataDir()` 在打开目录前搬。判据与残壳处理见下 |
+| DB 文档 ID 前缀 `ccconfig_*` | `legacy.js` 的 `CCCONFIG_DOC_ID_PREFIX` | `db-migrate.js` 启动时整批改名为 `agentdeck_*`，常量仅用于扫描 |
+| DB 文档 ID 前缀 `ccswitch_*` | `legacy.js` 的 `DOC_ID_PREFIX` | 同上；两条链式相接，1.x 老机器一次启动走到 `agentdeck_*` |
+| 固定盐密文 `ccconfig-encryption-key` / `ccswitch-encryption-key` | `legacy.js`（`crypto.js` 兼容读取） | 仅用于解开并迁移上一代密文；新写入使用本机随机密钥 |
+| 环境变量 `CCCONFIG_*` / `CCSWITCH_DATA_DIR` / `CCSWITCH_NODE` | `legacy.js` 的 `ENV` / `DATA_DIR_ENV`、`main.rs` 的 `data_dir()`、`node_runtime.rs` 的 `LEGACY_NODE_ENVS` | `legacy.readEnv` 新名优先、旧名回退；Rust 侧数据目录按 `AGENTDECK_DATA_DIR` → `CCCONFIG_DATA_DIR` → `CCSWITCH_DATA_DIR`，Node 探测按 `AGENTDECK_NODE` → `CCCONFIG_NODE` → `CCSWITCH_NODE` |
+| 全局标记 `__CCCONFIG_*` | `legacy.js` 的 `GLOBAL`（`legacy.readGlobal` 使用） | preload / sidecar / bridge 之间的运行形态、端口与 token 约定，旧版进程注入的名字也要认 |
+| nativeId 哈希种子 `ccswitch-desktop`、旧文档 `ccswitch_runtime_id` | `legacy.js` 的 `NATIVE_ID_SEED_SUFFIX` / `RUNTIME_ID_DOC` | **绝不能改**：变了会重算出新的 nativeId，`_<nativeId>` 文档全部孤儿化 |
+| 产品名 `CCConfig`、crate 名 `ccconfig`（开机自启项） | `main.rs` 的 `LEGACY_AUTOSTART_NAMES` | 旧 LaunchAgent / Run 值仍指向旧安装路径，启动时校验目标存在性后清掉并按当前名字重建 |
+| `~/Library/Application Support/CCSwitch`、`~/Library/Logs/CCSwitch` | `main.rs` 常量区 | 更早一代的位置，只迁移 `runtime.json` 与日志 |
+| codex 条目旧标记 `Generated by CCConfig`、`由 CCSwitch 生成` | `legacy.js` 的 `CODEX_MODEL_DESCRIPTIONS`（`codex.js` 使用） | 新写入 `Generated by AgentDeck`；旧标记的条目仍要识别，否则被当成用户条目不再自愈 |
+| 导出文件 `app: 'ccconfig'` / `'ccswitch'` | `legacy.js` 的 `EXPORT_APP_FIELD`（`config.js` 使用） | 新导出写 `'agentdeck'`，导入时三种值都接受 |
+| 网关响应头 `x-ccconfig-left-out` / `x-ccswitch-left-out` | `legacy.js` 的 `GATEWAY_LEFT_OUT_HEADER` / `GATEWAY_LEFT_OUT_HEADER_1X`（`autoroute.js` 使用） | 三代并存：新头 `x-agentdeck-left-out` 写死，两个旧头由常量补发，外部脚本不断 |
 
-迁移处理文档 ID 前缀改名和密文升级：旧格式 `<iv>:<ct>` 与固定盐 `v2:<iv>:<ct>` 都迁移为 `v3:<iv>:<ct>`。`v3` 的 32 字节密钥随机生成在本机 `~/.ccconfig/crypto.key`（0600，不进入同步库）；密文带版本前缀而不是「逐把钥匙试解」：AES-CBC 用错钥匙解密有约 1/256 概率填充合法，会静默返回乱码。迁移幂等，失败保留旧档下次重试。冒烟测试：`node tests/smoke-db-migrate-test.cjs`。
+迁移分四步，都幂等、失败不丢数据：
+
+- **数据目录**：`main.rs` 的 `setup()` 里 `migrate_data_dir()` 最先跑，uTools 渠道由 `local-db.js` 的 `migrateLegacyDataDir()` 在第一次 `dataDir()` 时跑，两处判据一致：
+  - 目标目录**有真正的数据**（`db/` 是目录，或 `runtime.json` / `client.json` 是文件）→ 跳过，不覆盖、不合并。
+  - 目标目录**存在但只是残壳**（早期启动只留下 `crypto.key`、空目录或杂项）→ 先整体 `rename` 到 `<target>.pre-migrate-<unix 秒>`（同名已存在时加序号），再正常迁移。**这是 3.0.0 的阻断缺陷修复**：旧逻辑见 `target.exists()` 就跳过，用户升级后看到空库。
+  - 残壳**挪不开**（权限 / 占用）→ 本次不迁移，继续用旧目录；Rust 置 `DATA_DIR_LEGACY_FALLBACK`、JS 返回 `partial-blocked`，`dataDir()` 与 `dataDir()` 回退旧目录，所以进程内 sidecar、日志、`runtime.json` 缓存都落在同一处，不会出现一半读新空壳、一半读旧数据的割裂。下次启动重试。
+  - 迁移本身先试 `fs::rename`，失败改递归复制并逐文件校验大小；复制失败会删掉半截副本（否则下次误判「目标已有数据」），并回退旧目录，日志写明原因。
+  - 显式 `AGENTDECK_DATA_DIR`（或旧名回退）优先，此时完全不做目录搬迁。
+  - 幂等：目标已有真实 `db/` 时第二次启动既不挪、也不迁。
+- **文档 ID**：`db-migrate.js` 的 `RENAME_STAGES` 依次跑 `ccswitch_* → ccconfig_* → agentdeck_*`。逐条 `put` 新 ID、删旧 ID；目标 ID 已存在时不覆盖、只删旧档；单条失败记日志继续下一条。
+- **文档文件名**：本地库文件名由 `_id` 派生（`<slug>-<sha1(id) 前 12 位>.json`，见 `local-db.js` 的 `canonicalDocName`）。`put` / `putForce` 写完后会调用 `dropStaleFiles()` 删掉同一 `_id` 的其他文件名，`remove` 删该 `_id` 的全部文件；启动期 `services.js` 在迁移之后再跑一次 `repairDocFileNames()`，把历史遗留的「文件名与 `_id` 不匹配」文件归一到规范名（目标名已存在时保留规范名那份、丢弃另一份）。这样 `allDocs()` 不会把旧 `ccconfig_*.json` 当成第二份文档读回来，磁盘上也不会双份并存。
+- **密文**：旧格式 `<iv>:<ct>` 与固定盐 `v2:<iv>:<ct>` 都迁移为 `v3:<iv>:<ct>`。`v3` 的 32 字节密钥随机生成在本机 `~/.agentdeck/crypto.key`（0600，不进入同步库）；密文带版本前缀而不是「逐把钥匙试解」：AES-CBC 用错钥匙解密有约 1/256 概率填充合法，会静默返回乱码。
+  - **读路径绝不创建密钥**：`crypto.js` 的 `decrypt()` 缺密钥时抛 `code === 'ENOKEY'`，`readKey()` 同理，`tryReadKey()` 返回 `null`。只有真正要加密时（`encrypt()` → `createKey()`）或显式 `ensureCurrentKey()` 才 `mkdir` + 写 `crypto.key`。展示类读路径用 `decryptSafe()`（缺钥给空串并告警一次）。
+  - **根因**：旧版 `decrypt()` 调 `readOrCreateKey()`，任何一次只读探测都会在空的 `~/.agentdeck` 里钉一把 `crypto.key`，随后数据目录迁移把「目标已存在」当成「用户已经跑过新版」而跳过，升级后配置、统计、订阅全空。`dispatch.js` 的 `syncClaudeRouterEnv()` 缺密钥时直接放弃本次同步，不把空串写进 `settings.json`。
+- **uTools 云端旧档**：`db-import.js` 的 `importLegacyCloudDocs()` 把云端残留的 `ccconfig_*` 可移植文档（供应商、MCP、Claude 配置、group_order、extra_field_keys）以新 ID 单向写进本地库，不写回云端、不删云端旧档，用 `agentdeck_utools_import_v2` 标记守住一次。
+
+冒烟测试：`node tests/smoke-db-migrate-test.cjs`（前缀迁移 + 密文换盐）、`node tests/smoke-db-migrate-rename-test.cjs`（`ccconfig_* → agentdeck_*` 专项）、`node tests/smoke-datadir-migrate-test.cjs`（目录搬迁：残壳、残壳挪不开、已有数据、幂等）、`node tests/smoke-doc-filename-test.cjs`（文件名与 `_id` 一致、旧文件名清理、`remove` 兜底）、`node tests/smoke-crypto-readonly-test.cjs`（空 HOME 读密钥零副作用）、`node tests/smoke-db-import-test.cjs`（宿主库导入）。桌面版的数据目录状态机另有 Rust 单测 `cargo test --bin agentdeck data_dir_tests`。
 
 ### 共享本地数据库（uTools + 桌面版）
 
-uTools 版与桌面版共用 `~/.ccconfig/db`：uTools preload 与桌面 sidecar 都通过 `public/preload/services/local-db.js` 读写同一批文件，`window.services` / 渲染层因此看到同一份数据。
+uTools 版与桌面版共用 `~/.agentdeck/db`：uTools preload 与桌面 sidecar 都通过 `public/preload/services/local-db.js` 读写同一批文件，`window.services` / 渲染层因此看到同一份数据。
 
-- 位置：`~/.ccconfig/db/<slug>-<sha1(id) 前 12 位>.json`，一文档一文件；目录 0700、文件 0600。
-- 文件名不直接用文档 ID：ID 可能含 `/`、`:`、中文（如 `ccconfig_mcp_disabled_<nativeId>_<name>`），而 macOS 默认卷大小写与 Unicode 规范化不敏感，`Foo`/`foo`、NFC/NFD 会撞文件。slug 只保证可读，哈希保证唯一，真实 `_id` 以文件内容为准。
+- 位置：`~/.agentdeck/db/<slug>-<sha1(id) 前 12 位>.json`，一文档一文件；目录 0700、文件 0600。
+- 文件名不直接用文档 ID：ID 可能含 `/`、`:`、中文（如 `agentdeck_mcp_disabled_<nativeId>_<name>`），而 macOS 默认卷大小写与 Unicode 规范化不敏感，`Foo`/`foo`、NFC/NFD 会撞文件。slug 只保证可读，哈希保证唯一，真实 `_id` 以文件内容为准。
 - 语义与 uTools 对齐：`_rev` 冲突 / `missing_rev`、单文档 1MB、`remove` 接受 id 或 doc、`allDocs()` 无参 / 前缀 / ID 数组。
 - 写入写穿：每次 `put` / `remove` 立即落盘（临时文件 + rename 原子替换），不做进程内缓存，另一个应用进程能马上读到。并发写入同一文档时以 `_rev` 冲突返回，由调用方下次读写收敛。
-- 设备 ID：`local-db.getNativeId()` 统一用 `sha256(hostname|首个非回环 MAC|ccswitch-desktop)`，缓存在 `ccconfig_runtime_id`；uTools 与桌面端算出的值一致，`_<nativeId>` 文档指向同一批数据。
-- 首次切换：uTools 装载 preload 时由 `public/preload/services/db-import.js` 把宿主 DB 全量导入本地库（`ccconfig_utools_import_v1` 标记带逻辑版本，幂等）。宿主文档 ID 里的 uTools nativeId 会替换为共享 nativeId，文档内 `nativeId` 字段同步改写；统计类文档（`ccconfig_agent_usage_*` / `ccconfig_heatmap_*`）按天合并，同一 agent 同一天取 `tokens` 较大的记录，本地较新但天数更少时补齐 uTools 的历史日期；其余文档按 `updatedAt` 取较新，无时间戳保留本地。宿主旧库不删除，便于回退旧版插件。
-- 跨设备同步：共享本地库不参与 uTools 云同步，所以可移植文档由 `public/preload/services/utools-sync.js` 额外镜像回 `utools.db`，由 uTools 的「数据同步」负责推送到其他设备。可移植白名单在 `portable-docs.js`：`ccconfig_common_providers`、`ccconfig_common_mcp`、`extra_field_keys`、`ccconfig_group_order`、`ccconfig_config_*`。统计、缓存、外观、语言、显隐、MCP 本地状态、网关配置等机器档只留本地。
+- 设备 ID：`local-db.getNativeId()` 统一用 `sha256(hostname|首个非回环 MAC|ccswitch-desktop)`，缓存在 `agentdeck_runtime_id`；uTools 与桌面端算出的值一致，`_<nativeId>` 文档指向同一批数据。
+- 首次切换：uTools 装载 preload 时由 `public/preload/services/db-import.js` 把宿主 DB 全量导入本地库（`agentdeck_utools_import_v1` 标记带逻辑版本，幂等）。宿主文档 ID 里的 uTools nativeId 会替换为共享 nativeId，文档内 `nativeId` 字段同步改写；统计类文档（`agentdeck_agent_usage_*` / `agentdeck_heatmap_*`）按天合并，同一 agent 同一天取 `tokens` 较大的记录，本地较新但天数更少时补齐 uTools 的历史日期；其余文档按 `updatedAt` 取较新，无时间戳保留本地。宿主旧库不删除，便于回退旧版插件。
+- 跨设备同步：共享本地库不参与 uTools 云同步，所以可移植文档由 `public/preload/services/utools-sync.js` 额外镜像回 `utools.db`，由 uTools 的「数据同步」负责推送到其他设备。可移植白名单在 `portable-docs.js`：`agentdeck_common_providers`、`agentdeck_common_mcp`、`extra_field_keys`、`agentdeck_group_order`、`agentdeck_config_*`。统计、缓存、外观、语言、显隐、MCP 本地状态、网关配置等机器档只留本地。
 - 同步脱敏：`portable-sanitize.js` 在镜像前清空供应商 `apiKey`、Claude 配置 `key`、MCP `env` / `headers`（含 `http_headers` 等变体）、供应商及模型请求头、Claude 配置 `extraFields` 与旧布局 `order`，这些内容只留本机库；从云端拉回时若对应值为空，保留本机已有敏感值，避免跨设备更新清空凭据。
-- 同步时机：本地库写入可移植文档时立即镜像到 `utools.db`；preload 装载与每次进入插件时做一次 `host ↔ local ↔ 上次快照` 三向合并。快照存 `ccconfig_utools_sync_state`（`{ ids: { <docId>: { updatedAt, hash } } }`）；没有 `updatedAt` 的文档（`ccconfig_group_order`、`extra_field_keys`）用内容哈希判断是否改过。
+- 同步时机：本地库写入可移植文档时立即镜像到 `utools.db`；preload 装载与每次进入插件时做一次 `host ↔ local ↔ 上次快照` 三向合并。快照存 `agentdeck_utools_sync_state`（`{ ids: { <docId>: { updatedAt, hash } } }`）；没有 `updatedAt` 的文档（`agentdeck_group_order`、`extra_field_keys`）用内容哈希判断是否改过。
 - 云端拉取：`utools.db.replicateStateFromCloud()` 返回 `1` 表示云端还在拉取，此时只做 host → local 单向拉取并每 500ms 轮询（最多 120 次），不推本地、不处理删除；拉取结束后先重跑一次旧库导入（`db-import` 的 `force`），再做完整合并。返回 `null`（未开数据同步）或 `0` 时直接按普通合并处理。
 - 合并规则：两边都有时按快照判断哪边改过，都改过则 `updatedAt` 大的赢（都没有时间戳时本地赢）；只有 host 有且本地无快照或 host 在快照后改过 → 以 host 为准，否则视为本地删除并传到 host；只有 local 有且情况对称。镜像写入遇到 `_rev` 冲突会重读最新 `_rev` 再试一次。桌面 sidecar 没有 `utools.db`，`start()` 直接返回 `false`，不安装写钩子。
 - 旧库导入会跳过其他设备同步进宿主 DB 的机器档：ID 带 `_<nativeId>` 且既不是本机、也不是历史导入来源的文档不搬进本地（`db-import.js` 的 `shouldImport()`）。
@@ -65,7 +88,7 @@ uTools 版与桌面版共用 `~/.ccconfig/db`：uTools preload 与桌面 sidecar
 - 单测与 usage-worker 不装载 `services.js`，`public/preload/services/db.js` 会自动回退到注入的 `window.utools.db`（内存 mock / worker 写队列 stub）。
 - 统计重解析优先走 `worker_threads`；若 Electron/V8 宿主不支持创建 Worker（uTools 当前会抛 `V8 platform ... does not support creating Workers`），`usage-async.js` 自动改用 `process.execPath + ELECTRON_RUN_AS_NODE` 的 Node 子进程，并复用同一套 IPC、DB 种子与写队列协议，不能退回渲染线程同步解析。
 - 冒烟测试：`node tests/smoke-db-shim-test.cjs`（跨进程持久化、特殊 ID、`allDocs`、写入放大、权限）、`node tests/smoke-db-import-test.cjs`（旧库导入与合并）、`node tests/smoke-shared-db-test.cjs`（preload 端到端）、`node tests/smoke-utools-sync-test.cjs`（可移植文档镜像、三向合并、云端拉取轮询）。
-- 桌面版客户端偏好（目前是 macOS「隐藏 Dock 图标」）存 `~/.ccconfig/client.json`，由 Rust 直接读写；启动时在建主窗口前读取并应用，避免 Dock 图标闪现一下。
+- 桌面版客户端偏好（目前是 macOS「隐藏 Dock 图标」）存 `~/.agentdeck/client.json`，由 Rust 直接读写；启动时在建主窗口前读取并应用，避免 Dock 图标闪现一下。
 
 ## 数据流
 
@@ -78,11 +101,11 @@ Claude:
   ~/.claude/skills/（全局）+ 项目级 .claude/skills/ + 停用目录（skills 同级的 .disabled/）
   ~/.claude/projects/**/*.jsonl  →  使用统计：
       signature = file_count:max_mtime 校验 → DB 缓存命中秒开
-      热力图历史持久化（ccconfig_heatmap_*），全量解析后与历史按日期合并
+      热力图历史持久化（agentdeck_heatmap_*），全量解析后与历史按日期合并
       JSONL 读取失败时 readPersistedUsage 从历史兜底重建统计
 
 通用配置（跨 agent 主数据）:
-  供应商/模型主数据 → 本地数据库（ccconfig_common_providers，API Key 加密）
+  供应商/模型主数据 → 本地数据库（agentdeck_common_providers，API Key 加密）
     模型预设 → src/data/modelPresets.json，由 scripts/update-model-presets.mjs 从 models.dev
       catalog.json + 各 provider 条目生成（canonical 模型为主键，价格/推理档位/capabilities 取自
       渠道数据；OpenCode 的 -free 渠道 ID 与无 canonical 的专有 ID 单独成条）。表单失焦按
@@ -96,7 +119,7 @@ Claude:
       dist/preload/shared/modelBrands。判定分两种口径：modelBrandFor(id, provider) 带供应商
       上下文（含「模型 ID 含所属供应商品牌词」兜底），modelBrandFromName(name) 只认预设表的
       exact / alias（统计页、图表、热力图浮层、Claude 预览、托盘用量）。认不出时不显示图标。
-  通用 MCP → 云端为唯一主档存全量服务器（ccconfig_common_mcp）；本机启停名单存 ccconfig_mcp_local_state_<nativeId>（disabled 列表，不在名单 = 开启）。开启 = 把主档中已启用服务器镜像写入全部选中本地 JSON 文件（只替换 mcpServers 字段，保留其他顶层字段）；关闭/删除 = 从全部文件移除。存放位置按机器隔离存 ccconfig_mcp_local_targets_<nativeId>（未配置默认 ~/.mcp.json），可多选预置路径（~/.mcp.json、~/.config/mcp/mcp.json、~/.agents/mcp.json、~/.agents/mcp/mcp.json）或自定义（仅限 .json）。刷新/变更时先把本地文件中主档没有的服务器回收进主档（首次进入按「在文件中 → 开启，仅云端 → 关闭」初始化启停），同名冲突以云端主档为准，再统一写回全部位置
+  通用 MCP → 云端为唯一主档存全量服务器（agentdeck_common_mcp）；本机启停名单存 agentdeck_mcp_local_state_<nativeId>（disabled 列表，不在名单 = 开启）。开启 = 把主档中已启用服务器镜像写入全部选中本地 JSON 文件（只替换 mcpServers 字段，保留其他顶层字段）；关闭/删除 = 从全部文件移除。存放位置按机器隔离存 agentdeck_mcp_local_targets_<nativeId>（未配置默认 ~/.mcp.json），可多选预置路径（~/.mcp.json、~/.config/mcp/mcp.json、~/.agents/mcp.json、~/.agents/mcp/mcp.json）或自定义（仅限 .json）。刷新/变更时先把本地文件中主档没有的服务器回收进主档（首次进入按「在文件中 → 开启，仅云端 → 关闭」初始化启停），同名冲突以云端主档为准，再统一写回全部位置
   通用 Skill → 只读扫描 ~/.agents/skills（SKILL.md 元数据），启停 = 物理移动到 ~/.agents/.disabled/（skills 根目录同级）
     Skill 安装弹窗的 skills.sh 入口 →「通用配置 → Skill → 安装 Skill」输入框同时接受 skills.sh 技能详情页链接
       与 npx skills add 命令（带引号、-y、skills@版本、owner/repo 简写都支持）。uTools 的 installCommonSkill
@@ -115,9 +138,9 @@ Claude:
         安装后校验 ~/.agents/skills/<名>/SKILL.md；命令没带 --skill 时用安装前后新增的目录兜底，
         随后执行当前场景白名单（未绑定则移入 .disabled）。
       CLI 自身会在 ~/.agents/.skill-lock.json 记录安装来源，这是官方行为，应用不读写它。
-    Skill 场景 → 本机档 ccconfig_skill_scenes_<nativeId> = { scenes: [{ id, name, skillDirs }], activeId }；切换场景把绑定目录移回 ~/.agents/skills、其余移入 ~/.agents/.disabled/；activeId 为空 = 未启用场景（删除当前场景 / 旧数据的兜底，界面不再提供手动入口）。装载 / 每次进入时重放一次生效场景（外部安装或手动移动目录不会绕过白名单）。逐个勾选 Skill 会同步当前场景绑定，删除 Skill 从所有场景清理；绑定但未安装的目录记入返回值的 missing，安装完成后按场景补启用。场景名不允许冒号与「关闭」「手动」。uTools 指令 switchSkillScene 的 cmds 由场景名动态生成（场景：<名>，不再有「场景：关闭」；uTools 指令统一中文，不做英文适配），桌面托盘弹窗用标签按钮展示场景并高亮当前生效项
+    Skill 场景 → 本机档 agentdeck_skill_scenes_<nativeId> = { scenes: [{ id, name, skillDirs }], activeId }；切换场景把绑定目录移回 ~/.agents/skills、其余移入 ~/.agents/.disabled/；activeId 为空 = 未启用场景（删除当前场景 / 旧数据的兜底，界面不再提供手动入口）。装载 / 每次进入时重放一次生效场景（外部安装或手动移动目录不会绕过白名单）。逐个勾选 Skill 会同步当前场景绑定，删除 Skill 从所有场景清理；绑定但未安装的目录记入返回值的 missing，安装完成后按场景补启用。场景名不允许冒号与「关闭」「手动」。uTools 指令 switchSkillScene 的 cmds 由场景名动态生成（场景：<名>，不再有「场景：关闭」；uTools 指令统一中文，不做英文适配），桌面托盘弹窗用标签按钮展示场景并高亮当前生效项
   协议类型：OpenAI Chat Completions / OpenAI Responses / Anthropic Messages / Google Generative AI
-  模型主数据字段（ccconfig_common_providers.providers[].models[]，均为可选、旧档缺字段按默认值消费）：
+  模型主数据字段（agentdeck_common_providers.providers[].models[]，均为可选、旧档缺字段按默认值消费）：
     id / name / contextWindow / maxTokens
     input[] / output[]（text / image / audio / video / pdf；默认 [text]）
     reasoning / reasoningEfforts[]（default / minimal / low / medium / high / xhigh / max）
@@ -140,7 +163,7 @@ Claude:
       Grok: description / temperature / topP / extraHeaders 写入模型条目
       Cline: input 含 image → images、reasoning → reasoning（streaming/tools 恒开）
       Command Code: options / baseURL / api / reasoningEfforts / cost 写入模型条目
-  汇总统计 → 各 agent 统计页计算后落库 ccconfig_agent_usage_<agent>_<nativeId>（agent = claude / opencode / pi / dsh / zcode / grok / cline / commandcode / minimax / kimi / reasonix / omp；days 按日期存 tokens/input/output/models，全零跳过防误清）
+  汇总统计 → 各 agent 统计页计算后落库 agentdeck_agent_usage_<agent>_<nativeId>（agent = claude / opencode / pi / dsh / zcode / grok / cline / commandcode / minimax / kimi / reasonix / omp；days 按日期存 tokens/input/output/models，全零跳过防误清）
     **日期键全仓库唯一实现 = usage.localDayKey（本地日期）**：热力图按本地日期铺格子，
       reader 里不得再写 ts.split('T')[0] / toISOString().split('T')[0]（那是 UTC 日期），
       否则东八区 00:00–08:00 的用量被记到「昨天」、热力图「今日」恒为 0。
@@ -181,7 +204,7 @@ Claude:
       （三个 FrameWriter 都只从 start 事件取 model，所以只改那一处）。关掉即恢复字节级透传——客户端按响应模型名
       推断上下文窗口 / 定价时（映射名不在其内置表里会退化成默认值）可用它自救。网关自己的请求日志不受影响：仍记真实模型 ID + alias
     最近请求：解析出目标模型即插入 status=null 的「进行中」行，完成时原地补全状态/耗时/usage（流式旁路扫描的 token 随流实时累加），页面 500ms 轮询 getAutoRouteStatus；映射模式额外带 alias 字段，日志行显示「映射名 → 实际模型」（多个映射可指向同一模型，只显示模型名无法区分）
-    统计落库：会话统计 serverState.stats 随网关启动清零；同一口径按本地日期聚合到 ccconfig_autoroute_usage_<nativeId>_<desktop|utools>（days: 日期 → requests/successes/promptTokens/cachedTokens/outputTokens，每次请求完成即写，stopAutoRoute 再兜底 flush；旧机器档 ccconfig_autoroute_usage_<nativeId> 只作首次读取的种子）；getAutoRouteStatus 返回 stats（本次，含实时 outputTps）与 history.today/month/total/since，网关页与托盘统一切换「本次 / 今日 / 本月 / 累积」（网关页首次进入默认今日，托盘默认今日，无今日调用时依次回退本次 / 本月 / 累积）。实时 TPS 来自流式增量内容的滑动窗口估算，不属于历史统计；网关口径独立于各 agent 的本地日志统计，不能直接并入「通用统计」求和
+    统计落库：会话统计 serverState.stats 随网关启动清零；同一口径按本地日期聚合到 agentdeck_autoroute_usage_<nativeId>_<desktop|utools>（days: 日期 → requests/successes/promptTokens/cachedTokens/outputTokens，每次请求完成即写，stopAutoRoute 再兜底 flush；旧机器档 agentdeck_autoroute_usage_<nativeId> 只作首次读取的种子）；getAutoRouteStatus 返回 stats（本次，含实时 outputTps）与 history.today/month/total/since，网关页与托盘统一切换「本次 / 今日 / 本月 / 累积」（网关页首次进入默认今日，托盘默认今日，无今日调用时依次回退本次 / 本月 / 累积）。实时 TPS 来自流式增量内容的滑动窗口估算，不属于历史统计；网关口径独立于各 agent 的本地日志统计，不能直接并入「通用统计」求和
     usage 采集（日志行 / 会话统计口径）：
       **canonical / scanUsageFromText 的 inputTokens 一律是「未缓存输入」**，缓存永远单列在
         cacheReadTokens / cacheWriteTokens；含缓存总量用 totalInputTokens() 取。normalizeUsage 按
@@ -209,7 +232,7 @@ Claude:
     上游容错（sendUpstream）：429/5xx/网络抖动按 Retry-After（≤15s）或指数退避重试 2 次；400/422 点名可选字段（stream_options / reasoning_effort / response_format / thinking …）或拒收 anthropic-beta 头时去掉该字段（或头）立即重试，并按供应商记住不再发
     连接生命周期（长时间常驻必须）：每个入站请求一个上游守卫，客户端一旦断开（含只发出请求、还没收到响应头的阶段）立刻 destroy 它名下所有在途上游并记 499；等响应头超过 10 分钟视为上游卡死，销毁请求回 504（不重试，只覆盖响应头之前，不影响已开始的流式响应；注意流式的响应头 = 首字节 TTFT，非流式要等整段生成完才发头，两者共用同一阈值）；所有在途上游登记在 pendingUpstreams，停网关时一并销毁（server.closeAllConnections 管不到出站 socket）
     客户端协议头透传：anthropic-beta（滤 oauth-*）/ anthropic-version / openai-beta 只发给同协议上游；UA 透传需供应商 passUserAgent=true；provider.headers 优先级最高
-    配置存本地数据库（ccconfig_autoroute_config_<nativeId>_<desktop|utools>）：桌面版与 uTools 版同机运行时端口/开关/key 各自独立，旧机器档 ccconfig_autoroute_config_<nativeId> 与更早的共用档只作首次读取的迁移种子。插件装载 / 进入时幂等自启动；uTools 版随 uTools 退出停止，桌面版窗口隐藏时仍由 sidecar 持续提供服务
+    配置存本地数据库（agentdeck_autoroute_config_<nativeId>_<desktop|utools>）：桌面版与 uTools 版同机运行时端口/开关/key 各自独立，旧机器档 agentdeck_autoroute_config_<nativeId> 与更早的共用档只作首次读取的迁移种子。插件装载 / 进入时幂等自启动；uTools 版随 uTools 退出停止，桌面版窗口隐藏时仍由 sidecar 持续提供服务
     启动容错：bind 遇到 EADDRINUSE 时按 0.3/0.6/1.2/1.8/2.4/3s 退避重试（约 9s），覆盖更新 / 重装后旧 sidecar 尚未退出的窗口；真正被其他程序长期占用才报「端口已占用」
     桌面版托盘弹窗的「网关」页签直接复用这份配置（readAutoRouteConfig / writeAutoRouteConfig）：可切「模型直连 / 模型映射」、勾选直连模型、增删改映射行（每行最多 3 个模型与调配策略）；模型选项由 getGatewayRouteOptions 提供（只含供应商名与模型清单，不含解密后的 apiKey），改动即时落库。托盘的在用标记由 syncMappingActive 只改类名（不重渲染映射表，避免打断输入与展开中的目标选择面板）
   网关下发到 agent（dispatch.dispatchAutoRoute）= **覆盖式重建 router 供应商**，不是合并：
@@ -220,7 +243,7 @@ Claude:
       继承生效状态：router 原本是该 agent 的当前/默认供应商 → 重建后继续生效（Claude 还要同步 settings.json 的托管 env）
       继承默认模型：原默认模型仍在新清单里就沿用，否则取新清单第一个；ZCode 非首选时还会把 providerOrder 位置还回去
       继承停用开关：MiniMax provider.enabled / Command Code provider.disabled / Cline 条目 enabled 原样保留
-      各 agent 的「生效点」：Claude 激活配置（ccconfig_active_config_id）、OpenCode 顶层 model、Pi defaultProvider、
+      各 agent 的「生效点」：Claude 激活配置（agentdeck_active_config_id）、OpenCode 顶层 model、Pi defaultProvider、
       omp modelRoles 引用（旧模型被删时改指新清单第一个，保留 :level）、Reasonix default_model、Codex 顶层 model_provider/model、
       Kimi default_model 别名、MiniMax doc.defaultModel、Qoder provider.model、ZCode providerOrder[0]+modelOrder[0]、
       Hermes 顶层 model.provider/default、DSH agent-default-model、Grok models.default、Cline lastUsedProvider、Command Code settings.model
@@ -284,7 +307,7 @@ omp:
       （omp 自己的 parser 出于同样原因跳过——entry_id 是 stats.db 主键）
     口径：输入含缓存 = input + cacheRead + cacheWrite，输出 = output，总量 = 输入 + 输出；
       cacheWrite 映射到 cacheCreationTokens；日期取时间戳的本地日期
-    落库：ccconfig_agent_usage_omp_<nativeId>（与「通用」统计页同源）
+    落库：agentdeck_agent_usage_omp_<nativeId>（与「通用」统计页同源）
     重统计走后台线程（usage-worker.js 的 omp runner）；冒烟测试：node tests/smoke-omp-usage-test.cjs
 
 Reasonix:
@@ -309,7 +332,7 @@ Reasonix:
     CLI 与桌面版共用同一目录（config.toml 的 [desktop] metrics 开启时写）；prompt 已含缓存
     （prompt = cache_hit + cache_miss）；口径同其它 agent：输入含缓存 / 输出单列 / 按本地时区分日；
     没有会话 ID，sessionCount 表达「来源 + 活跃天」而非真实会话数
-    落库 ccconfig_agent_usage_reasonix_<nativeId>（「通用」统计页与历史回档同源）
+    落库 agentdeck_agent_usage_reasonix_<nativeId>（「通用」统计页与历史回档同源）
 
 Codex:
   ~/.codex/config.toml → smol-toml 读写（解析失败抛错阻断写回，仅管模型相关字段其余原样保留）
@@ -372,7 +395,7 @@ Kimi Code:
       day.inputTokens 含缓存（= tokens - output），day.models[].inputTokens 为未缓存输入
       state.json 提供稳定会话 ID 与真实 cwd（目录名 wd_<slug>_<hash> 是有损编码）；
       子 agent（agents/<id>/wire.jsonl）用量一并汇总，按会话 level 合计
-    落库：ccconfig_agent_usage_kimi_<nativeId>（与「通用」统计页同源）；无 wire.jsonl 或
+    落库：agentdeck_agent_usage_kimi_<nativeId>（与「通用」统计页同源）；无 wire.jsonl 或
       解析不到 usage.record 时回放落库历史，不归零
     重统计走后台线程（usage-worker.js 的 kimi runner）；冒烟测试：node tests/smoke-kimi-usage-test.cjs
 
@@ -398,7 +421,7 @@ MiniMax Code:
     两处与 Pi 的差异：① 时间戳是 epoch 毫秒（message.timestamp，需转 ISO 再取日期）；
     ② 会话日志不记录 cwd，project 用日期目录名兜底（UsagePage 不消费该字段，不影响统计口径）
     会话 id 取 manifest.json 的 sessionId，manifest 缺失时从目录名尾部 session_<base64> 解码
-    落库：ccconfig_agent_usage_minimax_<nativeId>，源文件被清理后回放历史不归零
+    落库：agentdeck_agent_usage_minimax_<nativeId>，源文件被清理后回放历史不归零
     重统计走后台线程（usage-worker.js 的 minimax runner），不阻塞渲染层
 
 Hermes:
@@ -428,7 +451,7 @@ ZCode:
       total = input + output（= computed_total_tokens，reasoning 含在 output 内）；模型名只取 model_id（不带 provider 前缀，
       同名模型跨供应商用量合并；旧落库的带前缀键读历史时自动剥前缀合并）
       day.inputTokens 含缓存（= tokens - output），day.models[].inputTokens 为未缓存输入（同 DSH 双口径）
-    历史落库：ccconfig_agent_usage_zcode_<nativeId>，同一天取较大值合并，db 被清理/换机后回放历史不归零
+    历史落库：agentdeck_agent_usage_zcode_<nativeId>，同一天取较大值合并，db 被清理/换机后回放历史不归零
 
 DSH（DeepSeek Harness）:
   <DSH_HOME>/profiles/<profile>/cordis.patch.yml（DSH_HOME 默认 ~/.dsh，DSH_PROFILE 默认 desktop）→ js-yaml 读写（解析失败抛错阻断写回）
@@ -466,9 +489,9 @@ DSH（DeepSeek Harness）:
       口径：输入 = inputTokens + cacheReadTokens + cacheWriteTokens（含缓存），输出 = outputTokens；
       day.inputTokens 含缓存（页面日期筛选直接取该字段），day.models[].inputTokens 为未缓存输入（页面在模型维度
       自行叠加 cacheRead/cacheCreation），summary.inputTokens = 总 - 输出
-      缓存：signature = 日志数:总字节:最新 mtime → 本地数据库（ccconfig_dsh_usage_cache_<nativeId>），
+      缓存：signature = 日志数:总字节:最新 mtime → 本地数据库（agentdeck_dsh_usage_cache_<nativeId>），
       页面保活（isTabVisited + v-show）不重复拉取，点刷新也走签名校验、日志有变化才重新全量解析
-      历史落库：每日聚合落 ccconfig_agent_usage_dsh_<nativeId>（与「通用」统计页同源，不另存一份），
+      历史落库：每日聚合落 agentdeck_agent_usage_dsh_<nativeId>（与「通用」统计页同源，不另存一份），
       读取时按「同一天取较大值」合并历史（日志被清理/压缩后历史不缩水），日志全没了则直接回放历史档
 
 Grok Build（xAI 官方编码 CLI，命令 `grok`）:
@@ -518,7 +541,7 @@ Grok Build（xAI 官方编码 CLI，命令 `grok`）:
       总量 = inputTokens + outputTokens，缓存是 inputTokens 的明细、不再叠加（否则统计约为网关的两倍）；
       day.inputTokens 含缓存（页面日期筛选直接取该字段），day.models[].inputTokens 为未缓存输入（页面重算再叠加缓存）；
       summary.inputTokens = 总 - 输出
-    历史落库：ccconfig_agent_usage_grok_<nativeId>（与「通用」统计页同源），源目录被清理后回放历史不归零
+    历史落库：agentdeck_agent_usage_grok_<nativeId>（与「通用」统计页同源），源目录被清理后回放历史不归零
   已知取舍：整档 smol-toml 重写不保留 TOML 注释（同 codex / kimi / reasonix）
 
 Cline（AI 编程 agent，命令 `cline`；CLI / Desktop / SDK 共用一套文件，IDE 扩展共用 MCP 与 rules/skills）:
@@ -571,7 +594,7 @@ Cline（AI 编程 agent，命令 `cline`；CLI / Desktop / SDK 共用一套文�
     全零用量会话跳过；读失败的会话跳过（正在写入）
     口径与 Claude / DSH / Grok 一致：输入 = inputTokens + cacheReadTokens + cacheWriteTokens，输出 = outputTokens；
       day.inputTokens 含缓存，day.models[].inputTokens 为未缓存输入
-    历史落库：ccconfig_agent_usage_cline_<nativeId>，源会话被清理后回放历史不归零
+    历史落库：agentdeck_agent_usage_cline_<nativeId>，源会话被清理后回放历史不归零
   通用库下发：Cline 侧第三方端点只有 openai-compatible 协议（settings.provider 写条目键本身，Cline 只按
     「键 = settings.provider」判断已配置），协议守卫只放行 openai-completions（其余协议先接网关）；
     供应商名经 providerKeyFor 确定性清洗为合法 providerId（中文/符号 → ASCII 骨架，upsert 幂等）；
@@ -621,7 +644,7 @@ Command Code（cmd，~/.commandcode/，COMMANDCODE_HOME 可覆盖）：
      { type:"message", timestamp, model, usage: { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens }, message }
      只取带 usage 的行（同一条消息可能拆多行，各自带增量），跳过 *.checkpoints.jsonl；
      日期取 timestamp 的本地日期；口径同其它 agent（输入含缓存 = input + cacheRead + cacheWrite，输出 = output）
-     历史落库：ccconfig_agent_usage_commandcode_<nativeId>，源文件被清理后回放历史不归零
+     历史落库：agentdeck_agent_usage_commandcode_<nativeId>，源文件被清理后回放历史不归零
   通用库下发：协议一一对应（不做转换，三种 wire 官方都支持）；供应商名经 providerKeyFor 清洗为 slug；
     key 写 auth.json，providers.json 只记 false；contextWindow / maxOutput / reasoningEfforts / cost 写在模型条目上
   网关下发：api 仍按通用库协议（默认 openai-completions），baseUrl 带 /v1（cmd 自己只追加端点路径）
@@ -820,7 +843,7 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
   否则会把填充符当成分隔符。URL 编码（`%2F`/`%3D`）与解码后的原值服务端都接收，实测 get-session 均 200。
 
 存储:
-  ccconfig_subscriptions_<nativeId> → [{ id, provider, label,
+  agentdeck_subscriptions_<nativeId> → [{ id, provider, label,
       cookie(Cookie 型，加密 v3:<iv>:<ct>，本机随机密钥) 或
       credential(API Key 型，同一加密格式), credentialSource(API Key 型为 'manual' 或 'common'),
       commonProvider(仅自动关联条目), cookieSource(Cookie 型为浏览器名或 'manual'),
@@ -843,7 +866,7 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
       页面先渲染这份缓存快照（绝不在首帧等网络），再用异步 /rpc-poll 调 refreshSubscriptions 原地更新；
       每张卡片右上角有手动刷新（refreshSubscription 单条，绕过 5 分钟节流），失败只短暂提示、保留缓存；
       刷新失败保留缓存，不打扰用户
-  两个界面同源（同一份 `ccconfig_subscriptions_<nativeId>`），但**视图各自持有内存副本**：
+  两个界面同源（同一份 `agentdeck_subscriptions_<nativeId>`），但**视图各自持有内存副本**：
       托盘每次展开都重读库；只有切到「用量」页签（或展开时正停在该页签）才按 5 分钟节流打一次接口，网关页签不发起订阅请求；订阅页保持挂载（v-if + v-show），所以必须在
       「页签变可见 / 窗口重新聚焦或可见」时重读库（只读，不联网），否则会出现「托盘已刷新、
       页面还是旧值」。只有首次挂载才按 5 分钟节流打一次接口。
@@ -873,7 +896,7 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
 - 引导页 `desktop/guide.html` 两个入口：① 探测不到 Node（>=18）；② sidecar 起不来。Rust 通过
   `window.__CC_FAIL__ = {kind, reason, tried}` 注入原因，`kind === "sidecar"` 时标题换成「本地服务没能启动」，
   否则用户会误以为是没装 Node。
-- 失败原因同时追加到 `~/.ccconfig/logs/sidecar.log` 的 `[app] ...` 行（Finder 启动时 eprintln 用户看不到），
+- 失败原因同时追加到 `~/.agentdeck/logs/sidecar.log` 的 `[app] ...` 行（Finder 启动时 eprintln 用户看不到），
   引导页的「排查」卡片就指这个文件。
 - `Sidecar::start` 失败会**自动重试一次**（`start_sidecar_with_retry`，间隔 1s）：启动瞬间的抢跑（旧实例收尾、健康检查）
   不该直接把用户丢到引导页。
@@ -899,6 +922,6 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
 
 ## 语言与外观
 
-- **语言**：`src/composables/useLocale.js` 读取本机文档 `ccconfig_locale_<nativeId>`（`system` / `zh-CN` / `en-US`，旧共享 `ccconfig_locale` 仅作迁移种子），默认跟随系统（`navigator.languages`）。变更时同步 `i18n.global.locale`、`<html lang>`、DB，并调用 `window.services.setLocale()`；preload 用它更新 `service.json` 文案与 uTools 指令注册。桌面版 Rust 托盘通过 sidecar RPC 先取 nativeId，再读本机语言档（读不到回退共享档 / 系统语言）。
+- **语言**：`src/composables/useLocale.js` 读取本机文档 `agentdeck_locale_<nativeId>`（`system` / `zh-CN` / `en-US`，旧共享 `agentdeck_locale` 仅作迁移种子），默认跟随系统（`navigator.languages`）。变更时同步 `i18n.global.locale`、`<html lang>`、DB，并调用 `window.services.setLocale()`；preload 用它更新 `service.json` 文案与 uTools 指令注册。桌面版 Rust 托盘通过 sidecar RPC 先取 nativeId，再读本机语言档（读不到回退共享档 / 系统语言）。
 - **文案目录**：`shared/i18n/{zh-CN,en-US}/*.json`，Vue / preload / Rust 共用；`npm run i18n:check` 校验 key 与占位符。
-- **外观**：`src/composables/useAppearance.js` 读取 `ccconfig_dark_background_<nativeId>` 的 `theme`（`system|light|dark`），解析出 `isDark`。`<html theme-mode>` 显式写 `dark`/`light`；`effect-active` 由解析后的深色状态驱动。只有固定主题与系统外观不一致时加 `theme-mismatch`，`theme.css` 用 `::before` 在 WebGL canvas（z-index -1）之下铺 `--td-bg-color-page` 纯色底；一致时保留 uTools 亚克力 / 桌面版 vibrancy。
+- **外观**：`src/composables/useAppearance.js` 读取 `agentdeck_dark_background_<nativeId>` 的 `theme`（`system|light|dark`），解析出 `isDark`。`<html theme-mode>` 显式写 `dark`/`light`；`effect-active` 由解析后的深色状态驱动。只有固定主题与系统外观不一致时加 `theme-mismatch`，`theme.css` 用 `::before` 在 WebGL canvas（z-index -1）之下铺 `--td-bg-color-page` 纯色底；一致时保留 uTools 亚克力 / 桌面版 vibrancy。

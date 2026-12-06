@@ -22,11 +22,11 @@ const MINI_MAX_HEIGHT = 240
 const PANEL_MARGIN = 8
 const PANEL_CODE = 'quickPanel'
 const PANEL_CMD = 'AgentDeck 面板'
-// 旧名指令继续认：老用户配置的全局快捷键与搜索习惯不必重设
-const PANEL_CMDS = new Set([PANEL_CMD, '快捷面板', 'AgentDeck Panel', 'CCConfig 面板', 'CCConfig Panel'])
-const IPC_REQUEST = 'ccconfig-panel:rpc'
-const IPC_RESULT = 'ccconfig-panel:result'
-const IPC_ACTION = 'ccconfig-panel:action'
+// 中文「快捷面板」与英文名也认：搜索习惯与历史全局快捷键不必重设
+const PANEL_CMDS = new Set([PANEL_CMD, '快捷面板', 'AgentDeck Panel'])
+const IPC_REQUEST = 'agentdeck-panel:rpc'
+const IPC_RESULT = 'agentdeck-panel:result'
+const IPC_ACTION = 'agentdeck-panel:action'
 
 const SERVICE_METHODS = new Set([
   'getPanelContext',
@@ -138,8 +138,8 @@ function machineDocId(base) {
 
 function localePreference() {
   try {
-    const id = machineDocId('ccconfig_locale')
-    const doc = db.get(id) || db.get('ccconfig_locale')
+    const id = machineDocId('agentdeck_locale')
+    const doc = db.get(id) || db.get('agentdeck_locale')
     if (doc && doc.locale === 'en-US') return 'en-US'
     if (doc && doc.locale === 'zh-CN') return 'zh-CN'
   } catch (e) {
@@ -156,8 +156,8 @@ function localePreference() {
 
 function statsUnitPreference() {
   try {
-    const id = machineDocId('ccconfig_stats_unit')
-    const doc = db.get(id) || db.get('ccconfig_stats_unit')
+    const id = machineDocId('agentdeck_stats_unit')
+    const doc = db.get(id) || db.get('agentdeck_stats_unit')
     return doc && doc.unit === 'cn' ? 'cn' : 'compact'
   } catch (e) {
     return 'compact'

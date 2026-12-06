@@ -162,8 +162,8 @@ const GATEWAY_KEY = 'sk-ccr-smoke'
 const ALIAS = 'pro'
 
 const configure = (port, upstreamPort, { api, mode, rewriteModel }) => {
-  store.set('ccconfig_common_providers', {
-    _id: 'ccconfig_common_providers',
+  store.set('agentdeck_common_providers', {
+    _id: 'agentdeck_common_providers',
     _rev: nextRev(),
     data: {
       providers: [
@@ -175,8 +175,8 @@ const configure = (port, upstreamPort, { api, mode, rewriteModel }) => {
       ],
     },
   })
-  store.set('ccconfig_autoroute_config_smoketest_utools', {
-    _id: 'ccconfig_autoroute_config_smoketest_utools',
+  store.set('agentdeck_autoroute_config_smoketest_utools', {
+    _id: 'agentdeck_autoroute_config_smoketest_utools',
     _rev: nextRev(),
     data: {
       enabled: true, port, key: GATEWAY_KEY, mode,

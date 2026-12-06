@@ -38,7 +38,7 @@ const acceptSubscriptionConsent = () => {
     if (requestId === consentRequestId) subscriptionConsent.value = !!state.enabled
     if (requestId === consentRequestId) subscriptionConsentAnswered.value = true
     showSubscriptionPrivacy.value = false
-    window.dispatchEvent(new CustomEvent('ccconfig:subscription-consent-changed', { detail: state }))
+    window.dispatchEvent(new CustomEvent('agentdeck:subscription-consent-changed', { detail: state }))
   } catch (e) {
     if (requestId === consentRequestId) subscriptionConsent.value = false
     MessagePlugin.error(e.message || t('common.saveFailed'))
@@ -55,7 +55,7 @@ const declineSubscriptionConsent = () => {
     if (requestId === consentRequestId) subscriptionConsent.value = false
     if (requestId === consentRequestId) subscriptionConsentAnswered.value = true
     showSubscriptionPrivacy.value = false
-    window.dispatchEvent(new CustomEvent('ccconfig:subscription-consent-changed', { detail: state }))
+    window.dispatchEvent(new CustomEvent('agentdeck:subscription-consent-changed', { detail: state }))
   } catch (e) {
     if (requestId === consentRequestId) subscriptionConsent.value = false
     MessagePlugin.error(e.message || t('common.saveFailed'))
@@ -78,12 +78,12 @@ const toggleSubscriptionConsent = (value) => {
 
 onMounted(() => {
   loadSubscriptionConsent()
-  window.addEventListener('ccconfig:subscription-consent-changed', loadSubscriptionConsent)
+  window.addEventListener('agentdeck:subscription-consent-changed', loadSubscriptionConsent)
   window.addEventListener('focus', loadSubscriptionConsent)
 })
 
 onUnmounted(() => {
-  window.removeEventListener('ccconfig:subscription-consent-changed', loadSubscriptionConsent)
+  window.removeEventListener('agentdeck:subscription-consent-changed', loadSubscriptionConsent)
   window.removeEventListener('focus', loadSubscriptionConsent)
 })
 

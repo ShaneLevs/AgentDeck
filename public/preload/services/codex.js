@@ -280,7 +280,7 @@ const setCodexApiAuth = (enabled) => {
 // Codex 原生配置没有「供应商下的模型列表」概念（顶层只有一对 model + model_provider），
 // 模型列表存 uTools DB，供快捷切换与 models.json 目录生成使用
 
-const PROVIDER_MODELS_DB = 'ccconfig_codex_provider_models'
+const PROVIDER_MODELS_DB = 'agentdeck_codex_provider_models'
 
 const MODEL_INPUT_TYPES = ['text', 'image']
 

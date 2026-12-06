@@ -70,7 +70,7 @@ const acceptConsent = () => {
       const state = window.services.setSubscriptionConsent?.(true) || { enabled: true, answered: true };
       consentEnabled.value = !!state.enabled;
       consentAnswered.value = true;
-      window.dispatchEvent(new CustomEvent('ccconfig:subscription-consent-changed', { detail: state }));
+      window.dispatchEvent(new CustomEvent('agentdeck:subscription-consent-changed', { detail: state }));
       refreshNow();
     } catch (e) {
       MessagePlugin.error(e.message || t("common.saveFailed"));
@@ -85,7 +85,7 @@ const declineConsent = () => {
       const state = window.services.setSubscriptionConsent?.(false) || { enabled: false, answered: true };
       consentEnabled.value = !!state.enabled;
       consentAnswered.value = true;
-      window.dispatchEvent(new CustomEvent('ccconfig:subscription-consent-changed', { detail: state }));
+      window.dispatchEvent(new CustomEvent('agentdeck:subscription-consent-changed', { detail: state }));
     } catch (e) {
       MessagePlugin.error(e.message || t("common.saveFailed"));
     }
@@ -821,7 +821,7 @@ onMounted(() => {
   }, 1000);
   window.addEventListener("focus", onWindowWake);
   document.addEventListener("visibilitychange", onWindowWake);
-  window.addEventListener("ccconfig:subscription-consent-changed", onConsentChanged);
+  window.addEventListener("agentdeck:subscription-consent-changed", onConsentChanged);
 });
 
 onUnmounted(() => {
@@ -829,7 +829,7 @@ onUnmounted(() => {
   clockTimer = null;
   window.removeEventListener("focus", onWindowWake);
   document.removeEventListener("visibilitychange", onWindowWake);
-  window.removeEventListener("ccconfig:subscription-consent-changed", onConsentChanged);
+  window.removeEventListener("agentdeck:subscription-consent-changed", onConsentChanged);
 });
 </script>
 

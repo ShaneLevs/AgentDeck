@@ -13,7 +13,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ccconfig-symlink-'))
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-symlink-'))
 const links = path.join(home, 'mounts') // 软链接的目标目录放在另一个位置，模拟 dotfiles / ego
 fs.mkdirSync(links, { recursive: true })
 
@@ -70,7 +70,7 @@ process.env.GROK_HOME = grokHome
 process.env.CLINE_DIR = clineDir
 process.env.CLINE_DATA_DIR = path.join(clineDir, 'data')
 process.env.COMMANDCODE_HOME = ccHome
-process.env.CCCONFIG_LOCALE = 'zh-CN'
+process.env.AGENTDECK_LOCALE = 'zh-CN'
 
 const common = require('../public/preload/services/common')
 const skills = require('../public/preload/services/skills')

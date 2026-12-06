@@ -10,7 +10,7 @@
 //
 // 结构：
 //   ADAPTERS  每个站点一个适配器（凭证类型、接口路径、返回结构解析都不同）
-//   storage   DB 文档 ccconfig_subscriptions_<nativeId>；Cookie / API Key 经 crypto.encrypt 落盘（AES-256-CBC）
+//   storage   DB 文档 agentdeck_subscriptions_<nativeId>；Cookie / API Key 经 crypto.encrypt 落盘（AES-256-CBC）
 //   fetch     node:https 直连；返回值必须是纯 JSON 可往返结构（桌面版走 HTTP JSON）
 //
 // 密钥只在 sidecar/preload 里解密，getSubscriptions() 返回给渲染层的数据不含 Cookie / Key 原文。
@@ -27,11 +27,12 @@ const crypto = require('./crypto')
 const { inspectDir } = require('./browser-cookies')
 const { createWorkerRunner, resolveWorkerPath } = require('./worker-runner')
 const { t } = require('./i18n')
+const legacy = require('./legacy')
 const { assertSafeUrl, safeLookup } = require('./net-guard')
 const { readCommonProviders } = require('./common')
 const deepseekSchedule = require('./deepseek-schedule')
 
-const DOC_PREFIX = 'ccconfig_subscriptions_'
+const DOC_PREFIX = 'agentdeck_subscriptions_'
 
 // 每 5 分钟最多自动查一次（用户手动刷新不受限）：接口没有 ratelimit 头，但也没必要一直打
 const AUTO_REFRESH_MS = 5 * 60 * 1000
@@ -48,7 +49,7 @@ const ERR_EMPTY = 'empty'
 const ERR_DISABLED = 'disabled'
 // 手抄 Cookie 常见的格式错误（只粘了值、没带「名称=」），单独一个码以免提示成「接口没返回数据」
 const ERR_INVALID_COOKIE = 'invalid_cookie'
-const CONSENT_PREFIX = 'ccconfig_subscription_consent_'
+const CONSENT_PREFIX = 'agentdeck_subscription_consent_'
 
 // 适配器凭证类型：cookie 走浏览器登录态，apiKey 由用户手填并加密保存在本机
 const AUTH_COOKIE = 'cookie'
@@ -1176,7 +1177,7 @@ const refreshAll = async ({ force = false } = {}) => {
 const CAPTURE_TIMEOUT_MS = 25 * 1000
 // 环境变量只给冒烟测试把 25s 压到毫秒级用，生产不设。
 const captureTimeoutMs = () => {
-  const override = Number(process.env.CCCONFIG_COOKIE_CAPTURE_TIMEOUT_MS)
+  const override = Number(legacy.readEnv('cookieCaptureTimeoutMs'))
   return Number.isFinite(override) && override > 0 ? override : CAPTURE_TIMEOUT_MS
 }
 // 探测缓存：同一 provider + customDirs + preferredBrowser 的成功结果 30 秒内直接复用，
@@ -1237,7 +1238,7 @@ const scanInWorker = (payload) =>
     const timer = setTimeout(() => finish({ timeout: true }), captureTimeoutMs())
     try {
       runner = createWorkerRunner(resolveWorkerPath('cookie-worker.js'), {
-        forceChild: process.env.CCCONFIG_COOKIE_WORKER_TRANSPORT === 'child',
+        forceChild: legacy.readEnv('cookieWorkerTransport') === 'child',
         label: 'cookie',
       })
     } catch (e) {

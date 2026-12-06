@@ -89,7 +89,7 @@ const getStoredMcpConfig = (scope, name) => {
 
 const getDisabledMcpServers = () => {
   try {
-    const prefix = `ccconfig_mcp_disabled_${getNativeId()}_`
+    const prefix = `agentdeck_mcp_disabled_${getNativeId()}_`
     return db.allDocs()
       .filter(d => d._id.startsWith(prefix))
       .map(d => ({ name: d.name, config: d.config, updatedAt: d.updatedAt }))
@@ -106,7 +106,7 @@ const disableMcpServer = (name) => {
     if (!config[name]) return { success: false, error: t('service.mcp.notFound') }
 
     const nativeId = getNativeId()
-    const docId = `ccconfig_mcp_disabled_${nativeId}_${name}`
+    const docId = `agentdeck_mcp_disabled_${nativeId}_${name}`
     const existingDoc = db.get(docId)
     const doc = { _id: docId, name, config: config[name], nativeId, updatedAt: Date.now() }
     if (existingDoc) doc._rev = existingDoc._rev
@@ -124,7 +124,7 @@ const disableMcpServer = (name) => {
 
 const enableMcpServer = (name) => {
   try {
-    const docId = `ccconfig_mcp_disabled_${getNativeId()}_${name}`
+    const docId = `agentdeck_mcp_disabled_${getNativeId()}_${name}`
     const doc = db.get(docId)
     if (!doc) return { success: false, error: t('service.mcp.dbNotFound') }
 
@@ -141,7 +141,7 @@ const enableMcpServer = (name) => {
 
 const deleteDisabledMcpServer = (name) => {
   try {
-    const docId = `ccconfig_mcp_disabled_${getNativeId()}_${name}`
+    const docId = `agentdeck_mcp_disabled_${getNativeId()}_${name}`
     const doc = db.get(docId)
     if (!doc) return { success: false, error: t('service.mcp.configNotFound') }
     const result = db.remove(docId)
@@ -213,7 +213,7 @@ const getMcpServerTools = async (request) => {
     if (!config) return { success: false, error: t('service.mcp.notFound') }
 
     const { Client } = _mcpClient
-    client = new Client({ name: 'ccconfig', version: '1.0.0' })
+    client = new Client({ name: 'agentdeck', version: '1.0.0' })
 
     if (config.type === 'http') {
       // 先尝试 Streamable HTTP，失败后降级到 SSE
@@ -221,7 +221,7 @@ const getMcpServerTools = async (request) => {
         await _tryConnectHttp(client, config)
       } catch (httpError) {
         try {
-          client = new Client({ name: 'ccconfig', version: '1.0.0' })
+          client = new Client({ name: 'agentdeck', version: '1.0.0' })
           await _tryConnectSSE(client, config)
         } catch (sseError) {
           const cause = sseError || httpError

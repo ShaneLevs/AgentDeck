@@ -7,7 +7,7 @@
 // 条目格式：- 内容. Confidence: 0.90（置信度可省略）。
 // 项目目录来源：自动列出本机用 cmd 打开过的所有项目（~/.commandcode/projects/<slug>
 // 的会话日志首行带 cwd，服务层解析成真实路径），下拉切换；仍保留手动选目录作为兜底。
-// 最后选中的项目缓存在本机（ccconfig_commandcode_taste_project_<nativeId>）。
+// 最后选中的项目缓存在本机（agentdeck_commandcode_taste_project_<nativeId>）。
 import { ref, computed, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 import {
@@ -64,12 +64,12 @@ const ensureActiveCategory = () => {
 
 // ==================== 项目目录 ====================
 
-const PROJECT_DB_KEY = "ccconfig_commandcode_taste_project";
+const PROJECT_DB_KEY = "agentdeck_commandcode_taste_project";
 
 const readSavedRoot = () => {
   try {
     const nativeId = window.services?.getNativeId?.() || "local";
-    const doc = window.ccconfigDb.get(`${PROJECT_DB_KEY}_${nativeId}`);
+    const doc = window.agentdeckDb.get(`${PROJECT_DB_KEY}_${nativeId}`);
     return doc?.root || "";
   } catch {
     return "";
@@ -80,10 +80,10 @@ const saveProjectRoot = (root) => {
   try {
     const nativeId = window.services?.getNativeId?.() || "local";
     const id = `${PROJECT_DB_KEY}_${nativeId}`;
-    const prev = window.ccconfigDb.get(id);
+    const prev = window.agentdeckDb.get(id);
     const doc = { _id: id, root };
     if (prev?._rev) doc._rev = prev._rev;
-    window.ccconfigDb.put(doc);
+    window.agentdeckDb.put(doc);
     projectRoot.value = root;
     return true;
   } catch (e) {

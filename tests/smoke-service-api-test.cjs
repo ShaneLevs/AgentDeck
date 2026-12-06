@@ -57,9 +57,9 @@ const missing = [...referenced].filter((key) => key.length > 2 && /^[a-z]/.test(
 ok(missing.length === 0, '渲染层/面板/bridge 引用的方法都在 manifest 中', missing.join(', '))
 
 console.log('2. 运行时暴露面')
-const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ccconfig-api-home-'))
-const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'ccconfig-api-data-'))
-process.env.CCCONFIG_DATA_DIR = DATA
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-api-home-'))
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-api-data-'))
+process.env.AGENTDECK_DATA_DIR = DATA
 global.window = {
   utools: {
     getPath: () => HOME,

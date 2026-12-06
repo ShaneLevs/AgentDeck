@@ -25,7 +25,7 @@ const autoroute = require('../public/preload/services/autoroute')
 
 const first = autoroute.readAutoRouteConfig()
 const second = autoroute.readAutoRouteConfig()
-const docId = 'ccconfig_autoroute_config_gateway-key-test_utools'
+const docId = 'agentdeck_autoroute_config_gateway-key-test_utools'
 const saved = store.get(docId)
 
 const checks = [

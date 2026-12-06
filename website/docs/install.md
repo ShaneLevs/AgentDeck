@@ -47,12 +47,12 @@ node --version
 
 ```bash
 # macOS
-CCCONFIG_NODE=$(which node) open -a AgentDeck
+AGENTDECK_NODE=$(which node) open -a AgentDeck
 ```
 
 ```powershell
 # Windows PowerShell
-$env:CCCONFIG_NODE = (Get-Command node).Source
+$env:AGENTDECK_NODE = (Get-Command node).Source
 & "C:\Path\To\AgentDeck.exe"
 ```
 
@@ -72,7 +72,7 @@ https://github.com/ShaneLevs/AgentDeck/releases/latest/download/latest.json
 
 ## 数据目录
 
-两种形态共用 `~/.ccconfig/`（Windows 为 `%USERPROFILE%\.ccconfig`）。所以先装插件再装桌面版，配置和统计会直接出现在新界面里。
+两种形态共用 `~/.agentdeck/`（Windows 为 `%USERPROFILE%\.agentdeck`）。所以先装插件再装桌面版，配置和统计会直接出现在新界面里。
 
 卸载应用默认保留这个目录。需要彻底清除时手动删除，见[数据与隐私](./data-and-privacy)。
 

@@ -30,7 +30,7 @@
 
 ### 订阅用量隐私说明
 
-订阅用量功能仅在你启用并添加订阅后，读取本机浏览器（Chrome、Edge、Brave、ego lite、Quark 等 Chromium 系应用，以及 Firefox、Safari）的 Cookie，或使用你粘贴的 API Key。macOS 读取浏览器 Cookie 时会通过系统 Keychain 解密对应的 Safe Storage 密钥。Cookie 与 API Key 仅保存在本机并以 AES-256-CBC 加密（密钥文件 `~/.ccconfig/crypto.key`，仅本人可读写，不进入 uTools 同步），只会发送到对应服务的官方域名：`open-design.ai` / `amr-api.open-design.ai`、`opencode.ai`、`api.commandcode.ai`。这些凭据不会上传到 AgentDeck 服务器，也不会提供给任何模型供应商。通用配置的自动关联只记录供应商名，每次刷新实时读取那里的 Key，不复制凭证。用户可在「通用配置 → 订阅」删除订阅，或在设置中关闭订阅用量；关闭后不再读取浏览器 Cookie 或调用订阅用量接口。
+订阅用量功能仅在你启用并添加订阅后，读取本机浏览器（Chrome、Edge、Brave、ego lite、Quark 等 Chromium 系应用，以及 Firefox、Safari）的 Cookie，或使用你粘贴的 API Key。macOS 读取浏览器 Cookie 时会通过系统 Keychain 解密对应的 Safe Storage 密钥。Cookie 与 API Key 仅保存在本机并以 AES-256-CBC 加密（密钥文件 `~/.agentdeck/crypto.key`，仅本人可读写，不进入 uTools 同步），只会发送到对应服务的官方域名：`open-design.ai` / `amr-api.open-design.ai`、`opencode.ai`、`api.commandcode.ai`。这些凭据不会上传到 AgentDeck 服务器，也不会提供给任何模型供应商。通用配置的自动关联只记录供应商名，每次刷新实时读取那里的 Key，不复制凭证。用户可在「通用配置 → 订阅」删除订阅，或在设置中关闭订阅用量；关闭后不再读取浏览器 Cookie 或调用订阅用量接口。
 
 ## 支持的应用
 
@@ -71,15 +71,15 @@ npm run tauri:build
 # scripts/collect-release.mjs 在构建末尾复制一份到仓库根的 release/
 ```
 
-应用数据存放于 `~/.ccconfig/`（Windows 为 `%USERPROFILE%\.ccconfig`）。关闭窗口只是隐藏到托盘，本地网关继续运行：左键单击托盘图标打开状态面板（网关统计、订阅用量、快捷动作），右键单击显示窗口。
+应用数据存放于 `~/.agentdeck/`（Windows 为 `%USERPROFILE%\.agentdeck`）。关闭窗口只是隐藏到托盘，本地网关继续运行：左键单击托盘图标打开状态面板（网关统计、订阅用量、快捷动作），右键单击显示窗口。
 
 如果 Node 是通过 nvm/fnm/volta 安装的、从 Finder / 开始菜单启动后应用找不到它，可显式指定：
 
 ```bash
 # macOS
-CCCONFIG_NODE=$(which node) open -a AgentDeck
+AGENTDECK_NODE=$(which node) open -a AgentDeck
 # Windows（PowerShell，先设置变量再启动应用）
-$env:CCCONFIG_NODE = (Get-Command node).Source
+$env:AGENTDECK_NODE = (Get-Command node).Source
 & "C:\Path\To\AgentDeck.exe"
 ```
 

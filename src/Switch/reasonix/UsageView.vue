@@ -4,7 +4,7 @@
 // （{ ts, model, source, prompt, completion, cache_hit, cache_miss, total }），
 // CLI 与桌面版共用同一目录（config.toml 的 desktop.metrics 开启时才写）。
 // 重统计走后台线程（readReasonixUsageAsync），进页面先用落库历史快速展示。
-// 源文件被清理后从落库历史回放（ccconfig_agent_usage_reasonix_<nativeId>），历史不归零。
+// 源文件被清理后从落库历史回放（agentdeck_agent_usage_reasonix_<nativeId>），历史不归零。
 import { useI18n } from "vue-i18n";
 import UsagePage from "../shared/UsagePage.vue";
 

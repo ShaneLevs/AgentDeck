@@ -71,7 +71,7 @@ const runChild = (dbPath, sql) => {
   const nodeBin = findChildNode()
   if (!nodeBin) throw new Error('no usable node with node:sqlite')
   const { execFileSync } = require('node:child_process')
-  const tmpScript = path.join(os.tmpdir(), `ccconfig_sqlite_read_${process.pid}.js`)
+  const tmpScript = path.join(os.tmpdir(), `agentdeck_sqlite_read_${process.pid}.js`)
   fs.writeFileSync(
     tmpScript,
     `const { DatabaseSync } = require('node:sqlite');
@@ -102,7 +102,7 @@ process.stdout.write(JSON.stringify(rows));`
  */
 const queryCopy = (dbPath, sql) => {
   if (!dbPath || !fs.existsSync(dbPath)) return []
-  const tmpPath = path.join(os.tmpdir(), `ccconfig_sqlite_${process.pid}_${Date.now()}.sqlite`)
+  const tmpPath = path.join(os.tmpdir(), `agentdeck_sqlite_${process.pid}_${Date.now()}.sqlite`)
   fs.copyFileSync(dbPath, tmpPath)
   try {
     const DatabaseSync = resolveNativeSqlite()

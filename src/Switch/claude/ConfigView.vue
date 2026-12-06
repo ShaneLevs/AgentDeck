@@ -40,7 +40,7 @@ const { t } = useI18n();
 // 网关下发的 router 配置（文档 ID 固定）可能处于「持续接管」状态：标签只渲染在它上面
 const { refresh: refreshTakeover } = useGatewayTakeover("claude");
 
-const DB_PREFIX = "ccconfig_config_";
+const DB_PREFIX = "agentdeck_config_";
 
 const currentConfig = ref({
   key: "",
@@ -86,7 +86,7 @@ const loadCurrentConfig = () => {
 const loadSavedConfigs = () => {
   // 每次重读都与托管记录对账：手动保存 / 删除 router 配置后标签立刻消失
   refreshTakeover();
-  savedConfigs.value = window.ccconfigDb
+  savedConfigs.value = window.agentdeckDb
     .allDocs()
     .filter((d) => d._id.startsWith(DB_PREFIX))
     .map((d) => {
@@ -108,7 +108,7 @@ const loadSavedConfigs = () => {
           extraFields: d.extraFields || [],
           updatedAt: d.updatedAt,
         };
-        window.ccconfigDb.put(cleanDoc);
+        window.agentdeckDb.put(cleanDoc);
       }
       const createdAt = parseInt(d._id.replace(DB_PREFIX, "")) || d.updatedAt || 0;
       return {
@@ -198,9 +198,9 @@ const saveConfig = (snapshot) => {
     extraFields: cleanExtraFields,
     updatedAt: now,
   };
-  if (editingConfig.value) doc._rev = window.ccconfigDb.get(id)._rev;
+  if (editingConfig.value) doc._rev = window.agentdeckDb.get(id)._rev;
 
-  if (window.ccconfigDb.put(doc).ok) {
+  if (window.agentdeckDb.put(doc).ok) {
     // 保存使用过的字段名到候选列表
     saveExtraFieldKeys(cleanExtraFields.map(f => f.key));
     MessagePlugin.success(t(editingConfig.value ? "claude.config.updated" : "claude.config.saved"));
@@ -220,7 +220,7 @@ const saveConfig = (snapshot) => {
 };
 
 const deleteConfig = (config) => {
-  if (window.ccconfigDb.remove(config.id).ok) {
+  if (window.agentdeckDb.remove(config.id).ok) {
     MessagePlugin.success(t("claude.config.deleted"));
     loadSavedConfigs();
   } else {
@@ -249,7 +249,7 @@ const saveBatchEdit = () => {
   let activeConfig = null;
 
   group.configs.forEach(config => {
-    const existing = window.ccconfigDb.get(config.id);
+    const existing = window.agentdeckDb.get(config.id);
     if (!existing) return;
     const doc = {
       ...existing,
@@ -257,7 +257,7 @@ const saveBatchEdit = () => {
       key: window.services.encryptKey(key),
       updatedAt: now,
     };
-    if (window.ccconfigDb.put(doc).ok) {
+    if (window.agentdeckDb.put(doc).ok) {
       if (isCurrentConfig(config)) activeConfig = config;
     }
   });
@@ -274,13 +274,13 @@ const saveBatchEdit = () => {
 
 // 首次打开检测：新设备上自动将当前配置入库
 const checkFirstOpen = () => {
-  const marker = window.ccconfigDb.get('ccconfig_first_open_done');
+  const marker = window.agentdeckDb.get('agentdeck_first_open_done');
   if (marker) return;
 
   // 已经有过配置（老用户升级），跳过首次入库
-  const existingConfigs = window.ccconfigDb.allDocs().filter(d => d._id.startsWith(DB_PREFIX));
+  const existingConfigs = window.agentdeckDb.allDocs().filter(d => d._id.startsWith(DB_PREFIX));
   if (existingConfigs.length > 0) {
-    window.ccconfigDb.put({ _id: 'ccconfig_first_open_done', done: true });
+    window.agentdeckDb.put({ _id: 'agentdeck_first_open_done', done: true });
     return;
   }
 
@@ -306,10 +306,10 @@ const checkFirstOpen = () => {
       extraFields: [],
       updatedAt: now,
     };
-    window.ccconfigDb.put(doc);
+    window.agentdeckDb.put(doc);
   }
 
-  window.ccconfigDb.put({ _id: 'ccconfig_first_open_done', done: true });
+  window.agentdeckDb.put({ _id: 'agentdeck_first_open_done', done: true });
 };
 
 // 清除敏感配置

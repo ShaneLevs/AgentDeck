@@ -1,6 +1,6 @@
 {
   "name": "AgentDeck",
-  "version": "2.1.1",
+  "version": "3.0.0",
   "main": "index.html",
   "preload": "preload/services.js",
   "logo": "logo.png",
@@ -12,7 +12,7 @@
       "code": "commonConfig",
       "explain": "通用配置（跨 agent 主数据）",
       "icon": "gen.svg",
-      "cmds": ["AgentDeck", "CCConfig", "通用配置"]
+      "cmds": ["AgentDeck", "通用配置"]
     },
     {
       "code": "installCommonSkill",

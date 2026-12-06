@@ -46,7 +46,7 @@ const installUtoolsStub = () => {
   window.utools = {
     getPath: (name) => {
       // 统计路径只用 'home'；stub 直接返回主线程传来的 HOME
-      if (name === "home") return global.__CCCONFIG_HOME__ || "/";
+      if (name === "home") return globalThis.__AGENTDECK_HOME__ || "/";
       return "/";
     },
     getNativeId: () => nativeId,
@@ -121,7 +121,7 @@ const collectCommon = (force, includeStats) => {
       collect();
       // 采集结果可能是“本次无新增、已从历史回放”的空骨架；是否有数据要以本次任务的
       // 内存 stub DB（种子 + 本轮写队列）和历史档为准。
-      const stored = window.utools.db.get(`ccconfig_agent_usage_${key}_${nativeId}`);
+      const stored = window.utools.db.get(`agentdeck_agent_usage_${key}_${nativeId}`);
       collected[key] = Object.values(stored?.days || {}).some((day) => (day?.tokens || 0) > 0);
     } catch (e) {
       console.warn(`[common usage] ${key} 采集失败:`, e);
@@ -141,7 +141,7 @@ const handleMessage = (msg) => {
   // 新一轮任务用主线程最新种子覆盖，避免连续刷新时读到已过期的任务写队列。
   taskDocs = new Map();
   nativeId = nid || "worker";
-  global.__CCCONFIG_HOME__ = home;
+  global.__AGENTDECK_HOME__ = home;
 
   try {
     installUtoolsStub();

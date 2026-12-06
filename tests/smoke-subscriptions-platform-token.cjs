@@ -15,7 +15,7 @@
 const path = require('node:path')
 const https = require('node:https')
 
-process.env.CCCONFIG_LOCALE = process.env.CCCONFIG_LOCALE || 'zh-CN'
+process.env.AGENTDECK_LOCALE = process.env.AGENTDECK_LOCALE || 'zh-CN'
 
 // ---- window.utools 内存桩 ----
 const store = new Map()

@@ -990,7 +990,7 @@ const getClineSkillsDir = () => {
 // 口径与 Claude / DSH / Grok 一致：输入（含缓存）= inputTokens + cacheReadTokens + cacheWriteTokens；
 // 输出 = outputTokens；单日 tokens = 输入含缓存 + 输出；day.models[name] 存「未缓存输入 / 输出 / 缓存读 / 缓存写」。
 // 按会话而非按轮次落日期（Cline 只在会话级汇总用量，没有逐轮增量），日期取 started_at。
-// 历史落库：ccconfig_agent_usage_cline_<nativeId>，源会话被清理后回放历史，不归零。
+// 历史落库：agentdeck_agent_usage_cline_<nativeId>，源会话被清理后回放历史，不归零。
 
 const listClineSessionFiles = () => {
   const root = sessionsDir()

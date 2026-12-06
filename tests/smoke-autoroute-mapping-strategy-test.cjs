@@ -106,7 +106,7 @@ const post = (port, payload, authorization = 'Bearer sk-test') =>
 const request = (model, stream = false) => ({ model, max_tokens: 16, stream, messages: [{ role: 'user', content: 'hi' }] })
 
 const setConfig = (mappings, mode = 'mapping') => {
-  const docId = 'ccconfig_autoroute_config_mapping-strategy_utools'
+  const docId = 'agentdeck_autoroute_config_mapping-strategy_utools'
   const prev = store.get(docId)
   store.set(docId, {
     _id: docId,
@@ -129,8 +129,8 @@ const setConfig = (mappings, mode = 'mapping') => {
   const port = await freePort()
   global.__port = port
 
-  store.set('ccconfig_common_providers', {
-    _id: 'ccconfig_common_providers',
+  store.set('agentdeck_common_providers', {
+    _id: 'agentdeck_common_providers',
     _rev: nextRev(),
     data: {
       providers: [{
@@ -267,7 +267,7 @@ const setConfig = (mappings, mode = 'mapping') => {
     // ---------- 9. 直连模式不受影响 ----------
     console.log('直连模式')
     setConfig([], 'direct')
-    const directDoc = store.get('ccconfig_autoroute_config_mapping-strategy_utools')
+    const directDoc = store.get('agentdeck_autoroute_config_mapping-strategy_utools')
     directDoc.data.selection = [{ provider: 'mock', modelId: 'good-a' }]
     store.set(directDoc._id, directDoc)
     const r4 = await post(port, request('good-a'))

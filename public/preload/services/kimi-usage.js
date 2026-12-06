@@ -19,7 +19,7 @@ const os = require('node:os')
 //
 // 性能：wire.jsonl 里还有 systemPrompt / tool 结果等超长行，只对含 "usage.record" / "llm.request"
 // 的行做 JSON.parse（先做子串过滤），避免整档解析。重统计由 usage-async 放进 worker_threads。
-// 落库：ccconfig_agent_usage_kimi_<nativeId>（「通用」统计页与历史回档同源；全零跳过不误清）。
+// 落库：agentdeck_agent_usage_kimi_<nativeId>（「通用」统计页与历史回档同源；全零跳过不误清）。
 
 const KIMI_HOME = () => process.env.KIMI_CODE_HOME || path.join(os.homedir(), '.kimi-code')
 const KIMI_SESSIONS_DIR = () => path.join(KIMI_HOME(), 'sessions')

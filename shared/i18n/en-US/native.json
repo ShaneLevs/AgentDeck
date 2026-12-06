@@ -97,8 +97,8 @@
       "pathComment2Win": "# 2. Persist the user env var, then fully quit and reopen AgentDeck",
       "pathLaunchctlDesc": "You can also set a global launchctl variable so Dock launches work:",
       "troubleshootTitle": "Troubleshooting",
-      "troubleshootDesc": "Startup logs are written to <code>~/.ccconfig/logs/sidecar.log</code>, including every Node.js path that was tried.",
-      "troubleshootDescWin": "Startup logs are written to <code>%USERPROFILE%\\.ccconfig\\logs\\sidecar.log</code>, including every Node.js path that was tried.",
+      "troubleshootDesc": "Startup logs are written to <code>~/.agentdeck/logs/sidecar.log</code>, including every Node.js path that was tried.",
+      "troubleshootDescWin": "Startup logs are written to <code>%USERPROFILE%\\.agentdeck\\logs\\sidecar.log</code>, including every Node.js path that was tried.",
       "footer": "AgentDeck · Cross-agent configuration manager",
       "nodeDownloadUrl": "https://nodejs.org/en/download"
     }
