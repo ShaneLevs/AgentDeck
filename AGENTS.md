@@ -93,7 +93,7 @@ GitHub Pages 部署的产品落地页 + 用户文档，与插件/桌面版构建
 
 ### 桌面版
 
-- 数据目录 `~/.agentdeck/`，与 uTools 版共用；DB 每文档一个 JSON，文件 `0600`、目录 `0700`。文件名是可读前缀 + ID 的 SHA1 前缀；真实 `_id` 在内容里。2.x 的 `~/.ccconfig` 在 `setup()` 里最先整体搬迁（rename 优先，失败改复制校验后删旧），更早的 `~/Library/Application Support/CCSwitch` 只迁移 runtime 与日志。
+- 数据目录 `~/.agentdeck/`，与 uTools 版共用；DB 每文档一个 JSON，文件 `0600`、目录 `0700`。文件名是可读前缀 + ID 的 SHA1 前缀；真实 `_id` 在内容里。2.x 的数据目录在 `setup()` 里最先整体搬迁（rename 优先，失败改复制校验后删旧），更早的 `~/Library/Application Support/CCSwitch` 只迁移 runtime 与日志。
 - 开机自启项按产品名登记。启动时校验 `~/Library/LaunchAgents/<名字>.plist` 的 `ProgramArguments[0]` 是否还存在，失效则 `launchctl bootout` + 删 plist，用户此前开过就按当前名字重建；Windows 侧同样清理历史 `Run` 值。
 - `setFeature/removeFeature/getFeatures` 在桌面版 no-op；`onPluginEnter` 首帧只触发一次，固定 `commonConfig`。
 - 前端错误转发到 `~/.agentdeck/logs/sidecar.log`，排查先看这里。
