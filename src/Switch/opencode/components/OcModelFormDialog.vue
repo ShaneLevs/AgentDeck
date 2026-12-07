@@ -64,7 +64,8 @@ const onAutoModelSelect = (val) => {
   const m = autoModels.value.find(x => x.id === val);
   if (!m) return;
   form.value.id = m.id;
-  form.value.name = m.name || m.id;
+  // 接口把 ID 当 name 时保持为空，交给本地预设 / 保存时回落 ID
+  if (m.name && m.name !== m.id) form.value.name = m.name;
   if (m.contextWindow) form.value.context = m.contextWindow;
   if (m.maxTokens) form.value.output = m.maxTokens;
   if (m.reasoning) form.value.reasoning = true;

@@ -90,7 +90,7 @@ const onBatchSelectChange = (keys) => {
 // 行内编辑值：优先用已有编辑，否则用拉取到的元信息/本地预设，再否则默认值
 const emptyCost = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 const DEFAULT_BATCH_EDIT = () => ({
-  input: ['text'], contextWindow: 0, maxTokens: 0, reasoning: false,
+  name: '', input: ['text'], contextWindow: 0, maxTokens: 0, reasoning: false,
   capabilities: [], cost: emptyCost(),
 });
 
@@ -103,6 +103,8 @@ const ensureBatchEdit = (m) => {
     : null;
   if (preset) presetMatchedCount.value += 1;
   batchEdits.value[m.id] = {
+    // 显示名优先取预设名：接口返回的 name 常常就是模型 ID，直接当显示名没有意义
+    name: preset?.name || (m.name && m.name !== m.id ? m.name : ''),
     input: preset?.input?.length ? [...preset.input] : ['text'],
     contextWindow: m.contextWindow || preset?.contextWindow || 0,
     maxTokens: m.maxTokens || preset?.maxTokens || 0,
@@ -201,7 +203,8 @@ const handleBatchAdd = async () => {
     const e = batchEdits.value[id] || {};
     return {
       id,
-      name: fetched.name || id,
+      // 预设名优先，其次接口给的展示名；都没有就留空（列表回落显示 ID）
+      name: (e.name || '').trim(),
       contextWindow: Number(e.contextWindow) || 0,
       maxTokens: Number(e.maxTokens) || 0,
       reasoning: 'reasoning' in e ? !!e.reasoning : !!fetched.reasoning,

@@ -38,12 +38,15 @@ export function useAutoFetchModels() {
     autoModelsError.value = "";
   };
 
-  // 拉取结果回填表单（id / 名称 / 上下文 / 最大输出 / 推理）
+  // 拉取结果回填表单（id / 名称 / 上下文 / 最大输出 / 推理）。
+  // 接口没有真正的展示名时（多数中转站直接拿 ID 当 name）把显示名称留空：
+  // 空值保存时本来就会回落成 ID，写成 ID 反而会让预设名看起来「已由用户填过」。
   const applyAutoModel = (m, form) => {
+    const fetchedName = m.name && String(m.name) !== String(m.id) ? String(m.name) : "";
     form.value = {
       ...form.value,
       id: m.id,
-      name: m.name || m.id,
+      name: fetchedName,
       contextWindow: m.contextWindow || 0,
       maxTokens: m.maxTokens || 0,
       reasoning: !!m.reasoning,

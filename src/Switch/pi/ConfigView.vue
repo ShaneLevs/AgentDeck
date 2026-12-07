@@ -285,7 +285,8 @@ const applyAutoModel = (m) => {
   addModelForm.value = {
     ...addModelForm.value,
     id: m.id,
-    name: m.name || m.id,
+    // 接口没给真正的展示名时留空：保存时本来就会回落成 ID
+    name: m.name && m.name !== m.id ? m.name : "",
     contextWindow: m.contextWindow || 0,
     maxTokens: m.maxTokens || 0,
     reasoning: !!m.reasoning,
