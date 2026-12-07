@@ -108,9 +108,9 @@
       "disabledSection": "已停用（{count}）"
     },
     "usage": {
-      "tip": "统计源：~/.grok/sessions/<工作目录>/<会话>/usage.json（与 grok usage 同源）",
+      "tip": "统计源：~/.grok/sessions/<工作目录>/<会话>/usage.json 与 ~/.grok/agent-host/sessions/<会话>/usage.json（新版 Grok 会话目录），均与 grok usage 同源",
       "empty": "暂无 Grok Build 使用记录",
-      "emptyHint": "使用 grok 跑过会话后会自动生成 {path}；未安装或未使用过时可忽略",
+      "emptyHint": "使用 grok 跑过会话后会自动生成 {path}（新版另见 ~/.grok/agent-host/sessions/）；未安装或未使用过时可忽略",
       "modelHint": "按逐轮用量拆分模型；未缓存输入 + 缓存读 + 缓存写 + 输出"
     }
   }

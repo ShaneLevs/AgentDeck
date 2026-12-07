@@ -608,7 +608,7 @@ window.services = {
   setGrokSkillEnabled: grok.setGrokSkillEnabled,
   deleteGrokSkill: grok.deleteGrokSkill,
   getGrokSkillsDir: grok.getGrokSkillsDir,
-  // 使用统计（~/.grok/sessions/<cwd>/<session>/usage.json）
+  // 使用统计（~/.grok/sessions 旧版 + ~/.grok/agent-host/sessions 新版）
   readGrokUsage: grok.readGrokUsage,
   readGrokUsageFromHistory: grok.readGrokUsageFromHistory,
   getGrokSessionsDir: grok.getGrokSessionsDir,

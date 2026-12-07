@@ -21,7 +21,7 @@ AgentDeck 不代理 agent 的请求（网关除外），而是读取各 CLI 自�
 | Kimi Code | `~/.kimi-code/sessions/**/wire.jsonl` |
 | MiniMax Code | `~/.minimax/v2/sessions/**/messages.jsonl` |
 | ZCode | `~/.zcode/cli/db/db.sqlite` |
-| Grok Build | `~/.grok/sessions/<工作目录>/<会话>/usage.json` |
+| Grok Build | `~/.grok/sessions/<工作目录>/<会话>/usage.json`（旧版）与 `~/.grok/agent-host/sessions/<会话>/usage.json`（新版） |
 | DSH | `<DSH_HOME>/sessions/**/session*.jsonl` |
 | Cline | `~/.cline/data/sessions/<会话>/<会话>.json` |
 | Command Code | `~/.commandcode/projects/<项目>/<会话>.jsonl` |

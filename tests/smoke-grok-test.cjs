@@ -288,9 +288,10 @@ eq(grok.setGrokSkillEnabled('ghost', false).success, false, '不存在的 skill 
 ok(grok.deleteGrokSkill('git-helper', false).success === true, '删除 skill')
 eq(grok.getGrokSkills().length, 0, '删除后列表为空')
 
-// ==================== 9. 使用统计（sessions/<cwd>/<session>/usage.json） ====================
+// ==================== 9. 使用统计（旧版 sessions 树 + 新版 agent-host 树） ====================
 console.log('9. 使用统计')
 const sessionsRoot = grok.getGrokSessionsDir()
+const agentHostRoot = grok.getGrokAgentHostSessionsDir()
 const sessDir = path.join(sessionsRoot, '-Users-me-proj', '0192f0aa-1111-7000-8000-000000000001')
 fs.mkdirSync(sessDir, { recursive: true })
 const iso = (d) => new Date(Date.now() - d * 864e5).toISOString()
@@ -338,15 +339,95 @@ const localDay = (ms) => {
 }
 const dayYesterday = usage.contributions.find((d) => d.date === localDay(Date.now() - 864e5))
 ok(!!dayYesterday && dayYesterday.tokens === 240, '按 turn 的 endedAt 落到正确日期')
+
+// ===== 新版 agent-host 树的会话同样计入（工作目录来自 meta.json 的 workspacePaths） =====
+const ahDir = path.join(agentHostRoot, '0192f0bb-2222-7000-8000-000000000002')
+fs.mkdirSync(ahDir, { recursive: true })
+fs.writeFileSync(path.join(ahDir, 'meta.json'), JSON.stringify({
+  schemaVersion: 1,
+  sessionId: '0192f0bb-2222-7000-8000-000000000002',
+  workspacePaths: ['/Users/me/agent-host-proj'],
+}))
+fs.writeFileSync(path.join(ahDir, 'usage.json'), JSON.stringify({
+  sessionId: '0192f0bb-2222-7000-8000-000000000002',
+  updatedAt: iso(0),
+  session: {
+    inputTokens: 1000, outputTokens: 100, cachedReadTokens: 800, cacheCreationTokens: 0,
+    totalTokens: 1100, modelCalls: 1, primaryModelId: 'deepseek-flash',
+    modelUsage: {
+      'deepseek-flash': { inputTokens: 1000, outputTokens: 100, cachedReadTokens: 800, cacheCreationTokens: 0, totalTokens: 1100, modelCalls: 1 },
+    },
+  },
+  turns: [
+    {
+      turnNumber: 1, endedAt: iso(0), inputTokens: 1000, outputTokens: 100,
+      cachedReadTokens: 800, cacheCreationTokens: 0, totalTokens: 1100, modelCalls: 1,
+      modelUsage: { 'deepseek-flash': { inputTokens: 1000, outputTokens: 100, cachedReadTokens: 800, cacheCreationTokens: 0, totalTokens: 1100, modelCalls: 1 } },
+    },
+  ],
+}))
+let withAgentHost = grok.readGrokUsage(true)
+eq(withAgentHost.summary.totalTokens, 360 + 1100, 'agent-host 会话的用量计入总数')
+eq(withAgentHost.sessionCount, 2, 'agent-host 会话计入会话数')
+// 未缓存输入 + 缓存读 + 输出：1000 含 800 缓存 → 200 + 800 + 100
+const ahModel = withAgentHost.modelStats.find((m) => m.name === 'deepseek-flash')
+eq([ahModel.tokens, ahModel.inputTokens, ahModel.outputTokens], [1100, 1000, 100], 'agent-host 会话模型维度口径一致')
+
+// ===== 同一 sessionId 在两棵树里各有一段（迁移前后）→ 按 turn 合并，两段都计入 =====
+const dupId = '0192f0bb-2222-7000-8000-000000000002'
+const dupLegacy = path.join(sessionsRoot, '-Users-me-agent-host-proj', dupId)
+fs.mkdirSync(dupLegacy, { recursive: true })
+const turnA = { turnNumber: 1, endedAt: iso(3), inputTokens: 700, outputTokens: 70, cachedReadTokens: 0, cacheCreationTokens: 0, totalTokens: 770, modelCalls: 3,
+  modelUsage: { 'deepseek-flash': { inputTokens: 700, outputTokens: 70, cachedReadTokens: 0, cacheCreationTokens: 0, totalTokens: 770, modelCalls: 3 } } }
+fs.writeFileSync(path.join(dupLegacy, 'usage.json'), JSON.stringify({
+  sessionId: dupId,
+  updatedAt: iso(3),
+  session: { inputTokens: 700, outputTokens: 70, cachedReadTokens: 0, cacheCreationTokens: 0, totalTokens: 770, modelCalls: 3, primaryModelId: 'deepseek-flash',
+    modelUsage: { 'deepseek-flash': { inputTokens: 700, outputTokens: 70, cachedReadTokens: 0, cacheCreationTokens: 0, totalTokens: 770, modelCalls: 3 } } },
+  turns: [turnA],
+}))
+let merged = grok.readGrokUsage(true)
+// 旧树 770 + 新树 1100（agent-host 那份 turn 的 endedAt 不同）→ 两段相加，会话仍算一个
+eq(merged.summary.totalTokens, 360 + 770 + 1100, '同 sessionId 跨树两段按 turn 合并（不重复、不丢失）')
+eq(merged.sessionCount, 2, '同 sessionId 只算一个会话')
+
+// 同一 turn 在两棵树里都被复制过（endedAt 完全相同）→ 只算一次，取用量大的那份
+const dupEndedAt = iso(0)  // 先算一次，两份档写同一个时间戳
+const dupLegacyTurns = [{
+  turnNumber: 1, endedAt: dupEndedAt, inputTokens: 5000, outputTokens: 500,
+  cachedReadTokens: 0, cacheCreationTokens: 0, totalTokens: 5500, modelCalls: 9,
+  modelUsage: { 'deepseek-flash': { inputTokens: 5000, outputTokens: 500, cachedReadTokens: 0, cacheCreationTokens: 0, totalTokens: 5500, modelCalls: 9 } },
+}]
+fs.writeFileSync(path.join(dupLegacy, 'usage.json'), JSON.stringify({
+  sessionId: dupId,
+  updatedAt: dupEndedAt,
+  session: { inputTokens: 5000, outputTokens: 500, cachedReadTokens: 0, cacheCreationTokens: 0, totalTokens: 5500, modelCalls: 9, primaryModelId: 'deepseek-flash',
+    modelUsage: { 'deepseek-flash': { inputTokens: 5000, outputTokens: 500, cachedReadTokens: 0, cacheCreationTokens: 0, totalTokens: 5500, modelCalls: 9 } } },
+  turns: dupLegacyTurns,
+}))
+// agent-host 那份也改成同一个 endedAt（模拟迁移把旧 turn 复制过去）
+const ahUsagePath = path.join(ahDir, 'usage.json')
+const ahUsage = JSON.parse(fs.readFileSync(ahUsagePath, 'utf-8'))
+ahUsage.turns[0].endedAt = dupEndedAt
+ahUsage.updatedAt = dupEndedAt
+fs.writeFileSync(ahUsagePath, JSON.stringify(ahUsage))
+let deduped = grok.readGrokUsage(true)
+eq(deduped.summary.totalTokens, 360 + 5500, '同一 turn 复制到两棵树时只算一次（取用量大的）')
+eq(deduped.sessionCount, 2, '同 sessionId 只算一个会话')
+ok(grok.listLegacySessionDirs().every((s) => s.source === 'legacy'), '旧树来源标记')
+ok(grok.listAgentHostSessionDirs().every((s) => s.source === 'agent-host'), '新树来源标记')
+eq(grok.listAgentHostSessionDirs().find((s) => s.sessionId === dupId).cwd, '/Users/me/agent-host-proj', 'agent-host 会话 cwd 取自 meta.json')
+
 // 落库：通用统计页文档
 const saved = JSON.parse(JSON.stringify(dbDocs.get('agentdeck_agent_usage_grok_test-native')))
 ok(!!saved && !!saved.days, '落库 agentdeck_agent_usage_grok_<nativeId>')
-// session 被清理 → 回放历史
+// session 被清理 → 回放历史（两棵树都删掉）
 fs.rmSync(sessionsRoot, { recursive: true, force: true })
+fs.rmSync(agentHostRoot, { recursive: true, force: true })
 const replayed = grok.readGrokUsage(true)
-eq(replayed.summary.totalTokens, 360, '源文件被清理后回放落库历史')
+eq(replayed.summary.totalTokens, 360 + 5500, '源文件被清理后回放落库历史')
 const quick = grok.readGrokUsageFromHistory()
-ok(quick && quick.summary.totalTokens === 360, '快速路径只读历史')
+ok(quick && quick.summary.totalTokens === 360 + 5500, '快速路径只读历史')
 
 // ==================== 10. 旧结构兼容（模型内联连接信息，无 model_provider） ====================
 // 上一版 Grok 视图把一个模型当作一个条目、连接信息全写在 [model.<id>] 上；现在的页面是

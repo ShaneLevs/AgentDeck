@@ -26,7 +26,8 @@ const {
 //   顶层 disabled_mcp_servers — 关闭的 MCP 服务器名单（grok mcp disable 的落点，与
 //       [mcp_servers.<name>].enabled 配合；UI 启停同时写这两处，与官方 CLI 行为一致）
 // Skill：~/.grok/skills/<name>/SKILL.md（官方路径，见文档 File locations）。
-// 使用统计：~/.grok/sessions/<encoded-cwd>/<session-id>/usage.json
+// 使用统计：~/.grok/sessions/<encoded-cwd>/<session-id>/usage.json（旧版 sessions 树）
+//           + ~/.grok/agent-host/sessions/<session-id>/usage.json（新版 agent-host 会话）
 //   { sessionId, updatedAt, session: UsageSummary, turns: [{ turnNumber, endedAt, ...UsageSummary }] }
 //   UsageSummary：inputTokens / outputTokens / cachedReadTokens / cacheCreationTokens /
 //   reasoningTokens / totalTokens / modelCalls / costUsdTicks / primaryModelId / modelUsage
@@ -37,10 +38,14 @@ const {
 const GROK_HOME = () => process.env.GROK_HOME || path.join(os.homedir(), '.grok')
 const GROK_CONFIG_PATH = () => path.join(GROK_HOME(), 'config.toml')
 const GROK_SESSIONS_DIR = () => path.join(GROK_HOME(), 'sessions')
+// 新版 Grok Build（agent-host 渠道）把会话放进 agent-host/sessions/<session-id>/：
+// 正文进 SQLite，用量仍落一份 usage.json（与旧版同格式）。
+const GROK_AGENT_HOST_SESSIONS_DIR = () => path.join(GROK_HOME(), 'agent-host', 'sessions')
 const GROK_SKILLS_PATH = () => path.join(GROK_HOME(), 'skills')
 const getGrokHome = GROK_HOME
 const getGrokConfigPath = GROK_CONFIG_PATH
 const getGrokSessionsDir = GROK_SESSIONS_DIR
+const getGrokAgentHostSessionsDir = GROK_AGENT_HOST_SESSIONS_DIR
 const getGrokSkillsPath = GROK_SKILLS_PATH
 
 // 官方支持的三线协议（xai-grok-sampling-types 的 ApiBackend）：
@@ -821,22 +826,39 @@ const getGrokSkillsDir = () => {
   return dir
 }
 
-// ==================== 使用统计（~/.grok/sessions）====================
-// 每个会话目录一份 usage.json（官方 --json / `grok usage` 的落盘版本）：
-//   session.modelUsage = { "<模型ID>": UsageSummary }，turns[] 为逐轮增量。
+// ==================== 使用统计（两套会话目录）====================
+// Grok Build 有两代会话存储，本项目两套都要读：
+//   旧版（≤ 2.0 的 sessions 树，仍被 grok sessions / grok usage 索引）：
+//     ~/.grok/sessions/<encoded-cwd>/<session-id>/usage.json
+//   新版（agent-host，会话正文进 SQLite，用量仍单独落一份 usage.json）：
+//     ~/.grok/agent-host/sessions/<session-id>/usage.json，工作目录读同目录 meta.json 的
+//     workspacePaths[0]（SQLite 里的 agentKv blob 是 protobuf，不解析）
+// 两处格式相同：{ sessionId, updatedAt, session: UsageSummary, turns: [{ turnNumber, endedAt, ...UsageSummary }] }。
 // 口径（UsagePage 的日期筛选依赖该形状）：
 //   Grok 的 UsageSummary.inputTokens 已含 cachedReadTokens / cacheCreationTokens
 //   （usage.json 自带的 totalTokens 恒 = inputTokens + outputTokens），所以
 //   单日 tokens = inputTokens + outputTokens，未缓存输入 = inputTokens - 缓存明细；
 //   day.models[name] 存「未缓存输入 / 输出 / 缓存读 / 缓存写」。
 // 按 turn 而非 session 汇总：多天会话的用量能落到正确的日期上。turn.endedAt 为 RFC3339 时间。
-// 历史落库：agentdeck_agent_usage_grok_<nativeId>（与「通用」统计页同源），源文件被清理后回放历史。
+// 同一个 sessionId 可能同时出现在两棵树里（迁移后同名会话在两边各有一份），
+// 按 turn 合并见 mergeSessionDocs；历史落库：agentdeck_agent_usage_grok_<nativeId>
+// （与「通用」统计页同源），源文件被清理后回放历史。
 
 const USAGE_FILE = 'usage.json'
 const SUMMARY_FILE = 'summary.json'
+const AGENT_HOST_META_FILE = 'meta.json'
 
-// 遍历 sessions/<encoded-cwd>/<session-id>/usage.json（只取带 usage.json 的目录）
-const listSessionDirs = () => {
+const readJsonFile = (file) => {
+  try {
+    return JSON.parse(fs.readFileSync(file, { encoding: 'utf-8' }))
+  } catch (e) {
+    // 正在写入 / 空文件：跳过该会话，下次刷新再读（同 dsh 的断尾帧取舍）
+    return null
+  }
+}
+
+// 旧版：sessions/<encoded-cwd>/<session-id>/usage.json（只取带 usage.json 的目录）
+const listLegacySessionDirs = () => {
   const root = GROK_SESSIONS_DIR()
   if (!fs.existsSync(root)) return []
   const out = []
@@ -865,11 +887,50 @@ const listSessionDirs = () => {
         const cwdFile = path.join(projectDir, '.cwd')
         if (fs.existsSync(cwdFile)) cwd = fs.readFileSync(cwdFile, 'utf-8').trim()
       } catch (e) { /* ignore */ }
-      out.push({ sessionId: session.name, dir, usageFile, projectDir, cwd })
+      out.push({ sessionId: session.name, dir, usageFile, projectDir, cwd, source: 'legacy' })
     }
   }
   return out
 }
+
+// 新版：agent-host/sessions/<session-id>/usage.json（工作目录在 meta.json 的 workspacePaths）
+const agentHostSessionCwd = (dir) => {
+  const meta = readJsonFile(path.join(dir, AGENT_HOST_META_FILE))
+  const paths = meta && Array.isArray(meta.workspacePaths) ? meta.workspacePaths : []
+  const first = paths.find((p) => typeof p === 'string' && p)
+  return first || ''
+}
+
+const listAgentHostSessionDirs = () => {
+  const root = GROK_AGENT_HOST_SESSIONS_DIR()
+  if (!fs.existsSync(root)) return []
+  let entries = []
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true })
+  } catch (e) {
+    console.error('[grok] 读取 agent-host sessions 目录失败:', e)
+    return []
+  }
+  const out = []
+  for (const entry of entries) {
+    if (!isDirEntry(root, entry)) continue
+    const dir = path.join(root, entry.name)
+    const usageFile = path.join(dir, USAGE_FILE)
+    if (!fs.existsSync(usageFile)) continue
+    out.push({
+      sessionId: entry.name,
+      dir,
+      usageFile,
+      projectDir: root,
+      cwd: agentHostSessionCwd(dir),
+      source: 'agent-host',
+    })
+  }
+  return out
+}
+
+// 两代会话目录都列；同 sessionId 的去重在 collectUsageRecords 里按总量做
+const listSessionDirs = () => [...listLegacySessionDirs(), ...listAgentHostSessionDirs()]
 
 const dayKeyOf = (iso) => {
   const d = iso ? new Date(iso) : null
@@ -894,19 +955,70 @@ const modelRowsOf = (usageSummary) => {
   return [{ name: primary, usage: summary }]
 }
 
+// 一份 usage.json 的会话总量（inputTokens + outputTokens，含缓存）；合并时用它挑 base 档（取工作目录/updatedAt）
+const usageDocWeight = (doc) => {
+  const session = doc && typeof doc.session === 'object' && doc.session ? doc.session : {}
+  return toNumber(session.inputTokens) + toNumber(session.outputTokens)
+}
+
+// turn 的稳定标识：优先 turnId（agent-host 会写），否则 endedAt。
+// 两棵树里同一次 turn 用同一 endedAt，迁移/续写不会重复计数。
+const turnKeyOf = (turn) => {
+  if (typeof turn.turnId === 'string' && turn.turnId) return `id:${turn.turnId}`
+  if (typeof turn.endedAt === 'string' && turn.endedAt) return `at:${turn.endedAt}`
+  return ''
+}
+
+const turnWeight = (turn) => toNumber(turn.inputTokens) + toNumber(turn.outputTokens)
+
+// 同一个 sessionId 出现在两棵树里时按 turn 取并集：
+//   ① 会话从旧树迁移到 agent-host 后继续跑，两棵树各存一段（turn 不重叠）→ 并集才是完整历史；
+//   ② 某次迁移把旧 turn 一起复制过来（turn 重叠）→ 同键取用量较大的一份，不重复计数。
+const mergeSessionDocs = (items) => {
+  if (items.length === 1) return items[0]
+  let base = items[0]
+  for (const item of items) {
+    if (usageDocWeight(item.doc) > usageDocWeight(base.doc)) base = item
+  }
+  const turns = []
+  const indexByKey = new Map()
+  for (const item of items) {
+    const list = Array.isArray(item.doc.turns) ? item.doc.turns : []
+    for (const turn of list) {
+      if (!turn || typeof turn !== 'object') continue
+      const key = turnKeyOf(turn)
+      // 无标识的 turn 无法判断是否重复，直接保留（宁可多一条也不丢）
+      if (!key) { turns.push(turn); continue }
+      const existing = indexByKey.get(key)
+      if (existing === undefined) {
+        indexByKey.set(key, turns.length)
+        turns.push(turn)
+      } else if (turnWeight(turn) > turnWeight(turns[existing])) {
+        turns[existing] = turn
+      }
+    }
+  }
+  // 工作目录：旧树的 .cwd 更准（agent-host 只有 meta.workspacePaths[0]），谁先有值用谁
+  const cwd = items.map((i) => i.session.cwd).find((v) => v) || ''
+  const doc = { ...base.doc, turns }
+  return { session: { ...base.session, cwd }, doc }
+}
+
 const collectUsageRecords = () => {
   const messageRecords = []
   const sessionMap = new Map()
+  const bySessionId = new Map()
   for (const session of listSessionDirs()) {
-    let doc
-    try {
-      doc = JSON.parse(fs.readFileSync(session.usageFile, { encoding: 'utf-8' }))
-    } catch (e) {
-      // 正在写入 / 空文件：跳过该会话，下次刷新再读（同 dsh 的断尾帧取舍）
-      continue
-    }
+    const doc = readJsonFile(session.usageFile)
     if (!doc || typeof doc !== 'object') continue
+    const item = { session, doc }
+    const prev = bySessionId.get(session.sessionId)
+    bySessionId.set(session.sessionId, prev ? [...prev, item] : [item])
+  }
+  for (const items of bySessionId.values()) {
+    const { session, doc } = mergeSessionDocs(items)
     const turns = Array.isArray(doc.turns) ? doc.turns : []
+
     const sess = {
       sessionId: session.sessionId,
       timestamp: '',
@@ -1085,8 +1197,15 @@ const openGrokConfigFile = () => {
   try { window.utools.shellOpenPath(p) } catch (e) { /* ignore */ }
 }
 
+// 打开「当前真正装会话的那棵树」：新版 agent-host 有会话目录时优先它，否则旧版 sessions
 const openGrokSessionsDir = () => {
-  const dir = GROK_SESSIONS_DIR()
+  const agentHost = GROK_AGENT_HOST_SESSIONS_DIR()
+  let agentHostHasSessions = false
+  try {
+    agentHostHasSessions = fs.existsSync(agentHost) &&
+      fs.readdirSync(agentHost, { withFileTypes: true }).some((e) => isDirEntry(agentHost, e))
+  } catch (e) { /* ignore */ }
+  const dir = agentHostHasSessions ? agentHost : GROK_SESSIONS_DIR()
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
   try { window.utools.shellOpenPath(dir) } catch (e) { /* ignore */ }
 }
@@ -1108,7 +1227,7 @@ const hasGrokConfig = () => {
 }
 
 module.exports = {
-  getGrokHome, getGrokConfigPath, getGrokSessionsDir, getGrokSkillsPath,
+  getGrokHome, getGrokConfigPath, getGrokSessionsDir, getGrokAgentHostSessionsDir, getGrokSkillsPath,
   readGrokConfig, writeGrokConfig,
   hasGrokConfig,
   // 供应商
@@ -1125,7 +1244,7 @@ module.exports = {
   // Skill
   getGrokSkills, setGrokSkillEnabled, deleteGrokSkill, getGrokSkillsDir,
   // 统计
-  readGrokUsage, readGrokUsageFromHistory, listSessionDirs,
+  readGrokUsage, readGrokUsageFromHistory, listSessionDirs, listLegacySessionDirs, listAgentHostSessionDirs,
   // 目录 / 检测
   openGrokDir, openGrokConfigFile, openGrokSessionsDir, isGrokInstalled,
   // 常量

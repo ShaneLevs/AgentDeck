@@ -535,10 +535,16 @@ Grok Build（xAI 官方编码 CLI，命令 `grok`）:
   Skill：~/.grok/skills/<name>/SKILL.md（官方用户级目录；grok 也递归子目录，这里只读一层，同 OpenCode 视图）；
     启停 = 物理移动到 ~/.grok/.disabled/（skills 根目录同级；官方递归扫描 skills，放根目录内会被加载）；
     安装复用 SkillHub / 魔搭流水线
-  使用统计：~/.grok/sessions/<URL 编码工作目录>/<session-id>/usage.json（`grok usage` 的落盘版本）：
+  使用统计：两代会话目录都读，格式相同（`grok usage` 的落盘版本）：
+    ① 旧版 sessions 树：~/.grok/sessions/<URL 编码工作目录>/<session-id>/usage.json（.cwd 记录被截断的组名）
+    ② 新版 agent-host（2.0 起，会话正文进 SQLite）：~/.grok/agent-host/sessions/<session-id>/usage.json，
+      工作目录取同目录 meta.json 的 workspacePaths[0]（SQLite 里 agentKv blob 是 protobuf，不解析）
     结构 { sessionId, updatedAt, session: UsageSummary, turns: [{ turnNumber, endedAt, ...UsageSummary }] }（serde camelCase），
     UsageSummary 含 inputTokens / outputTokens / cachedReadTokens / cacheCreationTokens / reasoningTokens /
     modelCalls / primaryModelId / modelUsage{<模型ID>: UsageSummary}
+    同 sessionId 可能同时出现在两棵树里：迁移后接着跑的两段 turn 不重叠 → 按 turn 取并集（两段都计入）；
+      迁移时把旧 turn 一并复制过来的 → turn 键（turnId，缺省 endedAt）相同，取用量较大的一份，不重复计数
+      会话工作目录优先取有值的一方（旧树 .cwd / 新树 meta.workspacePaths[0]）
     按 turns 逐轮汇总（多天会话能落到正确日期，日期取 endedAt 的本地日期），模型维度取 turn.modelUsage，
     无 modelUsage 时退回 primaryModelId；无 turns 的老档退回 session 汇总 + updatedAt 日期；读失败的会话跳过（正在写入）
     口径：inputTokens 已含 cachedReadTokens / cacheCreationTokens（usage.json 的 totalTokens = inputTokens + outputTokens），

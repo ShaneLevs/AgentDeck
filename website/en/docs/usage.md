@@ -21,7 +21,7 @@ Except for the gateway, AgentDeck does not proxy agent traffic. It reads the ses
 | Kimi Code | `~/.kimi-code/sessions/**/wire.jsonl` |
 | MiniMax Code | `~/.minimax/v2/sessions/**/messages.jsonl` |
 | ZCode | `~/.zcode/cli/db/db.sqlite` |
-| Grok Build | `~/.grok/sessions/<cwd>/<session>/usage.json` |
+| Grok Build | `~/.grok/sessions/<cwd>/<session>/usage.json` (older) and `~/.grok/agent-host/sessions/<session>/usage.json` (newer) |
 | DSH | `<DSH_HOME>/sessions/**/session*.jsonl` |
 | Cline | `~/.cline/data/sessions/<session>/<session>.json` |
 | Command Code | `~/.commandcode/projects/<project>/<session>.jsonl` |
