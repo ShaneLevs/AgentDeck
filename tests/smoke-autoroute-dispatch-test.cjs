@@ -500,6 +500,9 @@ fs.writeFileSync(grokFile, [
 dispatchTo(['grok'])
 eq(grok.getGrokModelList().filter((m) => m.modelProvider === grokKey).map((m) => m.id), ['m-a', 'm-b', 'm-c'], 'grok：模型条目 = 网关清单')
 eq(grok.getGrokDefaultModel().modelId, 'm-a', 'grok：models.default 改指新清单第一个')
+// grok 只从 Anthropic 流式响应的 message_start 读输入侧用量，网关的真实值在 message_delta，
+// 写 messages 会让它的 usage.json 输入恒 0；网关下发因此固定 chat_completions
+eq(grok.getGrokProviderList().find((p) => p.name === grokKey).apiBackend, 'chat_completions', 'grok：网关下发走 chat_completions（不用 messages）')
 
 // ==================== 16. 非网关下发仍是合并语义 ====================
 console.log('16. 通用模型下发仍为合并')
@@ -620,6 +623,42 @@ eq(
   ['alias', 'models', 'strategy'],
   'autoroute：页面本地行 id 不落库',
 )
+
+// ==================== 20. Grok 网关协议自愈（旧版本写成 messages） ====================
+// grok 的 Anthropic Messages 流式读取只认 message_start 的输入侧用量，网关真实值在 message_delta，
+// 所以历史上被下发成 messages 的 grok 统计输入恒 0。启动期自愈把它改回 chat_completions。
+console.log('20. Grok 网关协议自愈')
+const grokSvc = require('../public/preload/services/grok')
+const healKey = grokSvc.providerKeyFor('router')
+autoroute.writeAutoRouteConfig({
+  mode: 'direct',
+  selection: [{ provider: 'gw-upstream', modelId: 'm-a' }],
+  mappings: [],
+  mappingSeeded: true,
+})
+dispatchTo(['grok'])
+eq(grokSvc.getGrokProviderList().find((p) => p.name === healKey).apiBackend, 'chat_completions', 'grok：新下发即 chat_completions')
+eq(dispatch.healGrokGatewayProtocol().migrated, false, 'grok：已是 chat 时自愈不动手')
+// 手工把文件改回历史写法（等价于旧版本装过的状态），并让接管指纹继续匹配
+const grokDocBack = grokSvc.readGrokConfig()
+grokDocBack.model_providers[healKey].api_backend = 'messages'
+grokSvc.writeGrokConfig(grokDocBack)
+const healedTakeover = autoroute.readAutoRouteConfig().takeover
+autoroute.writeAutoRouteConfig({
+  takeover: {
+    ...healedTakeover,
+    grok: { ...healedTakeover.grok, fingerprint: dispatch.fingerprintOf({ baseUrl: 'http://127.0.0.1:17877/v1', api: 'messages', key: 'sk-ccr-testkey', models: ['m-a'] }) },
+  },
+})
+eq(dispatch.healGrokGatewayProtocol().migrated, true, 'grok：历史 messages 下发在启动期自愈')
+eq(grokSvc.getGrokProviderList().find((p) => p.name === healKey).apiBackend, 'chat_completions', 'grok：自愈后改回 chat_completions')
+// 用户手动改过 router 条目（指纹不符）→ 不覆盖
+const grokDocManual = grokSvc.readGrokConfig()
+grokDocManual.model_providers[healKey].api_backend = 'messages'
+grokDocManual.model_providers[healKey].base_url = 'https://custom.example.com/v1'
+grokSvc.writeGrokConfig(grokDocManual)
+eq(dispatch.healGrokGatewayProtocol().migrated, false, 'grok：条目被手动改过时不自愈（不覆盖用户编辑）')
+eq(grokSvc.getGrokProviderList().find((p) => p.name === healKey).apiBackend, 'messages', 'grok：手动编辑保持原样')
 
 console.log(`\n通过 ${passed}/${passed + failed}`)
 process.exit(failed === 0 ? 0 : 1)

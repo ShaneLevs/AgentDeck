@@ -1880,8 +1880,10 @@ const dispatchAutoRoute = (targets) => {
     const provider = {
       name: AUTOROUTE_PROVIDER_NAME,
       // hermes 同 claude 走网关的 Anthropic Messages 入站（api_mode: anthropic_messages），base_url 不带 /v1；
-      // dsh 的 pi-ai anthropic-messages 路由同样填网关根地址（SDK 自行追加 /v1/messages）
-      api: (target && target.app) === "claude" || (target && target.app) === "hermes" || (target && target.app) === "dsh" || isGrok ? "anthropic-messages" : isCodex ? "openai-responses" : "openai-completions",
+      // dsh 的 pi-ai anthropic-messages 路由同样填网关根地址（SDK 自行追加 /v1/messages）。
+      // grok 走 openai-completions（chat_completions）：它的 Anthropic Messages 流式读取只认
+      // message_start 里的输入侧用量，网关那边真实值在 message_delta，会让 usage.json 的输入恒为 0
+      api: (target && target.app) === "claude" || (target && target.app) === "hermes" || (target && target.app) === "dsh" ? "anthropic-messages" : isCodex ? "openai-responses" : "openai-completions",
       apiKey: config.key || "",
       baseUrl: isCodex || isKimi || isZcode || isGrok || isCline || isCommandCode ? `${baseUrl}/v1` : baseUrl,
       models,
@@ -2179,9 +2181,43 @@ const dispatchCommonModel = (provider, model, targets) => {
   return results
 }
 
+// 一次性自愈：早期版本把 grok 的网关下发成 anthropic-messages，而 grok 只从流式 message_start
+// 读输入侧用量（网关真实值在 message_delta）→ 它的 usage.json 输入恒 0。已接管的 grok 在
+// 启动/进入时按当前协议重建一次，用户不必先手动重新下发才能看到输入。
+// 只在接管指纹仍然一致时动手：用户手动改过 router 条目时，takeover 已不成立，不能覆盖他的编辑。
+const healGrokGatewayProtocol = () => {
+  let config = {}
+  try { config = autoroute.readAutoRouteConfig() } catch (e) { return { migrated: false } }
+  if (!config.enabled) return { migrated: false }
+  const record = config.takeover && config.takeover.grok
+  if (!record || record.state !== 'ok' || !record.fingerprint) return { migrated: false }
+  const key = grok.providerKeyFor(AUTOROUTE_PROVIDER_NAME)
+  let prev = null
+  let snapshot = null
+  try {
+    prev = grok.getGrokProviderList().find((p) => p.name === key) || null
+    const rebuild = AUTOROUTE_REBUILD.grok
+    snapshot = rebuild && typeof rebuild.snapshot === 'function' ? rebuild.snapshot() : null
+  } catch (e) {
+    return { migrated: false }
+  }
+  // 已经不是当前协议，或条目已被用户改掉（指纹不符）→ 什么都不做
+  if (!prev || prev.apiBackend === 'chat_completions') return { migrated: false }
+  if (!snapshot || fingerprintOf(snapshot) !== record.fingerprint) return { migrated: false }
+  // 只重建 grok 一个目标：其它 agent 的配置不动
+  try {
+    const results = dispatchAutoRoute([{ app: 'grok' }])
+    return { migrated: results.length > 0 && results.every((r) => r.ok) }
+  } catch (e) {
+    console.error('[dispatch] Grok 网关协议自愈失败:', e && e.message ? e.message : e)
+    return { migrated: false }
+  }
+}
+
 module.exports = {
   dispatchCommonModel,
   dispatchAutoRoute,
+  healGrokGatewayProtocol,
   // 持续接管：网关配置变化自动重建 / 读取托管状态 / 取消接管
   syncManagedAutoRoute,
   scheduleManagedAutoRouteSync,

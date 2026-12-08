@@ -528,7 +528,15 @@ Grok Build（xAI 官方编码 CLI，命令 `grok`）:
     （google 拒绝）；供应商名经 providerKeyFor 确定性清洗为 TOML 裸键（中文/符号名 → ASCII 骨架 + 稳定哈希，upsert 幂等）；
     写入形态 = [model_providers.<key>] 连接信息 + [model.<模型ID>]（model_provider 引用）+ 首次无默认时补 models.default；
     context_window / max_completion_tokens 写在模型条目上（不写供应商，避免同供应商多模型互相覆盖）
-  网关下发：走 anthropic-messages + `http://127.0.0.1:<port>/v1`（grok 自己只追加 /messages，不补 /v1，同 Codex / Kimi / ZCode）
+  网关下发：走 openai-completions（api_backend = chat_completions）+ `http://127.0.0.1:<port>/v1`
+    （grok 自己只追加 /chat/completions，不补 /v1，同 Codex / Kimi / ZCode）。
+    ⚠️ 不能下发成 anthropic-messages：grok 的 Anthropic Messages 流式读取只从 `message_start`
+       取输入侧用量（input_tokens / cache_read_input_tokens / cache_creation_input_tokens），
+       而我们网关的真实输入值只能在上游响应结束时得到、写在 `message_delta`（message_start 恒为 0），
+       于是 grok 的 usage.json 只剩输出、输入恒 0（同协议直通的上游不受影响，但转换路径必中）。
+       chat_completions / responses 都在流末尾整包报 usage，grok 能完整读到 → 网关默认走 chat。
+       历史版本已下发成 messages 的实例由 dispatch.healGrokGatewayProtocol 在启动/进入时自愈
+       （仅当接管指纹仍然一致，用户手动改过 router 条目不覆盖）
   MCP：[mcp_servers.<name>]（stdio: command/args/env/cwd；http: url/headers，SSE 用 type = "sse"）。
     开关同时维护顶层 disabled_mcp_servers 名单（不写条目的 enabled，与官方 CLI 行为一致）；
     oauth / setup / tool_timeouts / bearer_token_* 等未知键经 _extra 原样往返

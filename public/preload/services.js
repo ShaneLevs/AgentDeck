@@ -948,6 +948,8 @@ const syncLifecycle = () => {
   try { common.enforceActiveSkillScene(); } catch (e) { console.error("[skill-scene] 应用生效场景失败", e); }
   try { commands.initFromDb(); } catch (e) { console.error("[commands] 启停指令同步失败", e); }
   try { autoroute.startAutoRouteIfEnabled(); } catch (e) { console.error("[autoroute] 网关自启失败", e); }
+  // 历史版本把 Grok 网关下发成 anthropic-messages → Grok 的 usage.json 输入恒 0；已接管的自动改走 chat
+  try { dispatch.healGrokGatewayProtocol(); } catch (e) { console.error("[dispatch] Grok 网关协议自愈失败", e); }
   // uTools 版：可移植文档双写 utools.db，并在云端拉取完成后与本地库对账。
   // 桌面 sidecar 没有 uTools DB，start 内部会直接返回 false。
   try {
