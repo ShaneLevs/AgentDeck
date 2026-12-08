@@ -955,6 +955,49 @@ const dispatchToCommandCode = (provider, model, opts) => {
 // 供应商名用英文 router：该名字同时用作 Codex 的 model_providers.<id>（TOML ID 仅支持英文，
 // 中文名会导致 Codex 侧无法识别）。
 const AUTOROUTE_PROVIDER_NAME = "router";
+
+// 网关三种入站协议都支持，具体给哪个 agent 用由 agent 侧能力决定。
+// 优先级 responses > anthropic-messages > chat completions：
+// responses / chat 的 usage 都在流末尾整包给出，任何 agent 都能完整读到；
+// anthropic 流式则要求客户端同时读 message_start 才拿得到输入（Grok 就只读那一段），
+// 所以能表达 responses 的优先 responses，只有 Anthropic 通道的（Claude）才用 anthropic。
+const AUTOROUTE_API_PRIORITY = ["openai-responses", "anthropic-messages", "openai-completions"];
+
+// 每个 agent 真实能表达的协议：直接取 dispatchTo* 里各自的枚举/守卫表，避免这里再抄一份导致漂移。
+//   claude    Claude Code 只会说 Anthropic Messages
+//   codex     0.166 起 wire_api 只能是 responses
+//   cline     第三方端点只支持 chat completions
+//   qoder     protocol 只有 anthropic | openai（responses 会退化成 chat，故不列）
+//   reasonix  kind 只有 openai | anthropic | gemini（同上，responses 表达不出来）
+//   pi / omp  api 原样存储、由 pi-ai 解释，三种都有对应实现
+const AUTOROUTE_APP_APIS = {
+  claude: ["anthropic-messages"],
+  opencode: Object.keys(OPENCODE_NPM_BY_API),
+  pi: ["openai-responses", "anthropic-messages", "openai-completions"],
+  omp: ["openai-responses", "anthropic-messages", "openai-completions"],
+  reasonix: ["anthropic-messages", "openai-completions"],
+  codex: ["openai-responses"],
+  kimi: Object.keys(KIMI_PROVIDER_TYPE),
+  minimax: minimax.MINIMAX_API_FORMATS,
+  qoder: ["anthropic-messages", "openai-completions"],
+  zcode: Object.keys(ZCODE_API_TYPE),
+  hermes: Object.keys(HERMES_API_MODE),
+  dsh: dsh.DSH_PROTOCOLS,
+  grok: Object.keys(GROK_API_BACKEND),
+  cline: CLINE_PROTOCOLS,
+  commandcode: commandCode.CC_APIS,
+};
+
+// 按优先级挑一个该 agent 能表达的协议；能力表缺项（新加的 agent 忘了登记）时退回 chat，
+// 因为 chat 是所有 agent 都能收的底线。
+const pickGatewayApi = (app) => {
+  const supported = AUTOROUTE_APP_APIS[app] || [];
+  return (
+    AUTOROUTE_API_PRIORITY.find((api) => supported.includes(api)) ||
+    "openai-completions"
+  );
+};
+
 // 历史版本曾以「自动路由」为名下发（中文 ID 不被 Codex 支持），下发成功后顺手清理遗留条目
 const LEGACY_AUTOROUTE_NAME = "自动路由";
 
@@ -1879,11 +1922,10 @@ const dispatchAutoRoute = (targets) => {
     const isCommandCode = (target && target.app) === "commandcode";
     const provider = {
       name: AUTOROUTE_PROVIDER_NAME,
-      // hermes 同 claude 走网关的 Anthropic Messages 入站（api_mode: anthropic_messages），base_url 不带 /v1；
-      // dsh 的 pi-ai anthropic-messages 路由同样填网关根地址（SDK 自行追加 /v1/messages）。
-      // grok 走 openai-completions（chat_completions）：它的 Anthropic Messages 流式读取只认
-      // message_start 里的输入侧用量，网关那边真实值在 message_delta，会让 usage.json 的输入恒为 0
-      api: (target && target.app) === "claude" || (target && target.app) === "hermes" || (target && target.app) === "dsh" ? "anthropic-messages" : isCodex ? "openai-responses" : "openai-completions",
+      // 协议按 agent 能力 + 全局优先级选（见 AUTOROUTE_APP_APIS / AUTOROUTE_API_PRIORITY）：
+      // 能表达 responses 的走 responses，只有 Anthropic 通道的（Claude）用 anthropic-messages，
+      // 其余退回 chat completions。baseUrl 的写法不用跟着协议变：网关对 /x 与 /v1/x 两种路径都收。
+      api: pickGatewayApi(target && target.app),
       apiKey: config.key || "",
       baseUrl: isCodex || isKimi || isZcode || isGrok || isCline || isCommandCode ? `${baseUrl}/v1` : baseUrl,
       models,
@@ -1941,7 +1983,7 @@ const dispatchAutoRoute = (targets) => {
     if (failed.length) {
       takeoverUpdates[target.app] = takeoverError(target.app, failed[0].message, applied.length);
     } else {
-      takeoverUpdates[target.app] = takeoverOk(target.app, applied.length);
+      takeoverUpdates[target.app] = takeoverOk(target.app, applied.length, provider.api);
     }
     results.push(...targetResults);
   }
@@ -1950,7 +1992,7 @@ const dispatchAutoRoute = (targets) => {
 };
 
 // 记录「成功」：从 agent 的真实状态反读快照再算指纹（Claude 的 key 是密文，必须反读落库值）
-const takeoverOk = (app, models) => {
+const takeoverOk = (app, models, api) => {
   const rebuild = AUTOROUTE_REBUILD[app];
   let fingerprint = '';
   try {
@@ -1959,7 +2001,7 @@ const takeoverOk = (app, models) => {
     // 反读失败按同步失败处理：没有指纹的记录不能参与「手动编辑」判定
     return takeoverError(app, t('service.dispatch.takeoverSnapshotFailed', { message: e && e.message ? e.message : e }), models);
   }
-  return { fingerprint, at: Date.now(), state: 'ok', error: '', models: Number(models) || 0 };
+  return { fingerprint, at: Date.now(), state: 'ok', error: '', models: Number(models) || 0, api: String(api || '') };
 };
 
 const takeoverError = (app, message, models) => ({
@@ -2109,6 +2151,7 @@ const getAutoRouteTakeover = (app) => {
       error: record.error || '',
       at: Number(record.at) || 0,
       models: Number(record.models) || 0,
+      api: record.api || '',
     };
   }
   if (!app) return { enabled: Object.keys(summary).length > 0, apps: summary };
@@ -2181,43 +2224,45 @@ const dispatchCommonModel = (provider, model, targets) => {
   return results
 }
 
-// 一次性自愈：早期版本把 grok 的网关下发成 anthropic-messages，而 grok 只从流式 message_start
-// 读输入侧用量（网关真实值在 message_delta）→ 它的 usage.json 输入恒 0。已接管的 grok 在
-// 启动/进入时按当前协议重建一次，用户不必先手动重新下发才能看到输入。
-// 只在接管指纹仍然一致时动手：用户手动改过 router 条目时，takeover 已不成立，不能覆盖他的编辑。
-const healGrokGatewayProtocol = () => {
+// 协议迁移：网关下发协议由全局优先级决定（见 AUTOROUTE_API_PRIORITY），升级后托管 agent 侧
+// 可能还是旧协议。协议本身进接管指纹，直接放着不管会让指纹失配、接管被当成「手动编辑」静默解除，
+// 所以启动 / 进入时对「记录里的协议 != 当前应下发协议」的托管 agent 重建一次，顺带刷新指纹。
+// 只在指纹仍一致时动手：用户手动改过 router 条目时接管已不成立，不能覆盖他的编辑。
+const syncGatewayProtocols = () => {
   let config = {}
-  try { config = autoroute.readAutoRouteConfig() } catch (e) { return { migrated: false } }
-  if (!config.enabled) return { migrated: false }
-  const record = config.takeover && config.takeover.grok
-  if (!record || record.state !== 'ok' || !record.fingerprint) return { migrated: false }
-  const key = grok.providerKeyFor(AUTOROUTE_PROVIDER_NAME)
-  let prev = null
-  let snapshot = null
-  try {
-    prev = grok.getGrokProviderList().find((p) => p.name === key) || null
-    const rebuild = AUTOROUTE_REBUILD.grok
-    snapshot = rebuild && typeof rebuild.snapshot === 'function' ? rebuild.snapshot() : null
-  } catch (e) {
-    return { migrated: false }
+  try { config = autoroute.readAutoRouteConfig() } catch (e) { return { migrated: [] } }
+  if (!config.enabled) return { migrated: [] }
+  const takeover = config.takeover && typeof config.takeover === 'object' ? config.takeover : {}
+  const migrated = []
+  for (const app of autoroute.TAKEOVER_APP_IDS) {
+    const record = takeover[app]
+    if (!record || record.state !== 'ok' || !record.fingerprint) continue
+    const wanted = pickGatewayApi(app)
+    if (record.api === wanted) continue
+    // 指纹不符 = 用户改过该 agent 的 router 条目：留给 getAutoRouteTakeover 去解除，这里不碰
+    const rebuild = AUTOROUTE_REBUILD[app]
+    let snapshot = null
+    try {
+      snapshot = rebuild && typeof rebuild.snapshot === 'function' ? rebuild.snapshot() : null
+    } catch (e) {
+      continue
+    }
+    if (!snapshot || fingerprintOf(snapshot) !== record.fingerprint) continue
+    try {
+      const results = dispatchAutoRoute([{ app }])
+      if (results.length > 0 && results.every((r) => r.ok)) migrated.push(app)
+    } catch (e) {
+      // 单个 agent 迁移失败不影响其它 agent；记录仍是旧协议，下次启动再试
+      console.error(`[dispatch] ${app} 网关协议迁移失败:`, e && e.message ? e.message : e)
+    }
   }
-  // 已经不是当前协议，或条目已被用户改掉（指纹不符）→ 什么都不做
-  if (!prev || prev.apiBackend === 'chat_completions') return { migrated: false }
-  if (!snapshot || fingerprintOf(snapshot) !== record.fingerprint) return { migrated: false }
-  // 只重建 grok 一个目标：其它 agent 的配置不动
-  try {
-    const results = dispatchAutoRoute([{ app: 'grok' }])
-    return { migrated: results.length > 0 && results.every((r) => r.ok) }
-  } catch (e) {
-    console.error('[dispatch] Grok 网关协议自愈失败:', e && e.message ? e.message : e)
-    return { migrated: false }
-  }
+  return { migrated }
 }
 
 module.exports = {
   dispatchCommonModel,
   dispatchAutoRoute,
-  healGrokGatewayProtocol,
+  syncGatewayProtocols,
   // 持续接管：网关配置变化自动重建 / 读取托管状态 / 取消接管
   syncManagedAutoRoute,
   scheduleManagedAutoRouteSync,
@@ -2228,4 +2273,6 @@ module.exports = {
   fingerprintOf,
   // 内部实现导出，供测试/复用
   dispatchToClaude, dispatchToOpencode, dispatchToPi, dispatchToOmp, dispatchToReasonix, dispatchToCodex, dispatchToKimi, dispatchToMinimax, dispatchToQoder, dispatchToZcode, dispatchToHermes, dispatchToDsh, dispatchToGrok, dispatchToCline, dispatchToCommandCode,
+  // 网关下发协议选择（能力表 + 优先级），供测试直接断言
+  pickGatewayApi, AUTOROUTE_APP_APIS, AUTOROUTE_API_PRIORITY,
 }

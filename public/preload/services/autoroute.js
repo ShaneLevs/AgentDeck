@@ -150,6 +150,8 @@ const sanitizeConfig = (config) => {
 
 // 托管记录：只保留已知 app id，字段类型收敛；旧配置缺该字段时视为空表。
 // 不校验 fingerprint 是否有效（那是 dispatch.js 校验时的职责），这里只管结构。
+// api 记录本次下发用的协议（网关入站三选一）：协议随版本升级变化时要能识别出
+// 「agent 侧是旧协议」并重建，否则指纹一变就会被当成手动编辑、接管静默解除。
 const sanitizeTakeover = (raw) => {
   const out = {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
@@ -164,6 +166,7 @@ const sanitizeTakeover = (raw) => {
       state: entry.state === "error" ? "error" : "ok",
       error: typeof entry.error === "string" ? entry.error : "",
       models: Number.isFinite(models) && models > 0 ? Math.floor(models) : 0,
+      api: typeof entry.api === "string" ? entry.api : "",
     };
   }
   return out;

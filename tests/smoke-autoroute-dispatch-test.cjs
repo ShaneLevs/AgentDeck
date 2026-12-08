@@ -500,9 +500,10 @@ fs.writeFileSync(grokFile, [
 dispatchTo(['grok'])
 eq(grok.getGrokModelList().filter((m) => m.modelProvider === grokKey).map((m) => m.id), ['m-a', 'm-b', 'm-c'], 'grok：模型条目 = 网关清单')
 eq(grok.getGrokDefaultModel().modelId, 'm-a', 'grok：models.default 改指新清单第一个')
-// grok 只从 Anthropic 流式响应的 message_start 读输入侧用量，网关的真实值在 message_delta，
-// 写 messages 会让它的 usage.json 输入恒 0；网关下发因此固定 chat_completions
-eq(grok.getGrokProviderList().find((p) => p.name === grokKey).apiBackend, 'chat_completions', 'grok：网关下发走 chat_completions（不用 messages）')
+// grok 三种协议都能表达，按优先级取 responses。绝不能落到 messages：
+// 它的 Anthropic 流式读取只认 message_start 的输入侧用量，而网关真实值在 message_delta，
+// 写 messages 会让 usage.json 的输入恒 0（第 21 节有专项断言）。
+eq(grok.getGrokProviderList().find((p) => p.name === grokKey).apiBackend, 'responses', 'grok：网关下发走 responses（不用 messages）')
 
 // ==================== 16. 非网关下发仍是合并语义 ====================
 console.log('16. 通用模型下发仍为合并')
@@ -624,41 +625,105 @@ eq(
   'autoroute：页面本地行 id 不落库',
 )
 
-// ==================== 20. Grok 网关协议自愈（旧版本写成 messages） ====================
-// grok 的 Anthropic Messages 流式读取只认 message_start 的输入侧用量，网关真实值在 message_delta，
-// 所以历史上被下发成 messages 的 grok 统计输入恒 0。启动期自愈把它改回 chat_completions。
-console.log('20. Grok 网关协议自愈')
+// ==================== 20. 网关下发协议 = agent 能力 + 全局优先级 ====================
+// 优先级 responses > anthropic-messages > chat，但只在 agent 真能表达的协议里挑；
+// 协议进接管指纹，所以升级后要能把旧协议的托管 agent 自动迁移（不能静默解除接管）。
+console.log('20. 网关下发协议选择')
+eq(dispatch.AUTOROUTE_API_PRIORITY, ['openai-responses', 'anthropic-messages', 'openai-completions'], '优先级 = responses > anthropic > chat')
+eq(dispatch.pickGatewayApi('claude'), 'anthropic-messages', 'claude：只会 Anthropic Messages')
+eq(dispatch.pickGatewayApi('codex'), 'openai-responses', 'codex：只会 responses')
+eq(dispatch.pickGatewayApi('cline'), 'openai-completions', 'cline：只会 chat')
+eq(dispatch.pickGatewayApi('grok'), 'openai-responses', 'grok：三种都能表达 → 取最高优先级 responses')
+eq(dispatch.pickGatewayApi('pi'), 'openai-responses', 'pi：三种都能表达 → responses')
+eq(dispatch.pickGatewayApi('kimi'), 'openai-responses', 'kimi：四种都支持 → responses')
+eq(dispatch.pickGatewayApi('qoder'), 'anthropic-messages', 'qoder：protocol 只有 anthropic/openai → 取 anthropic')
+eq(dispatch.pickGatewayApi('reasonix'), 'anthropic-messages', 'reasonix：kind 只有 openai/anthropic → 取 anthropic')
+eq(dispatch.pickGatewayApi('not-registered'), 'openai-completions', '未登记协议的新 agent 退回 chat（所有 agent 都能收）')
+
+// 实际落到 agent 文件里的协议必须和选择结果一致。
+// 各 agent 的协议取值有自己的枚举名（codex 的 responses、grok 的 responses、kimi 的 openai_responses…），
+// 这里逐个读回真实写入值，而不是复用通用协议名。
+setGatewayModels(['m-a'])
 const grokSvc = require('../public/preload/services/grok')
-const healKey = grokSvc.providerKeyFor('router')
-autoroute.writeAutoRouteConfig({
-  mode: 'direct',
-  selection: [{ provider: 'gw-upstream', modelId: 'm-a' }],
-  mappings: [],
-  mappingSeeded: true,
-})
+const ompSvc = require('../public/preload/services/omp')
+const readProto = {
+  claude: () => window.utools.db.get(claudeDocId) ? 'anthropic-messages' : 'missing',
+  pi: () => pi.readPiModels().providers.router.api,
+  omp: () => ompSvc.readOmpModels().providers.router.api,
+  codex: () => codex.readCodexConfig().model_providers.router.wire_api,
+  grok: () => grokSvc.readGrokConfig().model_providers[grokSvc.providerKeyFor('router')].api_backend,
+  kimi: () => kimi.readKimiConfig().providers.router.type,
+  hermes: () => hermes.getHermesProviderList().find((p) => p.name === hermes.providerKeyFor('router')).apiMode,
+  qoder: () => qoder.getQoderProviderList().find((p) => p.id === qoderKey).protocol,
+  zcode: () => zcode.getZcodeProviderList().find((p) => p.id === zcode.providerIdFor('router')).apiType,
+  dsh: () => dsh.getDshProviderList().find((p) => p.route === dshRoute).api,
+  reasonix: () => reasonix.getReasonixProviderList().find((p) => p.name === 'router').kind,
+  commandcode: () => commandCode.getCommandCodeProviderList().find((p) => p.id === 'router').api,
+  opencode: () => opencode.readOpencodeConfig().provider.router.npm,
+  minimax: () => minimax.getMinimaxProviderList().find((p) => p.id === minimaxKey).api,
+}
+// agent 侧取值 → 通用协议名（用于断言「选中的协议确实写进去了」）
+const PROTO_ALIAS = {
+  'anthropic-messages': 'anthropic-messages',
+  anthropic: 'anthropic-messages',
+  anthropic_messages: 'anthropic-messages',
+  'openai-responses': 'openai-responses',
+  responses: 'openai-responses',
+  openai_responses: 'openai-responses',
+  codex_responses: 'openai-responses',
+  'openai-completions': 'openai-completions',
+  chat_completions: 'openai-completions',
+  openai: 'openai-completions',
+  'openai-chat-completions': 'openai-completions',
+  '@ai-sdk/openai': 'openai-responses',
+  '@ai-sdk/openai-compatible': 'openai-completions',
+  '@ai-sdk/anthropic': 'anthropic-messages',
+  'openai-compatible': 'openai-completions',
+}
+for (const [app, read] of Object.entries(readProto)) {
+  dispatchTo([app])
+  eq(PROTO_ALIAS[read()] || read(), dispatch.pickGatewayApi(app), `${app}：写入的协议 = 选择结果（${dispatch.pickGatewayApi(app)}）`)
+}
+
+// Cline 的 settings.provider 存的是「条目键」而不是协议名（它只认 openai-compatible 一种协议），
+// 所以单独断言：条目落盘为同名 provider，且能力集只有 chat
+dispatchTo(['cline'])
+eq(cline.readProvidersDoc().providers.router.settings.provider, 'router', 'cline：settings.provider = 条目键（Cline 的生效判据）')
+eq(dispatch.AUTOROUTE_APP_APIS.cline, ['openai-completions'], 'cline：能力集只有 chat')
+
+// 已托管但协议是旧的 → 启动期迁移一次（协议进指纹，不迁移就会被当成手动编辑而解除接管）
+console.log('20b. 托管协议迁移')
+const migrationApps = ['pi', 'grok', 'codex', 'claude']
+const migTakeover = autoroute.readAutoRouteConfig().takeover
+ok(migrationApps.every((app) => migTakeover[app] && migTakeover[app].api), '下发后接管记录带 api 字段')
+// 人为把记录里的协议改成历史值（模拟旧版本下发）
+const staleTakeover = { ...autoroute.readAutoRouteConfig().takeover }
+for (const app of migrationApps) staleTakeover[app] = { ...staleTakeover[app], api: 'openai-completions' }
+autoroute.writeAutoRouteConfig({ takeover: staleTakeover })
+const migration = dispatch.syncGatewayProtocols()
+ok(migrationApps.every((app) => migration.migrated.includes(app)), `协议不符的托管 agent 被迁移（${JSON.stringify(migration.migrated)}）`)
+const migratedTakeover = autoroute.readAutoRouteConfig().takeover
+eq(migrationApps.map((app) => migratedTakeover[app].api), migrationApps.map((app) => dispatch.pickGatewayApi(app)), '迁移后记录里的协议 = 当前应下发协议')
+// 再次迁移：协议已一致 → 不动手
+eq(dispatch.syncGatewayProtocols().migrated, [], '协议已一致时不再重建')
+// 指纹不符（用户手动改过 router 条目）→ 不覆盖，留给「取消接管」逻辑
+const manualPi = pi.readPiModels()
+manualPi.providers.router.baseUrl = 'https://custom.example.com/v1'
+pi.writePiModels(manualPi)
+const guessTakeover = { ...autoroute.readAutoRouteConfig().takeover }
+guessTakeover.pi = { ...guessTakeover.pi, api: 'openai-completions' }
+autoroute.writeAutoRouteConfig({ takeover: guessTakeover })
+ok(!dispatch.syncGatewayProtocols().migrated.includes('pi'), '指纹不符（手动编辑）时不迁移')
+eq(pi.readPiModels().providers.router.baseUrl, 'https://custom.example.com/v1', '手动编辑的 router 条目保持原样')
+
+// ==================== 21. Grok：协议选择与统计口径 ====================
+// grok 只从 Anthropic 流式响应的 message_start 读输入侧用量，网关真实值在 message_delta，
+// 写 messages 会让它的 usage.json 输入恒 0 → 按优先级它取 responses，不会退回 messages。
+console.log('21. Grok 不再落到 messages')
+const grokSvc2 = require('../public/preload/services/grok')
+const grokRouterKey = grokSvc2.providerKeyFor('router')
 dispatchTo(['grok'])
-eq(grokSvc.getGrokProviderList().find((p) => p.name === healKey).apiBackend, 'chat_completions', 'grok：新下发即 chat_completions')
-eq(dispatch.healGrokGatewayProtocol().migrated, false, 'grok：已是 chat 时自愈不动手')
-// 手工把文件改回历史写法（等价于旧版本装过的状态），并让接管指纹继续匹配
-const grokDocBack = grokSvc.readGrokConfig()
-grokDocBack.model_providers[healKey].api_backend = 'messages'
-grokSvc.writeGrokConfig(grokDocBack)
-const healedTakeover = autoroute.readAutoRouteConfig().takeover
-autoroute.writeAutoRouteConfig({
-  takeover: {
-    ...healedTakeover,
-    grok: { ...healedTakeover.grok, fingerprint: dispatch.fingerprintOf({ baseUrl: 'http://127.0.0.1:17877/v1', api: 'messages', key: 'sk-ccr-testkey', models: ['m-a'] }) },
-  },
-})
-eq(dispatch.healGrokGatewayProtocol().migrated, true, 'grok：历史 messages 下发在启动期自愈')
-eq(grokSvc.getGrokProviderList().find((p) => p.name === healKey).apiBackend, 'chat_completions', 'grok：自愈后改回 chat_completions')
-// 用户手动改过 router 条目（指纹不符）→ 不覆盖
-const grokDocManual = grokSvc.readGrokConfig()
-grokDocManual.model_providers[healKey].api_backend = 'messages'
-grokDocManual.model_providers[healKey].base_url = 'https://custom.example.com/v1'
-grokSvc.writeGrokConfig(grokDocManual)
-eq(dispatch.healGrokGatewayProtocol().migrated, false, 'grok：条目被手动改过时不自愈（不覆盖用户编辑）')
-eq(grokSvc.getGrokProviderList().find((p) => p.name === healKey).apiBackend, 'messages', 'grok：手动编辑保持原样')
+eq(grokSvc2.getGrokProviderList().find((p) => p.name === grokRouterKey).apiBackend, 'responses', 'grok：网关下发走 responses（不再 messages）')
 
 console.log(`\n通过 ${passed}/${passed + failed}`)
 process.exit(failed === 0 ? 0 : 1)

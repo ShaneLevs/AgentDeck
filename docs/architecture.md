@@ -244,6 +244,9 @@ Claude:
     每次下发先清空该 agent 里的 router 条目与其全部模型，再按「当前网关模型清单」整条重写，
     因此已从网关移除的模型不会残留（普通「通用模型下发」dispatchCommonModel 仍是合并语义）
     AUTOROUTE_REBUILD 为每个 agent 提供 before / clear / after 三个钩子（apis 不匹配时完全不清理，避免先删再报协议错）：
+      协议：由 AUTOROUTE_APP_APIS（各 agent 真实能表达的协议）+ AUTOROUTE_API_PRIORITY（responses > anthropic > chat）
+        选出 pickGatewayApi(app)，写入后记进 takeover[app].api。协议变化属于接管指纹的一部分，
+        升级后由 dispatch.syncGatewayProtocols 在启动/进入时把旧协议的托管 agent 重建一次（指纹不符则不覆盖）
       继承生效状态：router 原本是该 agent 的当前/默认供应商 → 重建后继续生效（Claude 还要同步 settings.json 的托管 env）
       继承默认模型：原默认模型仍在新清单里就沿用，否则取新清单第一个；ZCode 非首选时还会把 providerOrder 位置还回去
       继承停用开关：MiniMax provider.enabled / Command Code provider.disabled / Cline 条目 enabled 原样保留
@@ -438,7 +441,7 @@ Hermes:
   默认模型语义（即「切换」）：model.provider 必设，model.default 用指定模型或该供应商首个模型
   删除供应商时若 model.provider 悬空，改指首个剩余供应商（无剩余则移除指针）
   通用库下发：协议映射 openai-completions→chat_completions / anthropic-messages→anthropic_messages / openai-responses→codex_responses（google 拒绝）；
-    provider 名经 providerKeyFor 确定性清洗（同上）；网关下发走 anthropic_messages + 网关根地址（同 Claude，不带 /v1）
+    provider 名经 providerKeyFor 确定性清洗（同上）；网关下发协议见下方「网关下发」通用规则（hermes 能表达 responses，取 codex_responses + 网关根地址）
 
 ZCode:
   ~/.zcode/v2/provider_config.json（ZCode 监听变更即时生效）：
@@ -483,7 +486,7 @@ DSH（DeepSeek Harness）:
   默认指针兜底：删除/改名被设为默认的模型时改指该路由目录内首个模型（无可指路由则移除条目），不留悬空指针
   dsh 监听该文件（profile HMR），写入后即时生效；凭据文件改动如未生效可重启 dsh
   通用库下发：四类协议与 pi-ai 协议同名（identity 映射，无协议守卫），供应商名经 providerRouteFor 清洗为路由名；
-    密钥写入该路由的 refs[<ROUTE>_API_KEY]；网关下发走 anthropic-messages + 网关根地址（SDK 自行追加 /v1/messages）
+    密钥写入该路由的 refs[<ROUTE>_API_KEY]；网关下发协议见下方「网关下发」通用规则（dsh 能表达 responses，取 openai-responses + 网关根地址）
   使用统计：<DSH_HOME>/sessions/<项目目录>/<会话目录>/session[.vN].jsonl[.zstd]（同目录多世代取版本最高者；明文 .jsonl 与
     项目目录直放日志的老布局兼容）：
       日志是多帧拼接的 zstd 容器（每次追加写一个新帧），scanZstdFrames 结构扫描帧边界后用 fzstd 逐帧解压；
@@ -528,15 +531,17 @@ Grok Build（xAI 官方编码 CLI，命令 `grok`）:
     （google 拒绝）；供应商名经 providerKeyFor 确定性清洗为 TOML 裸键（中文/符号名 → ASCII 骨架 + 稳定哈希，upsert 幂等）；
     写入形态 = [model_providers.<key>] 连接信息 + [model.<模型ID>]（model_provider 引用）+ 首次无默认时补 models.default；
     context_window / max_completion_tokens 写在模型条目上（不写供应商，避免同供应商多模型互相覆盖）
-  网关下发：走 openai-completions（api_backend = chat_completions）+ `http://127.0.0.1:<port>/v1`
-    （grok 自己只追加 /chat/completions，不补 /v1，同 Codex / Kimi / ZCode）。
-    ⚠️ 不能下发成 anthropic-messages：grok 的 Anthropic Messages 流式读取只从 `message_start`
-       取输入侧用量（input_tokens / cache_read_input_tokens / cache_creation_input_tokens），
-       而我们网关的真实输入值只能在上游响应结束时得到、写在 `message_delta`（message_start 恒为 0），
-       于是 grok 的 usage.json 只剩输出、输入恒 0（同协议直通的上游不受影响，但转换路径必中）。
-       chat_completions / responses 都在流末尾整包报 usage，grok 能完整读到 → 网关默认走 chat。
-       历史版本已下发成 messages 的实例由 dispatch.healGrokGatewayProtocol 在启动/进入时自愈
-       （仅当接管指纹仍然一致，用户手动改过 router 条目不覆盖）
+  网关下发：协议按「agent 能表达的协议」+ 全局优先级选（dispatch.js 的 AUTOROUTE_APP_APIS / AUTOROUTE_API_PRIORITY）：
+    优先级 openai-responses > anthropic-messages > openai-completions；能力表直接取各 dispatchTo* 的枚举表
+    （claude 只有 anthropic-messages，codex 只有 responses，cline 只有 chat，qoder/reasonix 只有 anthropic|chat，
+    其余三个都能表达）。未登记的新 agent 退回 chat（所有 agent 都能收）。baseUrl 仍按各自是否自带 /v1 决定。
+    ⚠️ grok 不能落到 anthropic-messages：它对 Anthropic Messages 流式响应只从 `message_start` 读输入侧用量
+       （input_tokens / cache_read_input_tokens / cache_creation_input_tokens），而网关的真实输入值只能在上游
+       响应结束时得到、写在 `message_delta`（message_start 恒为 0），于是 grok 的 usage.json 只剩输出、输入恒 0。
+       responses / chat_completions 都在流末尾整包报 usage，grok 能完整读到 → 按优先级它取 responses。
+    协议进接管指纹（takeover[app].api），因此协议变更会使旧记录失配。dispatch.syncGatewayProtocols 在启动/进入时
+    把「记录协议 != 当前应下发协议」且指纹仍一致的托管 agent 重建一次并刷新指纹；指纹不符（用户手动改过 router）
+    则不覆盖，交由 getAutoRouteTakeover 去解除接管。
   MCP：[mcp_servers.<name>]（stdio: command/args/env/cwd；http: url/headers，SSE 用 type = "sse"）。
     开关同时维护顶层 disabled_mcp_servers 名单（不写条目的 enabled，与官方 CLI 行为一致）；
     oauth / setup / tool_timeouts / bearer_token_* 等未知键经 _extra 原样往返
@@ -665,7 +670,7 @@ Command Code（cmd，~/.commandcode/，COMMANDCODE_HOME 可覆盖）：
      历史落库：agentdeck_agent_usage_commandcode_<nativeId>，源文件被清理后回放历史不归零
   通用库下发：协议一一对应（不做转换，三种 wire 官方都支持）；供应商名经 providerKeyFor 清洗为 slug；
     key 写 auth.json，providers.json 只记 false；contextWindow / maxOutput / reasoningEfforts / cost 写在模型条目上
-  网关下发：api 仍按通用库协议（默认 openai-completions），baseUrl 带 /v1（cmd 自己只追加端点路径）
+  网关下发：api 按全局优先级选（cmd 三种 wire 都能收 → 取 openai-responses），baseUrl 带 /v1（cmd 自己只追加端点路径）
 ```
 
 ### Skill 目录扫描必须跟随符号链接（`fs-utils.js`）

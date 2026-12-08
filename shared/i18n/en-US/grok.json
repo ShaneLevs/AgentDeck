@@ -108,9 +108,9 @@
       "disabledSection": "Disabled ({count})"
     },
     "usage": {
-      "tip": "Sources: ~/.grok/sessions/<cwd>/<session>/usage.json and ~/.grok/agent-host/sessions/<session>/usage.json (newer Grok session store); both match grok usage",
+      "tip": "Source: usage.json in Grok's session directory (same data as grok usage)",
       "empty": "No Grok Build usage recorded yet",
-      "emptyHint": "Running a grok session creates {path} automatically (newer builds also write ~/.grok/agent-host/sessions/); ignore this if Grok is not installed",
+      "emptyHint": "Running a grok session creates it automatically; ignore this if Grok is not installed",
       "modelHint": "Split per turn by model: uncached input + cache read + cache write + output"
     }
   }

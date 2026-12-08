@@ -14,15 +14,6 @@ const fetcher = (force) => window.services.readGrokUsageAsync(force);
 
 // 快速路径：只读落库历史（不解析会话目录，返回 UsagePage 契约形状）
 const quickFetcher = () => window.services.readGrokUsageFromHistory();
-
-// 新版 Grok 把会话搬到了 ~/.grok/agent-host/sessions；空状态只提示旧路径（tip 里两处都写了）
-const sessionsDir = (() => {
-  try {
-    return window.services.getGrokSessionsDir();
-  } catch {
-    return "~/.grok/sessions";
-  }
-})();
 </script>
 
 <template>
@@ -32,7 +23,7 @@ const sessionsDir = (() => {
     :fetcher="fetcher"
     :quick-fetcher="quickFetcher"
     :empty-description="t('grok.usage.empty')"
-    :empty-hint="t('grok.usage.emptyHint', { path: sessionsDir })"
+    :empty-hint="t('grok.usage.emptyHint')"
     :model-hint="t('grok.usage.modelHint')"
   />
 </template>
