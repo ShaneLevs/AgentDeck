@@ -418,6 +418,23 @@ ok(grok.listLegacySessionDirs().every((s) => s.source === 'legacy'), '旧树来�
 ok(grok.listAgentHostSessionDirs().every((s) => s.source === 'agent-host'), '新树来源标记')
 eq(grok.listAgentHostSessionDirs().find((s) => s.sessionId === dupId).cwd, '/Users/me/agent-host-proj', 'agent-host 会话 cwd 取自 meta.json')
 
+// ===== 字段别名 / 只写 total 的档：输出不能被静默丢掉 =====
+// 曾经的失败表现：统计页只有输入、输出恒为 0 —— 读取端只认 outputTokens 一个字段名，
+// 上游把输出写在 completion_tokens / 只写 totalTokens 时，输出整段丢失。
+eq(grok.tokensOf({ inputTokens: 100, outputTokens: 20 }).output, 20, '标准字段：输出')
+eq(grok.tokensOf({ inputTokens: 100, totalTokens: 120 }).output, 20, '只有 totalTokens 时按 total - input 反推输出')
+eq(grok.tokensOf({ prompt_tokens: 100, completion_tokens: 20 }).output, 20, 'snake_case 字段别名')
+eq(grok.tokensOf({ input_tokens: 100, output_tokens: 20 }).output, 20, 'snake_case 的 input/output')
+eq(grok.tokensOf({ inputTokens: 0, outputTokens: 55, totalTokens: 155 }).input, 100, '反方向：只缺输入时用 total 补回')
+eq(grok.tokensOf({ inputTokens: 100, outputTokens: 20, cachedReadTokens: 40 }).uncachedInput, 60, '未缓存输入 = 输入 - 缓存明细')
+const patchedRows = grok.recordsOfRows(
+  [{ name: 'acme/opus', usage: { inputTokens: 500, outputTokens: 0 } }],
+  { inputTokens: 500, outputTokens: 300 },
+)
+eq(patchedRows.length, 1, '模型行补差后仍在同一行')
+eq(patchedRows[0].tokens.output, 300, '模型行缺输出时用 turn 的输出补差')
+eq(patchedRows[0].tokens.input, 500, '补输出不影响输入')
+
 // 落库：通用统计页文档
 const saved = JSON.parse(JSON.stringify(dbDocs.get('agentdeck_agent_usage_grok_test-native')))
 ok(!!saved && !!saved.days, '落库 agentdeck_agent_usage_grok_<nativeId>')
@@ -428,6 +445,32 @@ const replayed = grok.readGrokUsage(true)
 eq(replayed.summary.totalTokens, 360 + 5500, '源文件被清理后回放落库历史')
 const quick = grok.readGrokUsageFromHistory()
 ok(quick && quick.summary.totalTokens === 360 + 5500, '快速路径只读历史')
+
+// ===== 端到端：模型行只有输入、输出写在 turn 上（老版本 / 中转站常见形态） =====
+// 这一份放在历史回放断言之后，避免它的落库影响上面的期望值。
+fs.mkdirSync(sessionsRoot, { recursive: true })
+const aliasDir = path.join(sessionsRoot, '-Users-me-alias', '0192f0cc-3333-7000-8000-000000000003')
+fs.mkdirSync(aliasDir, { recursive: true })
+fs.writeFileSync(path.join(aliasDir, 'usage.json'), JSON.stringify({
+  sessionId: '0192f0cc-3333-7000-8000-000000000003',
+  updatedAt: iso(0),
+  session: {
+    inputTokens: 900, outputTokens: 0, totalTokens: 1200, modelCalls: 4, primaryModelId: 'acme/opus',
+    modelUsage: { 'acme/opus': { inputTokens: 900, outputTokens: 0 } },
+  },
+  turns: [
+    {
+      turnNumber: 1, endedAt: iso(0), inputTokens: 900, outputTokens: 300, totalTokens: 1200, modelCalls: 4,
+      primaryModelId: 'acme/opus',
+      modelUsage: { 'acme/opus': { inputTokens: 900, outputTokens: 0 } },
+    },
+  ],
+}))
+const aliasUsage = grok.readGrokUsage(true)
+eq(aliasUsage.summary.outputTokens, 300, '模型行缺输出时整页输出不为 0（不再只有输入）')
+eq(aliasUsage.summary.inputTokens, 900, '输入不受补差影响')
+eq(aliasUsage.modelStats.find((m) => m.name === 'acme/opus').outputTokens, 300, '模型维度也拿到输出')
+fs.rmSync(aliasDir, { recursive: true, force: true })
 
 // ==================== 10. 旧结构兼容（模型内联连接信息，无 model_provider） ====================
 // 上一版 Grok 视图把一个模型当作一个条目、连接信息全写在 [model.<id>] 上；现在的页面是

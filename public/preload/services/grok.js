@@ -955,10 +955,77 @@ const modelRowsOf = (usageSummary) => {
   return [{ name: primary, usage: summary }]
 }
 
+// 单个 usage 汇总里的 token 字段：Grok 的正常形态是 inputTokens / outputTokens，
+// 这里兼容下游把字段名写成 snake_case 或 SDK 风格（prompt/completion）的情况。
+// 读不出来就等于静默丢数（统计页只剩输入、输出为 0 就是这么来的），所以宁可多认几个别名。
+const TOKEN_FIELD_ALIASES = {
+  input: ['inputTokens', 'input_tokens', 'promptTokens', 'prompt_tokens'],
+  output: ['outputTokens', 'output_tokens', 'completionTokens', 'completion_tokens'],
+  cacheRead: ['cachedReadTokens', 'cacheReadTokens', 'cache_read_input_tokens', 'cacheReadInputTokens'],
+  cacheWrite: ['cacheCreationTokens', 'cacheWriteTokens', 'cache_creation_input_tokens', 'cacheWriteInputTokens'],
+}
+
+const pickToken = (usage, kind) => {
+  const u = usage && typeof usage === 'object' ? usage : {}
+  for (const key of TOKEN_FIELD_ALIASES[kind]) {
+    const value = toNumber(u[key])
+    if (value !== 0) return value
+  }
+  return 0
+}
+
+// 一行 token 用量（输入含缓存 / 输出 / 缓存明细）：
+// - output 缺失时用 totalTokens 反推（Grok 的 totalTokens 恒 = input + output），
+//   上游只写 total 时也不会把输出记成 0；
+// - 反过来 output 有值而 input 缺失时同样用 total 补回来。
+const tokensOf = (usage) => {
+  let input = pickToken(usage, 'input')
+  let output = pickToken(usage, 'output')
+  const total = toNumber(usage && usage.totalTokens)
+  if (output === 0 && total > input) output = total - input
+  else if (input === 0 && total > output) input = total - output
+  const cacheRead = pickToken(usage, 'cacheRead')
+  const cacheWrite = pickToken(usage, 'cacheWrite')
+  // Grok 的 inputTokens 已含缓存：再叠加缓存明细会把总量翻倍（统计页 vs 网关的 2 倍差）
+  const uncachedInput = Math.max(0, input - cacheRead - cacheWrite)
+  return { input, output, uncachedInput, cacheRead, cacheWrite, total: input + output }
+}
+
+// 模型行 → 当天记录：turn 级别的输入/输出是权威值，模型行是拆分。
+// 拆分对不上时（模型行缺输出、只有输入，或只写了 total）按 turn 的总量补差，
+// 避免出现「turn 有 8000 输出、模型行输出全是 0」导致统计页只有输入。
+const recordsOfRows = (rows, turnUsage, fallbackModel) => {
+  const parsed = rows.map((row) => ({
+    name: String(row.name || fallbackModel || 'unknown').trim() || 'unknown',
+    tokens: tokensOf(row.usage),
+  }))
+  const turn = turnUsage ? tokensOf(turnUsage) : null
+  if (turn && parsed.length) {
+    const rowOutput = parsed.reduce((sum, r) => sum + r.tokens.output, 0)
+    const rowInput = parsed.reduce((sum, r) => sum + r.tokens.input, 0)
+    // 只在模型行明确少记时补差；模型行总和更大说明它自己更细，保持原样
+    if (turn.output > rowOutput) {
+      const missing = turn.output - rowOutput
+      // 差额并到用量最大的那一行（通常就是当轮唯一真实调用的模型）
+      const target = parsed.reduce((a, b) => (b.tokens.input > a.tokens.input ? b : a), parsed[0])
+      target.tokens.output += missing
+      target.tokens.total = target.tokens.input + target.tokens.output
+    }
+    if (turn.input > rowInput) {
+      const missing = turn.input - rowInput
+      const target = parsed.reduce((a, b) => (b.tokens.output > a.tokens.output ? b : a), parsed[0])
+      target.tokens.input += missing
+      target.tokens.uncachedInput = Math.max(0, target.tokens.input - target.tokens.cacheRead - target.tokens.cacheWrite)
+      target.tokens.total = target.tokens.input + target.tokens.output
+    }
+  }
+  return parsed
+}
+
 // 一份 usage.json 的会话总量（inputTokens + outputTokens，含缓存）；合并时用它挑 base 档（取工作目录/updatedAt）
 const usageDocWeight = (doc) => {
-  const session = doc && typeof doc.session === 'object' && doc.session ? doc.session : {}
-  return toNumber(session.inputTokens) + toNumber(session.outputTokens)
+  const tokens = tokensOf(doc && doc.session)
+  return tokens.input + tokens.output
 }
 
 // turn 的稳定标识：优先 turnId（agent-host 会写），否则 endedAt。
@@ -969,7 +1036,10 @@ const turnKeyOf = (turn) => {
   return ''
 }
 
-const turnWeight = (turn) => toNumber(turn.inputTokens) + toNumber(turn.outputTokens)
+const turnWeight = (turn) => {
+  const tokens = tokensOf(turn)
+  return tokens.input + tokens.output
+}
 
 // 同一个 sessionId 出现在两棵树里时按 turn 取并集：
 //   ① 会话从旧树迁移到 agent-host 后继续跑，两棵树各存一段（turn 不重叠）→ 并集才是完整历史；
@@ -1034,19 +1104,12 @@ const collectUsageRecords = () => {
       const date = dayKeyOf(turn.endedAt) || dayKeyOf(doc.updatedAt)
       if (!date) continue
       const rows = modelRowsOf(turn)
-      for (const row of rows) {
-        const u = row.usage
-        const input = toNumber(u.inputTokens)
-        const output = toNumber(u.outputTokens)
-        const cacheRead = toNumber(u.cachedReadTokens)
-        const cacheWrite = toNumber(u.cacheCreationTokens)
-        // Grok 的 inputTokens 已含缓存：再叠加缓存明细会把总量翻倍（统计页 vs 网关的 2 倍差）
-        const uncachedInput = Math.max(0, input - cacheRead - cacheWrite)
-        const total = input + output
+      for (const row of recordsOfRows(rows, turn, turn.primaryModelId)) {
+        const { uncachedInput, output, cacheRead, cacheWrite, total } = row.tokens
         if (total === 0) continue
         messageRecords.push({
           sessionId: session.sessionId,
-          model: String(row.name || 'unknown').trim() || 'unknown',
+          model: row.name,
           date,
           timestamp: turn.endedAt ? new Date(turn.endedAt).getTime() : 0,
           inputTokens: uncachedInput,
@@ -1067,18 +1130,12 @@ const collectUsageRecords = () => {
     if (!turns.length) {
       const date = dayKeyOf(doc.updatedAt)
       const rows = modelRowsOf(doc.session)
-      for (const row of rows) {
-        const u = row.usage
-        const input = toNumber(u.inputTokens)
-        const output = toNumber(u.outputTokens)
-        const cacheRead = toNumber(u.cachedReadTokens)
-        const cacheWrite = toNumber(u.cacheCreationTokens)
-        const uncachedInput = Math.max(0, input - cacheRead - cacheWrite)
-        const total = input + output
+      for (const row of recordsOfRows(rows, doc.session, doc.session && doc.session.primaryModelId)) {
+        const { uncachedInput, output, cacheRead, cacheWrite, total } = row.tokens
         if (!date || total === 0) continue
         messageRecords.push({
           sessionId: session.sessionId,
-          model: String(row.name || 'unknown').trim() || 'unknown',
+          model: row.name,
           date,
           timestamp: doc.updatedAt ? new Date(doc.updatedAt).getTime() : 0,
           inputTokens: uncachedInput,
@@ -1245,6 +1302,8 @@ module.exports = {
   getGrokSkills, setGrokSkillEnabled, deleteGrokSkill, getGrokSkillsDir,
   // 统计
   readGrokUsage, readGrokUsageFromHistory, listSessionDirs, listLegacySessionDirs, listAgentHostSessionDirs,
+  // 统计口径（供测试直接验证字段兼容与补差逻辑）
+  tokensOf, recordsOfRows, modelRowsOf,
   // 目录 / 检测
   openGrokDir, openGrokConfigFile, openGrokSessionsDir, isGrokInstalled,
   // 常量
