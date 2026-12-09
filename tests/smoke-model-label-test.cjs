@@ -40,6 +40,13 @@ const HANDWRITTEN_NAME_EXEMPT = new Set(['common-test-model-name', 'omp-role-mod
   const { modelLabel, presetDisplayName } = await import(
     pathToFileURL(path.join(SRC, 'utils/modelLabel.js')).href
   )
+  // 预设数据不随包分发：测试显式灌入仓库 fixture（真实环境由启动加载从 preload 缓存灌入）
+  const { installModelCatalogData } = await import(
+    pathToFileURL(path.join(SRC, 'utils/modelCatalogState.js')).href
+  )
+  installModelCatalogData(
+    JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/model-catalog.json'), 'utf8')),
+  )
 
   const results = []
   const check = (name, fn) => {

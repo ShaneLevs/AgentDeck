@@ -1917,8 +1917,99 @@ const APP_DISPATCHERS = {
   commandcode: { run: dispatchToCommandCode },
 }
 
+// ==================== 自动同步失败的延时自动重试 ====================
+// 同步轮次里某个 app 写文件失败（记录转 error）多半是瞬时问题（agent 正在写同一份配置、
+// 文件短暂被占用等），等一会儿重试往往就能恢复；但若是权限/配置损坏等持久问题，无限重试
+// 只会反复写文件，所以这里做有界退避：共 3 次（5s / 15s / 45s），用完仍失败就停手，
+// 记录保持 error 交给网关页手动重试。状态只在内存中：进程重启后不补重试过期失败
+// （隔太久的失败可能已被用户手动改过 agent 配置，自动覆盖反而有害）。
+const AUTO_ROUTE_SYNC_RETRY_DELAYS_MS = [5000, 15000, 45000];
+let autoRouteSyncRetryTimer = null;
+let autoRouteSyncRetryApps = []; // 本轮失败待重试的 app（去重）
+let autoRouteSyncRetryAttempts = 0; // 当前失败回合已执行的重试次数
+let autoRouteSyncRetryRoundActive = false; // 回合进行中（执行重试时队列会先被取空，不能用队列空否判新回合）
+
+const getAutoRouteSyncRetryPending = () => !!autoRouteSyncRetryTimer && autoRouteSyncRetryApps.length > 0;
+
+// 排一次重试：已有待重试列表时合并（新一轮同步的失败项并进来），按已执行次数取下一次退避间隔。
+// 已执行满 3 次则回合结束，清掉状态等下一次同步失败重新开回合。
+const scheduleAutoRouteSyncRetry = (apps) => {
+  const list = [...new Set((Array.isArray(apps) ? apps : []).filter(Boolean))];
+  if (!list.length) return;
+  if (!autoRouteSyncRetryRoundActive) {
+    autoRouteSyncRetryAttempts = 0; // 新回合
+    autoRouteSyncRetryRoundActive = true;
+  }
+  if (autoRouteSyncRetryAttempts >= AUTO_ROUTE_SYNC_RETRY_DELAYS_MS.length) {
+    autoRouteSyncRetryApps = [];
+    autoRouteSyncRetryAttempts = 0;
+    autoRouteSyncRetryRoundActive = false;
+    if (autoRouteSyncRetryTimer) clearTimeout(autoRouteSyncRetryTimer);
+    autoRouteSyncRetryTimer = null;
+    return;
+  }
+  autoRouteSyncRetryApps = [...new Set([...autoRouteSyncRetryApps, ...list])];
+  if (autoRouteSyncRetryTimer) clearTimeout(autoRouteSyncRetryTimer);
+  const timer = setTimeout(runAutoRouteSyncRetry, AUTO_ROUTE_SYNC_RETRY_DELAYS_MS[autoRouteSyncRetryAttempts]);
+  // 定时器不阻止进程退出：与尾随合并定时器同一处理
+  if (typeof timer.unref === 'function') timer.unref();
+  autoRouteSyncRetryTimer = timer;
+};
+
+// 取消某个 app 的待重试（取消接管时调用）：列表空了就把定时器一并停掉。
+const cancelAutoRouteSyncRetry = (app) => {
+  if (!app || !autoRouteSyncRetryApps.length) return;
+  autoRouteSyncRetryApps = autoRouteSyncRetryApps.filter((a) => a !== app);
+  if (!autoRouteSyncRetryApps.length) {
+    if (autoRouteSyncRetryTimer) clearTimeout(autoRouteSyncRetryTimer);
+    autoRouteSyncRetryTimer = null;
+    autoRouteSyncRetryAttempts = 0;
+    autoRouteSyncRetryRoundActive = false;
+  }
+};
+
+// 执行一次重试：只处理仍处于接管 error 的 app（期间被手动重试成功 / 已取消接管的跳过），
+// 仍失败的按退避继续排下一次。测试可经模块导出直接调用本函数立即触发一次（见模块末尾）。
+const runAutoRouteSyncRetry = () => {
+  if (autoRouteSyncRetryTimer) clearTimeout(autoRouteSyncRetryTimer);
+  autoRouteSyncRetryTimer = null;
+  const apps = autoRouteSyncRetryApps;
+  autoRouteSyncRetryApps = [];
+  const outcome = { synced: 0, failed: [] };
+  if (!apps.length) { autoRouteSyncRetryAttempts = 0; autoRouteSyncRetryRoundActive = false; return outcome; }
+  let live = null;
+  try { live = autoroute.readAutoRouteConfig().takeover; } catch (e) { live = null; }
+  const targets = apps.filter((app) => live && live[app] && live[app].state === 'error');
+  if (!targets.length) { autoRouteSyncRetryAttempts = 0; autoRouteSyncRetryRoundActive = false; return outcome; }
+  autoRouteSyncRetryAttempts += 1;
+  autoRouteSyncRunning += 1;
+  try {
+    for (const app of targets) {
+      try {
+        const results = dispatchAutoRoute([{ app }]);
+        if (results.length > 0 && results.every((r) => r.ok)) outcome.synced += 1;
+        else {
+          const first = results.find((r) => !r.ok);
+          outcome.failed.push({ app, error: (first && first.message) || t('service.dispatch.takeoverSyncFailed') });
+        }
+      } catch (e) {
+        const message = e && e.message ? e.message : String(e);
+        outcome.failed.push({ app, error: message });
+        writeTakeoverRecords({ [app]: takeoverError(app, message, (live[app] && live[app].models) || 0) });
+      }
+    }
+  } finally {
+    autoRouteSyncRunning -= 1;
+  }
+  // 仍有失败：排下一次（次数已用完时 schedule 内部直接结束回合，记录留 error 待手动重试）
+  if (outcome.failed.length) scheduleAutoRouteSyncRetry(outcome.failed.map((f) => f.app));
+  else { autoRouteSyncRetryAttempts = 0; autoRouteSyncRetryRoundActive = false; }
+  return outcome;
+};
+
 // 网关配置变化（模式 / 端口 / key / 勾选 / 映射）后自动重建所有托管中的 agent。
-// 只处理 state === 'ok' 的记录：error 记录等用户手动重试，避免一次写文件失败反复触发。
+// 只处理 state === 'ok' 的记录：error 记录不在新一轮同步里重复触发，靠上面的延时
+// 自动重试（有界）处理本轮失败，彻底失败后等用户在网关页手动重试。
 // 返回 { synced, failed: [{ app, error }] }，失败不会抛出（调用方是写配置路径）。
 const syncManagedAutoRoute = (before, after) => {
   const outcome = { synced: 0, failed: [] };
@@ -1953,6 +2044,8 @@ const syncManagedAutoRoute = (before, after) => {
   } finally {
     autoRouteSyncRunning -= 1;
   }
+  // 本轮有失败项：延时自动重试（有界退避，见上方 runAutoRouteSyncRetry）
+  if (outcome.failed.length) scheduleAutoRouteSyncRetry(outcome.failed.map((f) => f.app));
   return outcome;
 };
 
@@ -2041,11 +2134,13 @@ const getAutoRouteTakeover = (app) => {
       api: record.api || '',
     };
   }
-  if (!app) return { enabled: Object.keys(summary).length > 0, apps: summary };
+  // syncRetryPending：自动同步失败的延时重试是否已排期（网关页折叠栏据此显示「自动重试中」）
+  const syncRetryPending = getAutoRouteSyncRetryPending();
+  if (!app) return { enabled: Object.keys(summary).length > 0, apps: summary, syncRetryPending };
   const record = takeover[app];
-  if (!record) return { enabled: Object.keys(summary).length > 0, apps: summary, app: { managed: false, state: '', released: false } };
+  if (!record) return { enabled: Object.keys(summary).length > 0, apps: summary, syncRetryPending, app: { managed: false, state: '', released: false } };
   if (record.state === 'error') {
-    return { enabled: true, apps: summary, app: { managed: true, state: 'error', released: false } };
+    return { enabled: true, apps: summary, syncRetryPending, app: { managed: true, state: 'error', released: false } };
   }
   const rebuild = AUTOROUTE_REBUILD[app];
   let snapshot = null;
@@ -2053,15 +2148,16 @@ const getAutoRouteTakeover = (app) => {
     snapshot = rebuild && typeof rebuild.snapshot === 'function' ? rebuild.snapshot() : null;
   } catch (e) {
     // 读取失败（文件损坏 / 解析报错）视为需要人工介入：保留记录、按 error 返回，不擅自解除
-    return { enabled: true, apps: summary, app: { managed: true, state: 'error', released: false } };
+    return { enabled: true, apps: summary, syncRetryPending, app: { managed: true, state: 'error', released: false } };
   }
   const consistent = !!snapshot && !!record.fingerprint && fingerprintOf(snapshot) === record.fingerprint;
-  if (consistent) return { enabled: true, apps: summary, app: { managed: true, state: 'ok', released: false } };
+  if (consistent) return { enabled: true, apps: summary, syncRetryPending, app: { managed: true, state: 'ok', released: false } };
   releaseAutoRouteTakeover(app);
   delete summary[app];
   return {
     enabled: Object.keys(summary).length > 0,
     apps: summary,
+    syncRetryPending: getAutoRouteSyncRetryPending(), // release 可能刚取消了本 app 的待重试，取最新值
     app: { managed: false, state: '', released: true },
   };
 };
@@ -2069,6 +2165,7 @@ const getAutoRouteTakeover = (app) => {
 // 网关页「取消接管」：只删记录，不动 agent 配置
 const releaseAutoRouteTakeover = (app) => {
   if (!app) return { ok: true };
+  cancelAutoRouteSyncRetry(app); // 已取消接管的 app 不再自动重试（run 时也会按记录缺失跳过，这里顺手清排期）
   let takeover = {};
   try { takeover = autoroute.readAutoRouteConfig().takeover || {}; } catch (e) { takeover = {}; }
   if (!takeover[app]) return { ok: true };
@@ -2155,6 +2252,9 @@ module.exports = {
   scheduleManagedAutoRouteSync,
   flushAutoRouteSync,
   getAutoRouteSyncRuns,
+  getAutoRouteSyncRetryPending,
+  runAutoRouteSyncRetry,
+  AUTO_ROUTE_SYNC_RETRY_DELAYS_MS,
   getAutoRouteTakeover,
   releaseAutoRouteTakeover,
   fingerprintOf,

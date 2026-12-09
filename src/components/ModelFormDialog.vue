@@ -269,7 +269,9 @@ const handleConfirm = () => {
         <div class="common-edit-provider-name">{{ providerName }}</div>
       </div>
 
-      <!-- 模型 ID：添加模式用 AutoComplete（弹窗打开时已自动拉取模型列表），编辑模式可改名 -->
+      <!-- 模型 ID：添加模式用 AutoComplete（弹窗打开时已自动拉取模型列表），编辑模式可改名。
+           不要给 popup 外层 overlayStyle 设 maxHeight/overflow：内层 .t-popup__content 自带滚动（maxHeight:300px），
+           外层再限高 280 会变成双层滚动，内层滚到底时最后一项仍被外层裁掉且无法靠滚轮链式滚动露出。 -->
       <div class="common-form-item">
         <label>{{ t('model.id') }} <span v-if="isAdd" class="common-form-required">*</span></label>
         <AutoComplete
@@ -281,7 +283,6 @@ const handleConfirm = () => {
           :filter="filterModelOption"
           clearable
           :placeholder="t('model.selectOrEnter')"
-          :popup-props="{ overlayStyle: { maxHeight: '280px', overflowY: 'auto' } }"
           @select="handleModelIdSelect"
           @blur="onModelIdBlur"
         />

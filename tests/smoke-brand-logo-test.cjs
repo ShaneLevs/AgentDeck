@@ -1,5 +1,5 @@
 // 品牌图标冒烟测试：锁住「生成产物真的能画出像素」这件事。
-// 只读已提交的 shared/modelBrands/brandData.json，不渲染、不联网。
+// 只读 tests/fixtures/model-catalog.json（从真实目录数据中按相关 lab/供应商蒸馏的样本），不渲染、不联网。
 //
 // 背景（实测）：
 //   A. 上游把颜色写在根 <svg fill="currentColor"> 上，旧 sanitizeSvg 只保留 <svg> 内部，
@@ -14,8 +14,9 @@ const { pathToFileURL } = require('node:url')
 
 const ROOT = path.join(__dirname, '..')
 const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8'))
-const brandData = readJson('shared/modelBrands/brandData.json')
-const presetData = readJson('src/data/modelPresets.json')
+const fixture = readJson('tests/fixtures/model-catalog.json')
+const brandData = fixture.brands
+const presetData = fixture.presets
 
 const GROUP = /^<g ([^>]*)>/
 const PRIMITIVE = /<(path|rect|circle|ellipse|polygon|polyline|line)\b/
@@ -36,7 +37,7 @@ const check = (name, fn) => {
 }
 
 check('logo 表非空且形状正确', () => {
-  assert.ok(logoKeys.length >= 150, `图标数量异常：${logoKeys.length}`)
+  assert.ok(logoKeys.length >= 15, `图标数量异常：${logoKeys.length}`)
   for (const key of logoKeys) {
     const logo = logos[key]
     assert.ok(logo && typeof logo.body === 'string', `${key} 缺少 body`)

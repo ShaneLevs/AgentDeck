@@ -65,7 +65,7 @@ const makeResult = (entry, confidence, matchedInput, contextHint) => ({
   contextWindowOverride: contextHint,
 });
 
-// models 为 modelPresets.json 的 models 数组；返回 findModelPreset(modelId)。
+// models 为运行时目录缓存里预设表的 models 数组；返回 findModelPreset(modelId)。
 const createModelPresetMatcher = (models) => {
   const entries = [];
   const exact = new Map();

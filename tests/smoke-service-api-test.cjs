@@ -60,6 +60,7 @@ console.log('2. 运行时暴露面')
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-api-home-'))
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-api-data-'))
 process.env.AGENTDECK_DATA_DIR = DATA
+process.env.AGENTDECK_NO_MODEL_CATALOG_REFRESH = '1'
 global.window = {
   utools: {
     getPath: () => HOME,

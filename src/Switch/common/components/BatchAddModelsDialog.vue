@@ -72,7 +72,7 @@ const batchFilteredModels = computed(() => {
 
 const batchColumns = computed(() => [
   { colKey: 'row-select', type: 'multiple', width: 46 },
-  { colKey: 'id', title: t('model.id'), ellipsis: true },
+  { colKey: 'id', title: t('model.id') },
   { colKey: 'text', title: () => renderBatchColHeader('text', t('commonApp.batchAdd.textCol')), width: 56 },
   { colKey: 'image', title: () => renderBatchColHeader('image', t('commonApp.batchAdd.imageCol')), width: 56 },
   { colKey: 'audio', title: () => renderBatchColHeader('audio', t('commonApp.batchAdd.audioCol')), width: 56 },

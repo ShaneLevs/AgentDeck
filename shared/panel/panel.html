@@ -1694,7 +1694,7 @@
     .replace(/"/g, '&quot;')
 
   // 品牌图标：markKey 是 preload 解析出的 logo id，logos 是同一次响应附带的 SVG 子集。
-  // body 只来自本地打包的 brandData.json（生成期已过滤脚本 / 位图 / 硬编码颜色），
+  // body 只来自 preload 运行时缓存的模型目录（生成期已过滤脚本 / 位图 / 硬编码颜色），
   // 颜色统一 currentColor，暗色下跟随面板文字色；没有图标时返回空串，不出占位块。
   // 宽度固定、不参与 flex 收缩，避免窄面板把图标压扁；名字仍可省略。
   function brandMarkHtml(markKey, logos, name) {

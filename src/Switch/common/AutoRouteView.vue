@@ -32,17 +32,26 @@ const providers = ref([]);
 const selectionKeys = ref([]);
 const portDraft = ref(17877); // 端口输入框草稿值，失焦/回车时校验并保存
 const endpointsExpanded = ref(false); // 「支持的接口」默认收起，点标题展开
+const takeoverExpanded = ref(false); // 「已接管的 Agent」默认折叠，折叠栏显示同步进度；有失败项时点标题展开看明细
 const now = ref(Date.now()); // 轮询时间戳，用于「进行中」行的实时耗时
-const takeoverInfo = ref({ enabled: false, apps: {} });
+const takeoverInfo = ref({ enabled: false, apps: {}, syncRetryPending: false });
 const lastSyncAt = ref(0);
 const lastSyncResult = ref(null);
 
 const refreshTakeover = () => {
   try {
+    const hadFailed = Object.values(takeoverInfo.value.apps || {}).some((r) => r.state === 'error');
     const res = window.services.getAutoRouteTakeover();
-    takeoverInfo.value = res || { enabled: false, apps: {} };
+    takeoverInfo.value = res || { enabled: false, apps: {}, syncRetryPending: false };
     const times = Object.values(takeoverInfo.value.apps || {}).map((r) => Number(r.at) || 0);
     lastSyncAt.value = times.length ? Math.max(...times) : 0;
+    // 自动重试（或手动重试）把最后一项失败转好后，旧的失败提示不再成立，改成当前全量成功口径
+    //（直接数清单而不引用下方 takeoverRows，避免函数定义在 computed 之前时的初始化顺序问题）
+    const appsNow = Object.values(takeoverInfo.value.apps || {});
+    const okNow = appsNow.filter((r) => r.state !== 'error').length;
+    if (hadFailed && appsNow.length && okNow === appsNow.length) {
+      lastSyncResult.value = { count: okNow, failed: 0, at: Date.now() };
+    }
   } catch (e) {
     /* 读失败保持上一次展示 */
   }
@@ -67,6 +76,9 @@ const takeoverRows = computed(() =>
     })
 );
 const managedCount = computed(() => takeoverRows.value.filter((r) => r.state === 'ok').length);
+const failedCount = computed(() => takeoverRows.value.filter((r) => r.state === 'error').length);
+// 自动同步失败后 preload 已排延时自动重试（有界退避）；折叠栏据此提示「自动重试中」
+const syncRetryPending = computed(() => !!takeoverInfo.value.syncRetryPending);
 
 // 网关配置写入 + 自动同步结果统计：写配置立即落库，agent 重建由 preload 合并 250ms 后统一执行。
 // 页面不驱动重建，只在合并窗口结束后比对托管记录的 at：变化的 app 就是这一轮被重建的，
@@ -281,6 +293,7 @@ const reloadConfig = () => {
     loadProviders();
     selectionKeys.value = (config.value.selection || []).map((s) => `${s.provider}::${s.modelId}`);
     portDraft.value = config.value.port;
+    refreshTakeover();
   } catch (e) {
     /* 读失败保持当前表单，下一次进入页面会再读 */
   }
@@ -881,6 +894,7 @@ const statsSummary = computed(() => {
 });
 
 let logTimer = null;
+let takeoverTimer = null;
 // 页面用 v-show 保活，只在首次挂载读一次会看不到「配置」里新加的模型：
 // 每次切回本页签重读配置与供应商模型清单（只读库，不重启网关）
 usePageRefresh("common", "autoroute", loadAll);
@@ -891,10 +905,13 @@ onMounted(() => {
   window.addEventListener("focus", reloadConfig);
   // 500ms 轮询：getAutoRouteStatus 是 preload 内存读取，开销可忽略；配合「进行中」行与实时 TPS
   logTimer = setInterval(refreshStatus, 500);
+  // 2s 轮询接管清单：自动同步的延时重试在 preload 里发生，页面不操作也要能看到进度回升
+  takeoverTimer = setInterval(refreshTakeover, 2000);
 });
 onUnmounted(() => {
   window.removeEventListener("focus", reloadConfig);
   if (logTimer) clearInterval(logTimer);
+  if (takeoverTimer) clearInterval(takeoverTimer);
   cancelPendingSync();
   detachMappingDrag();
   detachModelDrag();
@@ -1150,37 +1167,56 @@ onUnmounted(() => {
     </div>
 
     <div class="autoroute-card autoroute-takeover">
-      <div class="autoroute-takeover-head">
+      <div
+        class="autoroute-takeover-head"
+        role="button"
+        tabindex="0"
+        :aria-expanded="takeoverExpanded"
+        :title="takeoverExpanded ? t('commonApp.autoRoute.takeoverCollapse') : t('commonApp.autoRoute.takeoverExpand')"
+        @click="takeoverExpanded = !takeoverExpanded"
+        @keydown.enter.prevent="takeoverExpanded = !takeoverExpanded"
+        @keydown.space.prevent="takeoverExpanded = !takeoverExpanded"
+      >
+        <ChevronDownIcon class="autoroute-takeover-chevron" :class="{ 'is-expanded': takeoverExpanded }" />
         <span class="autoroute-takeover-title">{{ t('commonApp.autoRoute.takeoverTitle') }}</span>
-        <span v-if="managedCount" class="autoroute-takeover-meta">
+        <span v-if="takeoverRows.length" class="autoroute-takeover-meta">
           {{ t('commonApp.autoRoute.takeoverManagedCount', { count: managedCount }) }}
+          · <span class="autoroute-takeover-progress">{{ t('commonApp.autoRoute.takeoverSyncProgress', { done: managedCount, total: takeoverRows.length }) }}</span>
+          <template v-if="failedCount">
+            · <span class="autoroute-takeover-failed">{{ t('commonApp.autoRoute.takeoverSyncFailedCount', { count: failedCount }) }}</span>
+          </template>
+          <template v-if="failedCount && syncRetryPending">
+            · <span class="autoroute-takeover-retry-pending">{{ t('commonApp.autoRoute.takeoverAutoRetryPending') }}</span>
+          </template>
           <template v-if="lastSyncAt">· {{ t('commonApp.autoRoute.takeoverLastSync', { time: formatSyncTime(lastSyncAt) }) }}</template>
         </span>
       </div>
-      <div v-if="lastSyncResult" class="autoroute-takeover-notice">
-        {{ lastSyncResult.failed
-          ? t('commonApp.autoRoute.takeoverSyncNoticePartial', { count: lastSyncResult.count, failed: lastSyncResult.failed })
-          : t('commonApp.autoRoute.takeoverSyncNotice', { count: lastSyncResult.count }) }}
-      </div>
-      <div v-if="takeoverRows.length === 0" class="autoroute-takeover-empty">{{ t('commonApp.autoRoute.takeoverEmpty') }}</div>
-      <template v-else>
-        <div v-for="row in takeoverRows" :key="row.app" class="autoroute-takeover-row">
-        <span class="autoroute-takeover-name">{{ row.label }}</span>
-        <Tag size="small" :theme="row.state === 'error' ? 'danger' : 'success'" variant="light">
-          {{ row.state === 'error' ? t('commonApp.autoRoute.takeoverStateError') : t('commonApp.autoRoute.takeoverStateOk') }}
-        </Tag>
-        <span class="autoroute-takeover-models">{{ t('commonApp.autoRoute.takeoverModels', { count: row.models }) }}</span>
-        <span v-if="row.state === 'error'" class="autoroute-takeover-error" :title="row.error">{{ row.error }}</span>
-        <span v-else class="autoroute-takeover-time">{{ formatSyncTime(row.at) }}</span>
-        <span class="autoroute-takeover-actions">
-          <Button v-if="row.state === 'error'" size="small" variant="text" @click="refreshTakeoverRow(row.app)">
-            <template #icon><RefreshIcon /></template> {{ t('commonApp.autoRoute.takeoverRetry') }}
-          </Button>
-          <Button size="small" variant="text" theme="danger" @click="releaseTakeover(row.app)">
-            {{ t('commonApp.autoRoute.takeoverRelease') }}
-          </Button>
-        </span>
-      </div>
+      <template v-if="takeoverExpanded">
+        <div v-if="lastSyncResult" class="autoroute-takeover-notice" :class="{ 'is-partial': lastSyncResult.failed }">
+          {{ lastSyncResult.failed
+            ? t('commonApp.autoRoute.takeoverSyncNoticePartial', { count: lastSyncResult.count, failed: lastSyncResult.failed })
+            : t('commonApp.autoRoute.takeoverSyncNotice', { count: lastSyncResult.count }) }}
+        </div>
+        <div v-if="takeoverRows.length === 0" class="autoroute-takeover-empty">{{ t('commonApp.autoRoute.takeoverEmpty') }}</div>
+        <template v-else>
+          <div v-for="row in takeoverRows" :key="row.app" class="autoroute-takeover-row">
+            <span class="autoroute-takeover-name">{{ row.label }}</span>
+            <Tag size="small" :theme="row.state === 'error' ? 'danger' : 'success'" variant="light">
+              {{ row.state === 'error' ? t('commonApp.autoRoute.takeoverStateError') : t('commonApp.autoRoute.takeoverStateOk') }}
+            </Tag>
+            <span class="autoroute-takeover-models">{{ t('commonApp.autoRoute.takeoverModels', { count: row.models }) }}</span>
+            <span v-if="row.state === 'error'" class="autoroute-takeover-error" :title="row.error">{{ row.error }}</span>
+            <span v-else class="autoroute-takeover-time">{{ formatSyncTime(row.at) }}</span>
+            <span class="autoroute-takeover-actions">
+              <Button v-if="row.state === 'error'" size="small" variant="text" @click="refreshTakeoverRow(row.app)">
+                <template #icon><RefreshIcon /></template> {{ t('commonApp.autoRoute.takeoverRetry') }}
+              </Button>
+              <Button size="small" variant="text" theme="danger" @click="releaseTakeover(row.app)">
+                {{ t('commonApp.autoRoute.takeoverRelease') }}
+              </Button>
+            </span>
+          </div>
+        </template>
       </template>
     </div>
 

@@ -37,6 +37,14 @@
         "restart": "重启并安装",
         "failed": "检查更新失败，请稍后重试。",
         "installFailed": "下载更新失败，请稍后重试。"
+      },
+      "modelCatalog": {
+        "lastUpdated": "模型数据上次更新：{time}",
+        "neverUpdated": "模型数据尚未更新",
+        "refresh": "拉取最新数据",
+        "updating": "正在拉取…",
+        "updated": "模型数据已更新",
+        "failed": "拉取失败，请检查网络后重试。"
       }
     },
     "language": {

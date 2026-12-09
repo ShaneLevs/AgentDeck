@@ -8,6 +8,19 @@ const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-quick-panel-data-'
 process.env.AGENTDECK_DATA_DIR = DATA
 process.env.AGENTDECK_LOCALE = 'zh-CN'
 
+// 品牌/预设数据不随包分发：把 tests/fixtures 样本写成运行时缓存包，preload 侧品牌解析只读这份缓存
+{
+  const ROOT = path.join(__dirname, '..')
+  const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/model-catalog.json'), 'utf8'))
+  const cacheDir = path.join(DATA, 'cache', 'model-catalog')
+  fs.mkdirSync(cacheDir, { recursive: true })
+  fs.writeFileSync(
+    path.join(cacheDir, 'catalog.json'),
+    JSON.stringify({ schemaVersion: 1, fetchedAt: 1, generatedAt: '', presets: fixture.presets, brands: fixture.brands }),
+    'utf8',
+  )
+}
+
 let passed = 0
 let failed = 0
 const ok = (cond, name, detail) => {

@@ -270,10 +270,16 @@
 .autoroute-dispatch-agent:hover { background: var(--td-bg-color-container-hover); }
 /* 拖拽映射行期间：整页光标保持抓取态、禁止选中文字（与 Agent 排序同一处理） */
 body.autoroute-sorting { cursor: grabbing; user-select: none; }
-/* ==================== 持续接管：已接管的 Agent ==================== */
-.autoroute-takeover-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+/* ==================== 持续接管：已接管的 Agent（标题栏折叠，默认收起） ==================== */
+.autoroute-takeover-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; cursor: pointer; user-select: none; border-radius: var(--td-radius-default); }
+.autoroute-takeover-head:focus-visible { outline: 2px solid var(--td-brand-color); outline-offset: 2px; }
+.autoroute-takeover-chevron { font-size: 14px; transition: transform 0.2s ease; flex-shrink: 0; transform: rotate(-90deg); color: var(--td-text-color-secondary); }
+.autoroute-takeover-chevron.is-expanded { transform: rotate(0deg); }
 .autoroute-takeover-title { font-size: 13px; font-weight: 600; color: var(--td-text-color-primary); }
 .autoroute-takeover-meta { font-size: 12px; color: var(--td-text-color-placeholder); }
+.autoroute-takeover-progress { font-variant-numeric: tabular-nums; }
+.autoroute-takeover-failed { color: var(--td-error-color); font-weight: 500; }
+.autoroute-takeover-retry-pending { color: var(--td-warning-color); font-weight: 500; }
 .autoroute-takeover-notice {
   padding: 6px 10px;
   border-radius: var(--td-radius-default);
@@ -281,6 +287,7 @@ body.autoroute-sorting { cursor: grabbing; user-select: none; }
   color: var(--td-success-color-7);
   font-size: 12px;
 }
+.autoroute-takeover-notice.is-partial { background: var(--td-error-color-1); color: var(--td-error-color-7); }
 .autoroute-takeover-empty { font-size: 12px; color: var(--td-text-color-placeholder); }
 .autoroute-takeover-row {
   display: flex;

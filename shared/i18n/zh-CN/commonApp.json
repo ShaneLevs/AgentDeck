@@ -191,7 +191,12 @@
       "takeoverRetryOk": "{label}：已重新同步 {count} 个模型",
       "takeoverRetryFailed": "{label}：重试失败（{error}）",
       "takeoverTimeUnknown": "未知",
-      "takeoverManagedCount": "托管中 {count} 个"
+      "takeoverManagedCount": "托管中 {count} 个",
+      "takeoverSyncProgress": "同步进度 {done}/{total}",
+      "takeoverSyncFailedCount": "{count} 个失败",
+      "takeoverAutoRetryPending": "自动重试中",
+      "takeoverExpand": "展开已接管的 Agent",
+      "takeoverCollapse": "收起已接管的 Agent"
     },
     "mcp": {
       "addedToast": "服务器 {name} 已添加（默认开启并写入本地）",

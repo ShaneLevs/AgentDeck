@@ -273,11 +273,12 @@ const openAddProviderDialog = () => {
 // 目录里只保留能直接给出 Base URL 与协议的条目；选一个就把名称 / Base URL / 协议填好，
 // 用户只需补 API Key。图标与名称同样来自生成期的 modelBrands.json。
 const pickedProviderId = ref('');
-const PROVIDER_PICKER = providerPickerOptions();
+// 目录数据运行时从 preload 灌入（启动后才有）：用 computed 保持与版本号同步
+const PROVIDER_PICKER = computed(() => providerPickerOptions());
 // 选项内容用 option.content 渲染函数：Select 的 #option 插槽并不存在，
 // 而 content 只在面板里生效，选中后输入框仍显示纯文本 label。
 const providerPickerList = computed(() =>
-  PROVIDER_PICKER.map((item) => ({
+  PROVIDER_PICKER.value.map((item) => ({
     value: item.id,
     label: item.name,
     content: () =>
@@ -288,10 +289,10 @@ const providerPickerList = computed(() =>
       ]),
   })),
 );
-const pickedProvider = computed(() => PROVIDER_PICKER.find((item) => item.id === pickedProviderId.value) || null);
+const pickedProvider = computed(() => PROVIDER_PICKER.value.find((item) => item.id === pickedProviderId.value) || null);
 
 const handlePickProvider = (id) => {
-  const item = PROVIDER_PICKER.find((entry) => entry.id === id);
+  const item = PROVIDER_PICKER.value.find((entry) => entry.id === id);
   if (!item) return;
   addProviderForm.value = {
     ...addProviderForm.value,

@@ -19,6 +19,10 @@
       "mcpConfigFilterName": "MCP config (*.json)",
       "listSeparator": ", "
     },
+    "modelCatalog": {
+      "requestFailed": "Request failed: HTTP {status}",
+      "invalidData": "Invalid model catalog data"
+    },
     "connectionTest": {
       "baseUrlMissing": "No Base URL configured, cannot test",
       "providerMissing": "Provider {name} does not exist",

@@ -5,6 +5,9 @@
 module.exports = {
   runtime: [
     "getNativeId",
+    "getModelCatalogData",
+    "refreshModelCatalog",
+    "getModelCatalogStatus",
     "migrateLegacyData",
     "getLocale",
     "setLocale",

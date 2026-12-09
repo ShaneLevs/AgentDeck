@@ -37,6 +37,14 @@
         "restart": "Restart and install",
         "failed": "Could not check for updates. Please try again.",
         "installFailed": "Could not download the update. Please try again."
+      },
+      "modelCatalog": {
+        "lastUpdated": "Model data last updated: {time}",
+        "neverUpdated": "Model data has not been updated yet",
+        "refresh": "Fetch latest data",
+        "updating": "Fetching…",
+        "updated": "Model data updated",
+        "failed": "Fetch failed. Check your network and try again."
       }
     },
     "language": {

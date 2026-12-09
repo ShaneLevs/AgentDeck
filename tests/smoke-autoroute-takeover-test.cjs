@@ -7,7 +7,8 @@
 //   5. 刚下发完立刻校验不误判（含 Claude 加密 key 的非确定性）
 //   6. 再次手动下发能把 app 重新置为 state:'ok'
 //   7. 换默认模型 / 停用供应商不解除托管（pi defaultModel、minimax enabled）
-//   8. 写文件失败 → 记录变 state:'error'，且读取时不会被当成手动编辑删除
+//   8. 写文件失败 → 记录变 state:'error'，且读取时不会被当成手动编辑删除；
+//      自动同步失败会排延时自动重试（有界退避），用完仍失败时保留 error 供手动重试
 // 放 tests/ 而非 public/：public 下文件会被 Vite 原样复制进 dist 随插件打包。
 const fs = require('node:fs')
 const path = require('node:path')
@@ -310,11 +311,26 @@ if (readonlyBlocked) {
     ok(asRead.app.managed === true && asRead.app.state === 'error', 'pi：error 记录仍返回 managed=true / state=error')
     ok(asRead.app.released === false, 'pi：error 记录不被当成手动编辑删除')
     ok(!!gatewayConfig().takeover.pi, 'pi：error 记录仍在库里')
-    // 重试成功后回到 ok
+    ok(dispatch.getAutoRouteSyncRetryPending() && SVC.getAutoRouteTakeover().syncRetryPending === true, 'pi：自动同步失败后已排延时自动重试')
+    eq(dispatch.AUTO_ROUTE_SYNC_RETRY_DELAYS_MS, [5000, 15000, 45000], 'pi：自动重试为 5s / 15s / 45s 有界退避')
+    // 恢复写权限后，排队中的自动重试应把记录转回 ok（这里直接执行排队回调，定时器本身由同一路径触发）
+    fs.chmodSync(piModelsPath, originalFileMode)
+    const autoRetry = dispatch.runAutoRouteSyncRetry()
+    ok(autoRetry.synced === 1 && autoRetry.failed.length === 0, 'pi：延时自动重试成功')
+    eq(gatewayConfig().takeover.pi.state, 'ok', 'pi：自动重试后记录回到 state:ok')
+    ok(!dispatch.getAutoRouteSyncRetryPending(), 'pi：自动重试成功后没有挂起的重试排期')
+    // 再制造一次持续失败：退避次数用完后应停手，记录保持 error 交给手动重试
+    fs.chmodSync(piModelsPath, 0o400)
+    writeConfig({ port: 19445 })
+    ok(gatewayConfig().takeover.pi.state === 'error' && dispatch.getAutoRouteSyncRetryPending(), 'pi：第二次同步失败再次排队自动重试')
+    for (let i = 0; i < dispatch.AUTO_ROUTE_SYNC_RETRY_DELAYS_MS.length; i++) dispatch.runAutoRouteSyncRetry()
+    ok(!dispatch.getAutoRouteSyncRetryPending(), 'pi：自动重试用完次数后停止排期')
+    eq(gatewayConfig().takeover.pi.state, 'error', 'pi：自动重试用完后仍保持 error')
+    // 手动重试兜底成功后回到 ok
     fs.chmodSync(piModelsPath, originalFileMode)
     const retry = SVC.dispatchAutoRoute([{ app: 'pi' }])
-    ok(retry.every((r) => r.ok), 'pi：恢复写权限后重试成功')
-    eq(gatewayConfig().takeover.pi.state, 'ok', 'pi：重试后记录回到 state:ok')
+    ok(retry.every((r) => r.ok), 'pi：恢复写权限后手动重试成功')
+    eq(gatewayConfig().takeover.pi.state, 'ok', 'pi：手动重试后记录回到 state:ok')
   } else {
     fs.chmodSync(piModelsPath, originalFileMode)
     fs.writeFileSync(piModelsPath, JSON.stringify(pi.readPiModels(), null, 2))

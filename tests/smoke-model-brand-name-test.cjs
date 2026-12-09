@@ -19,7 +19,10 @@ const check = (name, fn) => {
 }
 
 ;(async () => {
-  const { modelBrandFromName } = await import(pathToFileURL(path.join(ROOT, 'src/utils/modelBrands.js')).href)
+  const { modelBrandFromName, installModelCatalogData } = await import(pathToFileURL(path.join(ROOT, 'src/utils/modelBrands.js')).href)
+  // 数据不随包分发：测试显式灌入 tests/fixtures 蒸馏样本（真实环境由 preload 缓存经启动加载灌入）
+  const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/model-catalog.json'), 'utf8'))
+  installModelCatalogData({ presets: fixture.presets, brands: fixture.brands })
 
   check('真实模型 ID 命中品牌（7 条）', () => {
     const fixtures = {
@@ -70,8 +73,7 @@ const check = (name, fn) => {
   check('模糊命中（normalized / token）在预设表里不算品牌', () => {
     // 预设表自身的口径没变：token / normalized 命中不算，只有 exact / alias 才算。
     // （运行时的模型判定另有索引兜底，这条只锁预设表那一层。）
-    const presetFile = path.join(ROOT, 'src/data/modelPresets.json')
-    const data = JSON.parse(fs.readFileSync(presetFile, 'utf8'))
+    const data = fixture.presets
     const known = new Set()
     for (const model of data.models) {
       known.add(String(model.id).toLowerCase())

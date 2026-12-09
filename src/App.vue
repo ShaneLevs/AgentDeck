@@ -10,6 +10,7 @@ import Aurora from './components/Aurora.vue'
 import Galaxy from './components/Galaxy.vue'
 import { useAppearance } from './composables/useAppearance'
 import { useLocale } from './composables/useLocale'
+import { loadModelCatalog } from './utils/modelCatalogState'
 
 const route = ref('')
 const payload = ref('')
@@ -24,6 +25,8 @@ onMounted(() => {
   window.utools.onPluginEnter((action) => {
     route.value = action.code
     payload.value = action.payload || ''
+    // 后台每日刷新可能刚生成新目录：重进时同步一份已落盘的缓存，图标随即补齐
+    loadModelCatalog()
     // 快捷面板不在主窗口里渲染：由 preload 隐藏主窗口并创建独立窗口。
     try { window.services?.handleQuickPanelEnter?.(action) } catch (e) { /* ignore */ }
   })

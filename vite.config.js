@@ -149,14 +149,10 @@ const copyPreloadSource = async (outDir) => {
     await replaceDir(path.join(PRELOAD_SRC, name), path.join(outDir, name))
   }
   await replaceDir(path.resolve(__dirname, 'shared/i18n'), path.join(outDir, 'shared', 'i18n'))
-  // 品牌解析与模型预设匹配同属 preload 运行时依赖（托盘 / 面板的模型图标）。
-  // 品牌数据 JSON 也在这里：托盘拿不到渲染层的打包产物。
+  // 品牌解析与模型预设匹配同属 preload 运行时依赖（托盘 / 面板的模型图标）：
+  // 只复制判定逻辑（*.cjs）与本地覆盖图标（modelLogos/）。
+  // 数据 JSON 不随包分发：preload 每日从 models.dev 生成后缓存到 ~/.agentdeck/cache/model-catalog/。
   await replaceDir(path.resolve(__dirname, 'shared/modelBrands'), path.join(outDir, 'shared', 'modelBrands'))
-  // 供应商上下文兜底需要预设表：与品牌数据放在同一目录，preload 只按 __dirname 找一次。
-  await replaceFile(
-    path.resolve(__dirname, 'src/data/modelPresets.json'),
-    path.join(outDir, 'shared', 'modelBrands', 'modelPresets.json')
-  )
   await pruneSourceMaps(path.join(outDir, 'node_modules'))
 }
 

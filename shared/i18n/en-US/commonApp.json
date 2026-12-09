@@ -191,7 +191,12 @@
       "takeoverRetryOk": "{label}: resynced {count} models",
       "takeoverRetryFailed": "{label}: retry failed ({error})",
       "takeoverTimeUnknown": "unknown",
-      "takeoverManagedCount": "{count} managed"
+      "takeoverManagedCount": "{count} managed",
+      "takeoverSyncProgress": "Sync progress {done}/{total}",
+      "takeoverSyncFailedCount": "{count} failed",
+      "takeoverAutoRetryPending": "Automatic retry pending",
+      "takeoverExpand": "Expand managed agents",
+      "takeoverCollapse": "Collapse managed agents"
     },
     "mcp": {
       "addedToast": "Server {name} added (enabled by default and written locally)",

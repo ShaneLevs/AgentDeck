@@ -106,24 +106,28 @@ Claude:
 
 通用配置（跨 agent 主数据）:
   供应商/模型主数据 → 本地数据库（agentdeck_common_providers，API Key 加密）
-    模型预设 → src/data/modelPresets.json，由 scripts/update-model-presets.mjs 从 models.dev
-      catalog.json + 各 provider 条目生成（canonical 模型为主键，价格/推理档位/capabilities 取自
-      渠道数据；OpenCode 的 -free 渠道 ID 与无 canonical 的专有 ID 单独成条）。表单失焦按
-      src/utils/modelPresetMatch.js 的规则匹配后自动填充；npm run models:update 重建（--offline 用
-      .cache/models.dev 缓存，--refresh 忽略缓存）
-    品牌图标 → shared/modelBrands/brandData.json（同一脚本生成）：models.dev 的 lab / provider
+    模型预设 → 不随包分发：preload 的 model-catalog 服务每日从 models.dev 拉 catalog.json，
+      经 shared/modelBrands/catalogBuild.cjs（与 scripts/update-model-presets.mjs 共用同一份加工逻辑）
+      生成后缓存到 ~/.agentdeck/cache/model-catalog/catalog.json（原子替换，失败保留上一份）；
+      canonical 模型为主键，价格/推理档位/capabilities 取自渠道数据；OpenCode 的 -free 渠道 ID 与
+      无 canonical 的专有 ID 单独成条。整表不进仓库：models:update 只供维护者检查生成结果、写到
+      .cache/models-dev/output/（--offline 用 .cache/models.dev 缓存），测试用 tests/fixtures/model-catalog.json
+      的蒸馏样本。表单失焦按
+      src/utils/modelPresetMatch.js 的规则匹配后自动填充；设置页「关于」可手动拉取最新数据并显示上次更新时间
+    品牌图标 → 同一缓存包的 brands（同一 catalogBuild 生成）：models.dev 的 lab / provider
       单色 SVG，过滤掉脚本、位图、硬编码颜色与占位图，按 id 加前缀避免多个内联 SVG 的 defs 撞车。
       同文件里的 models 是生成期算好的「模型 ID → 品牌」索引，只收预设表没有的 ID：canonical
       lab 有图标就归 lab；否则所有上架它的渠道图标一致才收（如 Agnes 只有 agnes 一个渠道），
       渠道之间图标矛盾（聚合站 / 中转）就不收。
       **lab 可以声明 modelLogo**：模型作者图标与供应商图标分开（Claude 模型用 claude 标，
       anthropic 那个字标只留给「供应商 = Anthropic」）。图形来自仓库内的
-      shared/modelBrands/modelLogos/<logo>.svg（手工维护，不依赖 models.dev），脚本按同一套
-      清洗规则压成单色并写进 logos；覆盖表是 update-model-presets.mjs 的 MODEL_LOGO_OVERRIDES。
-      判定规则同目录存放（brandMatch.cjs / modelPresetMatch.cjs / resolve.cjs，CommonJS）：
-      渲染层经 src/utils/brandMatch.js、modelPresetMatch.js、modelBrands.js 重新导出，preload 与
-      托盘面板经 public/preload/services/model-brands.js 读同一份，构建时复制到
-      dist/preload/shared/modelBrands。**模型图标的归属是模型自己的属性**：modelBrandFor(id) 不接收
+      shared/modelBrands/modelLogos/<logo>.svg（手工维护，不依赖 models.dev），生成时按同一套
+      清洗规则压成单色并写进 logos；覆盖表是 catalogBuild.cjs 的 MODEL_LOGO_OVERRIDES。
+      判定规则同目录存放（brandMatch.cjs / modelPresetMatch.cjs / resolve.cjs，CommonJS，
+      构建时只把 *.cjs 与 modelLogos/ 复制到 dist/preload/shared/modelBrands，不带数据 JSON）：
+      渲染层经 src/utils/modelCatalogState.js 启动时取缓存整包灌入（版本 ref 驱动重算），
+      preload 与托盘面板经 public/preload/services/model-brands.js 直读同一份缓存文件，
+      缓存刷新后核心失效重建。**模型图标的归属是模型自己的属性**：modelBrandFor(id) 不接收
       供应商，先查预设表、再查上面那张索引，同一个模型挂官方 / 中转 / 本地网关下结论一致；
       modelBrandFromName(name) 同一口径但只认预设表 exact / alias 与索引（统计页、图表、热力图浮层、
       Claude 预览、托盘用量）。用户自填的映射别名与未知名字不猜。认不出时不显示图标。
@@ -262,6 +266,9 @@ Claude:
       Hermes 顶层 model.provider/default、DSH agent-default-model、Grok models.default、Cline lastUsedProvider、Command Code settings.model
     清空时绕过 delete* 的「在用」守卫（生效中的供应商本来就删不掉）；Claude 只清空六个模型槽位、保留 _id/名称/额外字段；
     重建后按各 agent 自己的写入路径（dispatchToXxx）重新生成模型条目，元数据映射规则不变
+    自动同步失败的 app 记录转 error 后，由 dispatch 按 5s / 15s / 45s 有界退避自动重试（最多 3 次，进程内状态，
+    用完仍失败保留 error 供网关页手动重试）；网关页「已接管的 Agent」默认折叠，折叠栏显示同步进度 done/total、
+    失败数与自动重试中状态，展开后看明细行并可手动重试 / 取消接管
     Claude 的 1M 上下文：通用库模型 contextWindow ≥ 100 万时槽位值带 [1m] 后缀（等价于配置页「1m」勾选框）；
       已有同模型缺后缀时原地补齐，已有后缀则只补不删（保留配置页手动勾选）
 

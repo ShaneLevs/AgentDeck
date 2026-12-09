@@ -7,8 +7,9 @@ const assert = require('node:assert')
 const { pathToFileURL } = require('node:url')
 
 const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', rel), 'utf8'))
-const data = readJson('src/data/modelPresets.json')
-const brandData = readJson('shared/modelBrands/brandData.json')
+const fixture = readJson('tests/fixtures/model-catalog.json')
+const data = fixture.presets
+const brandData = fixture.brands
 
 // 取某系列最新（releaseDate 最大）的一条，用于替代写死版本号
 const newestOf = (predicate) =>
@@ -41,7 +42,7 @@ const newestOf = (predicate) =>
   })
 
   check('预设表结构完整', () => {
-    assert.ok(data.models.length > 300, `预设数量偏少：${data.models.length}`)
+    assert.ok(data.models.length >= 15, `预设数量偏少：${data.models.length}`)
     for (const model of data.models) {
       assert.ok(model.id, '缺少 id')
       assert.ok(model.lab, `${model.id} 缺少 lab`)
@@ -179,7 +180,7 @@ const newestOf = (predicate) =>
 
   check('供应商候选都能直接填出 Base URL 与协议', () => {
     const picker = brands.pickerOptions()
-    assert.ok(picker.length > 50, `供应商候选偏少：${picker.length}`)
+    assert.ok(picker.length >= 10, `供应商候选偏少：${picker.length}`)
     for (const item of picker) {
       assert.ok(item.baseUrl, `${item.id} 缺少 Base URL`)
       assert.ok(item.apiType, `${item.id} 缺少协议`)

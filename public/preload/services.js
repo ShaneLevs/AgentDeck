@@ -78,6 +78,7 @@ const utoolsSync = require("./services/utools-sync");
 const agentInfo = require("./services/agent-info");
 const panel = require("./services/panel");
 const panelSupport = require("./services/panel-support");
+const modelCatalog = require("./services/model-catalog");
 
 const {
   readClaudeSettings,
@@ -158,6 +159,10 @@ const wrapAutoRouteWrite = (write) =>
 
 window.services = {
   getNativeId,
+  // 模型目录（预设 + 品牌图标）：运行时缓存数据，渲染层启动取整包、设置页手动刷新
+  getModelCatalogData: modelCatalog.getModelCatalogData,
+  refreshModelCatalog: (force) => modelCatalog.refreshModelCatalog({ force: !!force }),
+  getModelCatalogStatus: modelCatalog.getModelCatalogStatus,
   // 一次性数据迁移（旧命名 ccswitch → agentdeck）：装载期已自动跑过，暴露出来供调试/测试手动触发
   migrateLegacyData: dbMigrate.migrateLegacyData,
   getLocale: i18n.getLocale,
@@ -911,6 +916,8 @@ const syncLifecycle = () => {
   try { common.enforceActiveSkillCategories(); } catch (e) { console.error("[skill-category] 应用生效分类失败", e); }
   try { commands.initFromDb(); } catch (e) { console.error("[commands] 启停指令同步失败", e); }
   try { autoroute.startAutoRouteIfEnabled(); } catch (e) { console.error("[autoroute] 网关自启失败", e); }
+  // 模型目录每日刷新：距上次拉取不足 24 小时直接跳过，失败保留旧缓存（见 model-catalog.js）
+  try { modelCatalog.maybeRefreshModelCatalog(); } catch (e) { console.error("[model-catalog] 自动刷新失败", e); }
   // 网关下发协议按 agent 能力 + 优先级决定；升级后把仍是旧协议的托管 agent 重建一次（刷新接管指纹）
   try { dispatch.syncGatewayProtocols(); } catch (e) { console.error("[dispatch] 网关协议迁移失败", e); }
   // uTools 版：可移植文档双写 utools.db，并在云端拉取完成后与本地库对账。

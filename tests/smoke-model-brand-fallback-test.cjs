@@ -14,8 +14,9 @@ const { spawnSync } = require('node:child_process')
 const ROOT = path.join(__dirname, '..')
 const SOURCE = path.join(ROOT, 'src/utils/modelBrands.js')
 const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8'))
-const presetData = readJson('src/data/modelPresets.json')
-const brandData = readJson('shared/modelBrands/brandData.json')
+const fixture = readJson('tests/fixtures/model-catalog.json')
+const presetData = fixture.presets
+const brandData = fixture.brands
 
 // 同一批模型换不同供应商：官方、聚合站、本地网关、自建中转。
 const PROVIDERS = [
@@ -67,6 +68,8 @@ const check = (name, fn) => {
 
 ;(async () => {
   const core = await import(pathToFileURL(SOURCE).href)
+  // 数据不随包分发：测试显式灌入仓库 fixture（真实环境由 preload 缓存经启动加载灌入）
+  core.installModelCatalogData({ presets: presetData, brands: brandData })
   const { modelBrandFor, modelBrandById } = core
   const keyOf = (id, provider) => {
     const brand = modelBrandFor(id, provider)
@@ -132,7 +135,7 @@ const check = (name, fn) => {
     }
   })
 
-  check('供应商名不再影响任何模型结论（逐条对比 676 条预设）', () => {
+  check('供应商名不再影响任何模型结论（逐条对比 fixture 全部预设）', () => {
     let mismatched = 0
     const samples = []
     for (const model of presetData.models) {
@@ -145,14 +148,14 @@ const check = (name, fn) => {
       }
     }
     assert.strictEqual(mismatched, 0, `${mismatched} 条结论随供应商变化：${samples.join(', ')}`)
-    assert.ok(presetData.models.length >= 600, `预设数量异常：${presetData.models.length}`)
+    assert.ok(presetData.models.length >= 15, `预设数量异常：${presetData.models.length}`)
     console.log(`    预设 ${presetData.models.length} 条 × ${PROVIDERS.length} 个供应商，结论全部一致`)
   })
 
   check('索引只收录有确定归属的模型，且都能画出图标', () => {
     const resolver = core.brandResolver
     const entries = Object.entries(brandData.models || {})
-    assert.ok(entries.length >= 2000, `索引条目太少：${entries.length}`)
+    assert.ok(entries.length >= 1000, `索引条目太少：${entries.length}`)
     let missing = 0
     for (const [id, key] of entries) {
       if (!resolver.markOf(resolver.resolveByKey(key).logo)) missing += 1

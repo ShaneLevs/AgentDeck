@@ -179,8 +179,11 @@
 .common-batch-filter { flex: 1; }
 .common-batch-count { font-size: 12px; color: var(--td-text-color-secondary); white-space: nowrap; }
 .common-batch-table .t-select { width: 100%; }
-.common-batch-id-cell { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.common-batch-item-id { font-family: 'Courier New', Courier, monospace; font-size: 12px; color: var(--td-text-color-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.common-batch-id-cell { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+/* 图标/已存在小点与换行后首行对齐（单行时视觉上仍居中于文字行高） */
+.common-batch-id-cell .brand-mark { margin-top: 2px; }
+/* 模型 ID 常是无空格长串，必须允许任意位置断行才能在列宽内看全（break-all 兜底不识别 anywhere 的引擎） */
+.common-batch-item-id { min-width: 0; font-family: 'Courier New', Courier, monospace; font-size: 12px; line-height: 1.4; color: var(--td-text-color-primary); word-break: break-all; overflow-wrap: anywhere; }
 .common-batch-item-name { font-size: 12px; color: var(--td-text-color-placeholder); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 上下文窗口 / 最大输出 表头批量设置下拉 */
 .common-batch-header-select { width: 100%; }
@@ -194,7 +197,7 @@
 .common-batch-flag-header:hover .common-batch-checkbox { display: inline-flex; }
 .common-batch-flag-header:hover .common-batch-flag-label { display: none; }
 /* 已存在模型：ID 前小绿点 */
-.common-batch-exist-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--td-success-color); flex-shrink: 0; }
+.common-batch-exist-dot { width: 6px; height: 6px; margin-top: 6px; border-radius: 50%; background: var(--td-success-color); flex-shrink: 0; }
 
 /* 「添加供应商」的 models.dev 预填下拉：名称 + 模型数，与图标同一行。 */
 .common-provider-pick-option { display: flex; align-items: center; gap: 8px; min-width: 0; }

@@ -1,5 +1,8 @@
 // 解析器一致性：渲染层（ESM，Vite 打包）与 preload（CJS，托盘 / 面板）必须给出同一个 markKey。
-// 两侧都从 shared/modelBrands 读判定与数据；任何一侧改成第二套逻辑，这里会直接变红。
+// 两侧共用 shared/modelBrands 的判定；数据不随包分发 —— 渲染层注入 fixture，
+// preload 读其数据目录下的 model-catalog 缓存（测试在临时目录写同一份 fixture 的缓存包）。
+const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const assert = require('node:assert')
 const { pathToFileURL } = require('node:url')
@@ -45,8 +48,24 @@ const check = (name, fn) => {
 }
 
 ;(async () => {
+  const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/model-catalog.json'), 'utf8'))
+  const fixturePresets = fixture.presets
+  const fixtureBrands = fixture.brands
+
   // 渲染层解析器
   const renderer = await import(pathToFileURL(path.join(ROOT, 'src/utils/modelBrands.js')).href)
+  renderer.installModelCatalogData({ presets: fixturePresets, brands: fixtureBrands })
+
+  // preload 侧：把同一份 fixture 写成运行时缓存包，并把数据目录切到临时目录（要在 require 前设好）
+  const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-parity-data-'))
+  process.env.AGENTDECK_DATA_DIR = DATA
+  const cacheDir = path.join(DATA, 'cache', 'model-catalog')
+  fs.mkdirSync(cacheDir, { recursive: true })
+  fs.writeFileSync(
+    path.join(cacheDir, 'catalog.json'),
+    JSON.stringify({ schemaVersion: 1, fetchedAt: 1, generatedAt: '', presets: fixturePresets, brands: fixtureBrands }),
+    'utf8',
+  )
 
   // 渲染层没有导出 markKeyOf：用它返回的 brand 自己取 logo id，
   // 与 preload 的 markKeyOf 语义相同（brand.mark 存在时给 logo）。

@@ -19,6 +19,10 @@
       "mcpConfigFilterName": "MCP 配置 (*.json)",
       "listSeparator": "、"
     },
+    "modelCatalog": {
+      "requestFailed": "请求失败: HTTP {status}",
+      "invalidData": "模型目录数据格式不正确"
+    },
     "connectionTest": {
       "baseUrlMissing": "未配置 Base URL，无法测试",
       "providerMissing": "供应商 {name} 不存在",

@@ -1,11 +1,15 @@
 <script setup>
+import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { MessagePlugin } from 'tdesign-vue-next'
 import { LogoGithubIcon } from 'tdesign-icons-vue-next'
 import { useAppUpdate } from '../composables/useAppUpdate'
+import { pullLatestModelCatalog } from '../utils/modelCatalogState'
 
 // 设置弹窗「关于」页签：插件 logo + 客户端版本（构建时由 vite define 注入）+ GitHub 入口
 // + 桌面版更新（自动检查提示 → 手动下载 → 重启安装）
-const { t } = useI18n()
+// + 模型数据（预设/品牌图标运行时从 models.dev 拉取，显示上次更新时间并支持手动拉取）
+const { t, locale } = useI18n()
 const ASSET_BASE = import.meta.env.BASE_URL
 const version = __APP_VERSION__
 const GITHUB_URL = 'https://github.com/ShaneLevs/AgentDeck'
@@ -32,6 +36,48 @@ const handleUpdateAction = () => {
   else if (updateState.value === 'available') install()
   else check()
 }
+
+// 模型数据：上次成功拉取时间 + 手动立即拉取（uTools 无桌面版的自动更新入口，这里是唯一手动入口）
+const catalogFetchedAt = ref(0)
+const catalogBusy = ref(false)
+
+const formatCatalogTime = (ts) =>
+  new Intl.DateTimeFormat(locale.value === 'en-US' ? 'en-US' : 'zh-CN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(ts))
+
+const catalogStatusText = () => {
+  if (catalogBusy.value) return t('settings.about.modelCatalog.updating')
+  return catalogFetchedAt.value
+    ? t('settings.about.modelCatalog.lastUpdated', { time: formatCatalogTime(catalogFetchedAt.value) })
+    : t('settings.about.modelCatalog.neverUpdated')
+}
+
+const loadCatalogStatus = async () => {
+  try {
+    const status = await window.services?.getModelCatalogStatus?.()
+    catalogFetchedAt.value = (status && status.fetchedAt) || 0
+  } catch (e) {
+    catalogFetchedAt.value = 0
+  }
+}
+
+const handleCatalogRefresh = async () => {
+  if (catalogBusy.value) return
+  catalogBusy.value = true
+  try {
+    const status = await pullLatestModelCatalog()
+    catalogFetchedAt.value = (status && status.fetchedAt) || catalogFetchedAt.value
+    MessagePlugin.success(t('settings.about.modelCatalog.updated'))
+  } catch (e) {
+    MessagePlugin.error(t('settings.about.modelCatalog.failed'))
+  } finally {
+    catalogBusy.value = false
+  }
+}
+
+onMounted(loadCatalogStatus)
 </script>
 
 <template>
@@ -63,6 +109,18 @@ const handleUpdateAction = () => {
         @click="handleUpdateAction"
       >
         {{ actionText }}
+      </button>
+    </div>
+
+    <div class="about-update about-catalog">
+      <div class="about-update__status">{{ catalogStatusText() }}</div>
+      <button
+        type="button"
+        class="about-update__action"
+        :disabled="catalogBusy"
+        @click="handleCatalogRefresh"
+      >
+        {{ t('settings.about.modelCatalog.refresh') }}
       </button>
     </div>
   </div>
@@ -179,5 +237,12 @@ const handleUpdateAction = () => {
 }
 .about-update__action:hover {
   background: var(--td-bg-color-container-hover);
+}
+.about-update__action:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.about-catalog {
+  margin-top: 20px;
 }
 </style>
