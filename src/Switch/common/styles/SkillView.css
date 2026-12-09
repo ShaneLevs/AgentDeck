@@ -5,18 +5,164 @@
   padding-top: 0;
 }
 
-/* 分类多选标签与安装 / 刷新同处 section-header 一行 */
-.skill-category-tags {
+/* 分类多选：输入框样式触发器，与安装 / 刷新同处 section-header 一行。
+   选中色统一走 TDesign success 绿（主题把 brand 色阶换成了灰阶，不能用 brand）。
+   浅色取 success-color-5；深色下 success 主色 #008858 在 #303133 上偏闷，改用更亮的 -7。
+   弹层 teleport 到 body，变量要在触发器与面板上各绑一次。 */
+.skill-category-trigger,
+.skill-category-panel {
+  --skl-accent: var(--td-success-color);
+  --skl-accent-hover: var(--td-success-color-hover);
+  --skl-accent-soft: var(--td-success-color-light);
+  --skl-line: var(--td-success-color-3);
+  --skl-line-strong: var(--td-success-color);
+}
+
+:root[theme-mode="dark"] .skill-category-trigger,
+:root[theme-mode="dark"] .skill-category-panel {
+  --skl-accent: var(--td-success-color-7);
+  --skl-accent-hover: var(--td-success-color-8);
+  --skl-accent-soft: rgba(43, 164, 113, 0.16);
+  --skl-line: rgba(86, 192, 141, 0.4);
+  --skl-line-strong: var(--td-success-color-7);
+}
+
+.skill-category-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 150px;
+  max-width: 260px;
+  min-height: 24px;
+  padding: 2px 6px 2px 8px;
+  border: 1px solid var(--td-component-border);
+  border-radius: var(--td-radius-default);
+  background: var(--td-bg-color-container);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.skill-category-trigger:hover {
+  border-color: var(--skl-line);
+}
+
+.skill-category-trigger.has-selection {
+  border-color: var(--skl-line);
+}
+
+.skill-category-trigger.is-open,
+.skill-category-trigger.has-selection:hover {
+  border-color: var(--skl-line-strong);
+}
+
+.skill-category-trigger.is-open {
+  background: var(--skl-accent-soft);
+}
+
+.skill-category-placeholder {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skill-category-trigger-tags {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+}
+
+.skill-category-trigger-tags .skill-category-tag {
+  flex: none;
+  max-width: 100%;
+}
+
+.skill-category-chevron {
+  flex: none;
+  color: var(--td-text-color-placeholder);
+  transition: transform 0.2s ease, color 0.15s ease;
+}
+
+.skill-category-trigger.is-open .skill-category-chevron,
+.skill-category-trigger:hover .skill-category-chevron {
+  color: var(--skl-accent);
+}
+
+.skill-category-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+/* 展开面板：一行多个标签，按面板宽度自动换行 */
+.skill-category-panel {
+  min-width: 260px;
+  max-width: 380px;
+}
+
+.skill-category-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--td-component-stroke);
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+}
+
+.skill-category-panel-head .t-button {
+  color: var(--skl-accent);
+}
+
+.skill-category-panel-head .t-button:hover {
+  color: var(--skl-accent-hover);
+  background: var(--skl-accent-soft);
+}
+
+.skill-category-panel-tags {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  max-width: 360px;
 }
 
+.skill-category-option,
 .skill-category-tag {
   cursor: pointer;
   user-select: none;
+}
+
+/* 未选：中性描边；悬停时透出绿色提示可选 */
+.skill-category-option:not(.is-active):hover {
+  border-color: var(--skl-line);
+  color: var(--skl-accent);
+}
+
+/* 已选：浅绿底 + 绿描边 + 绿字；深色下用更亮的绿保证在深底上的可读性。
+   覆盖 TDesign tag--success light-outline 的默认取色（它直接吃 --td-success-color）。
+   「+N」汇总标签保持中性灰，避免和真正的已选标签混淆。 */
+.skill-category-trigger-tags .skill-category-tag:not(.is-overflow),
+.t-tag.skill-category-option.is-active {
+  background-color: var(--skl-accent-soft);
+  border-color: var(--skl-line-strong);
+  color: var(--skl-accent);
+}
+
+/* 已选标签略加字重，扫一眼就能区分选中与未选 */
+.skill-category-option.is-active {
+  font-weight: 500;
+}
+
+:root[theme-mode="dark"] .t-tag.skill-category-option.is-active:hover {
+  background-color: rgba(43, 164, 113, 0.24);
+  color: var(--td-success-color-8);
 }
 
 /* 分类管理弹窗：只固定高度上下限，实际高度按视口百分比取（clamp） */

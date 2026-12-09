@@ -283,6 +283,8 @@
         "overrideHint": "This result has temporary tweaks: {added} extra enabled, {removed} temporarily excluded. Re-selecting categories clears them.",
         "categoryCount": "{count} skill | {count} skills",
         "tagHint": "Click to add or remove this category ({count} skills)",
+        "placeholder": "Select categories",
+        "panelTitle": "Selected categories ({count})",
         "clearActive": "Clear all",
         "activeList": "Selected categories: {names}",
         "activeEmpty": "No categories selected: skills are controlled manually",

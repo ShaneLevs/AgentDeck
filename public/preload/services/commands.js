@@ -310,7 +310,9 @@ function syncQuickPanelFeature() {
 
 // 通用 Skill 分类：一条动态功能指令承载全部分类名（text 指令命中时 payload 就是那条文案），
 // 用户搜索「分类：写作」即可把该分类加入当前选择；分类增删改后由 common.js 重新注册。
-// 指令码沿用 switchSkillScene，老版本的搜索词（场景：<名>）在文末作为别名保留。
+// 指令码沿用 switchSkillScene（历史名，不改，避免老用户搜索词失效）。
+// 3.0 的「场景：<名>」别名已移除：同一分类同时挂两条指令，搜索框里会成对出现。
+// uTools 的 setFeature 是「更新已存在的功能」，同名旧指令可能残留；每次先 removeFeature 再注册。
 const SKILL_CATEGORY_FEATURE_CODE = "switchSkillScene";
 
 function getSkillCategoryFeature() {
@@ -323,7 +325,7 @@ function getSkillCategoryFeature() {
   if (!categories.length) return null;
   const cmds = [];
   for (const category of categories) {
-    cmds.push(`分类：${category.name}`, `场景：${category.name}`);
+    cmds.push(`分类：${category.name}`);
   }
   return {
     code: SKILL_CATEGORY_FEATURE_CODE,
@@ -333,12 +335,13 @@ function getSkillCategoryFeature() {
   };
 }
 
-// 重新注册分类指令：无分类时移除（避免搜索框里残留空指令）
+// 重新注册分类指令：先删除再设置，保证旧版本留下的「场景：<名>」不会残留；
+// 无分类时只删除（避免搜索框里残留空指令）。
 function syncSkillCategoryFeature() {
   try {
+    try { window.utools.removeFeature(SKILL_CATEGORY_FEATURE_CODE); } catch (e) { /* 不存在时忽略 */ }
     const feature = getSkillCategoryFeature();
     if (feature) window.utools.setFeature(feature);
-    else window.utools.removeFeature(SKILL_CATEGORY_FEATURE_CODE);
     return { ok: true, feature };
   } catch (e) {
     console.error("[commands] 同步 Skill 分类指令失败:", e);

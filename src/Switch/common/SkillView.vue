@@ -4,11 +4,11 @@ import { ref, onMounted, onBeforeUnmount, computed, nextTick } from "vue";
 import { useI18n } from "vue-i18n";
 import {
   Empty, Dialog, Button, MessagePlugin, Switch, Popconfirm, Space, Tag, Tooltip,
-  Input, Checkbox,
+  Input, Checkbox, Popup,
 } from "tdesign-vue-next";
 import {
   DownloadIcon, DeleteIcon, RefreshIcon, FolderOpen1Icon, SettingIcon, AddIcon,
-  EditIcon, CloseIcon,
+  EditIcon, CloseIcon, ChevronDownIcon,
 } from "tdesign-icons-vue-next";
 import SkillInstallDialog from "../../components/SkillInstallDialog.vue";
 import SkillCard from "../../components/SkillCard.vue";
@@ -97,6 +97,7 @@ const extraSkillDirs = ref([]);
 const excludedSkillDirs = ref([]);
 const showCategoryManager = ref(false);
 const draft = ref(null);
+const showCategoryPanel = ref(false);
 const pendingCategory = ref(null);
 const editingCategoryId = ref(null);
 const editingName = ref("");
@@ -144,9 +145,24 @@ const activeCategories = computed(() => {
   return categories.value.filter((c) => ids.has(c.id));
 });
 
-const categoryOptions = computed(() =>
-  categories.value.map((c) => ({ label: c.name, value: c.id }))
+// 触发器宽度有限：两个以内全显示，再多就只留一个并补「+N」，完整名单在 title 里
+const triggerCategories = computed(() =>
+  activeCategories.value.length <= 2 ? activeCategories.value : activeCategories.value.slice(0, 1)
 );
+
+const triggerOverflowCount = computed(() =>
+  Math.max(0, activeCategories.value.length - triggerCategories.value.length)
+);
+
+// 两个标签同显时各让一半宽度，避免第二个被裁掉
+const triggerTagMaxWidth = computed(() => (triggerCategories.value.length > 1 ? 84 : 120));
+
+const activeCategoryNames = computed(() =>
+  activeCategories.value.map((c) => c.name).join(', ')
+);
+
+const categoryTagTitle = (category) =>
+  `${category.name} · ${t('commonApp.skill.category.categoryCount', { count: category.skillDirs.length })}`;
 
 const categoryFailureText = (applied) =>
   (applied?.failed || [])
@@ -555,29 +571,83 @@ onBeforeUnmount(() => {
     <div class="section-header">
       <span class="skill-tip">{{ t('commonApp.skill.tipPrefix') }}<span class="hint-link" @click="openCommonSkillsDir">~/.agents/skills</span>{{ t('commonApp.skill.tipSuffix') }}</span>
       <Space size="small">
-        <!-- 分类多选：点标签把分类加入 / 移出当前选择，与管理同一行 -->
-        <div v-if="categories.length" class="skill-category-tags">
-          <Tag
-            v-for="category in categories"
-            :key="category.id"
-            class="skill-category-tag"
-            :theme="activeCategoryIds.includes(category.id) ? 'primary' : 'default'"
-            :variant="activeCategoryIds.includes(category.id) ? 'light' : 'outline'"
-            size="small"
-            :title="t('commonApp.skill.category.tagHint', { count: category.skillDirs.length })"
-            @click="toggleActiveCategory(category.id)"
+        <!-- 分类多选：输入框显示已选分类，展开后平铺展示全部标签，点标签加入 / 移出 -->
+        <Popup
+          v-if="categories.length"
+          v-model:visible="showCategoryPanel"
+          trigger="click"
+          placement="bottom-left"
+          :destroy-on-close="false"
+          overlay-inner-class-name="skill-category-panel"
+          :overlay-inner-style="{ padding: '12px' }"
+        >
+          <div
+            class="skill-category-trigger"
+            :class="{ 'is-open': showCategoryPanel, 'has-selection': activeCategories.length > 0 }"
+            :title="activeCategoryNames"
           >
-            {{ category.name }}
-          </Tag>
-          <Button
-            v-if="categoriesEnabled"
-            size="small"
-            variant="text"
-            @click="clearActiveCategories"
-          >
-            {{ t('commonApp.skill.category.clearActive') }}
-          </Button>
-        </div>
+            <span v-if="!activeCategories.length" class="skill-category-placeholder">
+              {{ t('commonApp.skill.category.placeholder') }}
+            </span>
+            <div v-else class="skill-category-trigger-tags">
+              <Tag
+                v-for="category in triggerCategories"
+                :key="category.id"
+                class="skill-category-tag"
+                theme="success"
+                variant="light-outline"
+                size="small"
+                :max-width="triggerTagMaxWidth"
+                :title="categoryTagTitle(category)"
+              >
+                {{ category.name }}
+              </Tag>
+              <Tag
+                v-if="triggerOverflowCount"
+                class="skill-category-tag is-overflow"
+                theme="default"
+                variant="light"
+                size="small"
+              >
+                +{{ triggerOverflowCount }}
+              </Tag>
+            </div>
+            <ChevronDownIcon
+              class="skill-category-chevron"
+              :class="{ 'is-open': showCategoryPanel }"
+              size="16px"
+            />
+          </div>
+
+          <template #content>
+            <div class="skill-category-panel-head">
+              <span>{{ t('commonApp.skill.category.panelTitle', { count: activeCategories.length }) }}</span>
+              <Button
+                v-if="categoriesEnabled && activeCategories.length"
+                size="small"
+                variant="text"
+                @click="clearActiveCategories"
+              >
+                {{ t('commonApp.skill.category.clearActive') }}
+              </Button>
+            </div>
+            <div class="skill-category-panel-tags">
+              <Tag
+                v-for="category in categories"
+                :key="category.id"
+                class="skill-category-option"
+                :class="{ 'is-active': activeCategoryIds.includes(category.id) }"
+                :theme="activeCategoryIds.includes(category.id) ? 'success' : 'default'"
+                :variant="activeCategoryIds.includes(category.id) ? 'light-outline' : 'outline'"
+                size="small"
+                :title="t('commonApp.skill.category.tagHint', { count: category.skillDirs.length })"
+                @click="toggleActiveCategory(category.id)"
+              >
+                {{ category.name }}
+              </Tag>
+            </div>
+          </template>
+        </Popup>
         <Button size="small" variant="outline" @click="openCategoryManager">
           <template #icon><SettingIcon /></template>
           {{ t('commonApp.skill.category.manage') }}

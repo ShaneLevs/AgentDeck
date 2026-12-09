@@ -4,7 +4,7 @@
 //   2. 多选分类 = 并集生效：绑定的启用、未绑定的移入 .disabled；空选择不限制
 //   3. 逐个启停只改本次并集（extra / excluded），不写回分类绑定
 //   4. 删除 Skill 从分类与临时增删里清理
-//   5. 分类指令动态注册（cmds 仅中文，含分类与旧「场景」别名），最后一个删除后移除
+//   5. 分类指令动态注册（cmds 仅中文，只有「分类：」；最后一个删除后移除）
 //   6. 绑定但未安装的 Skill 记入 missing
 //   7. 旧版「场景」文档迁移成「选中该分类」
 // 放在 tests/ 而非 public/：public 下文件会被 Vite 原样复制进 dist 随插件打包。
@@ -63,7 +63,16 @@ global.window = {
 }
 
 const common = require('../public/preload/services/common')
-require('../public/preload/services/commands')
+const commands = require('../public/preload/services/commands')
+
+// 模拟升级：旧版本给同一个 code 注册了「分类：<名>」+「场景：<名>」两条指令
+const seedLegacySceneFeature = () => {
+  features.set('switchSkillScene', {
+    code: 'switchSkillScene',
+    explain: 'old',
+    cmds: ['分类：写作', '场景：写作', '分类：前端', '场景：前端'],
+  })
+}
 
 let passed = 0
 let failed = 0
@@ -91,7 +100,7 @@ ok(common.getSkillCategories().categories.length === 2, '分类列表有 2 条')
 const feature = categoryFeature()
 ok(!!feature, '注册了分类指令')
 ok(feature && feature.cmds.includes('分类：写作'), '指令含中文分类名')
-ok(feature && feature.cmds.includes('场景：写作'), '旧「场景」搜索词保留为别名')
+ok(feature && feature.cmds.every((cmd) => !String(cmd).startsWith('场景：')), '不再注册旧「场景」别名')
 ok(feature && !feature.cmds.some((cmd) => /^Category:/i.test(cmd)), '不再注册英文分类名')
 
 console.log('\n3. 单选一个分类只启用它绑定的 Skill')
@@ -120,6 +129,21 @@ const relaxed = common.getSkillCategories()
 ok(relaxed.activeIds.length === 0, 'activeIds 清空')
 ok(relaxed.enabled === false, '回到不限制模式')
 ok(enabled('alpha') && enabled('beta') && disabled('gamma') && disabled('delta'), '目录状态保持不变')
+
+console.log('\n6b. 升级后重放指令：旧版残留的「场景：」别名被整体清掉')
+seedLegacySceneFeature()
+ok(categoryFeature().cmds.includes('场景：写作'), '先模拟旧版残留指令')
+commands.syncSkillCategoryFeature()
+const upgradedFeature = categoryFeature()
+ok(upgradedFeature && upgradedFeature.cmds.includes('分类：写作'), '重放后保留「分类：」指令')
+ok(
+  upgradedFeature && upgradedFeature.cmds.every((cmd) => !String(cmd).startsWith('场景：')),
+  '重放后不再出现「场景：」指令',
+)
+ok(
+  upgradedFeature && upgradedFeature.cmds.length === common.getSkillCategories().categories.length,
+  '每个分类只注册一条指令',
+)
 
 console.log('\n7. 逐个启停只改本次并集，不写回分类绑定')
 common.setActiveSkillCategories([writingId, frontendId])
