@@ -63,11 +63,11 @@
         "invalidSkillName": "The skill name contains unsupported characters and cannot be installed through npx"
       }
     },
-    "skillScene": {
-      "notFound": "Scene not found",
-      "nameRequired": "Scene name is required",
-      "nameInvalid": "Scene names cannot contain a colon or use \"Off\" / \"Manual\"",
-      "nameDuplicate": "A scene named \"{name}\" already exists"
+    "skillCategory": {
+      "notFound": "Category not found",
+      "nameRequired": "Category name is required",
+      "nameInvalid": "Category names cannot contain a colon or use \"Off\" / \"Manual\" / \"All\" / \"None\"",
+      "nameDuplicate": "A category named \"{name}\" already exists"
     },
     "mcp": {
       "notFound": "MCP config not found",

@@ -668,69 +668,140 @@ const getLocalMcpServers = () => {
 
 const getDisabledSkillsDir = () => disabledSkillsDir(COMMON_SKILLS_DIR());
 
-// ==================== Skill 场景（按用途绑定一组 Skill） ====================
-// 场景是「当前只启用这些 Skill」的白名单：切换场景时把绑定内的目录移回
-// ~/.agents/skills，把其余 Skill 移进 ~/.agents/.disabled/（复用上面的物理启停机制）。
-// 场景与当前场景按机器隔离（agentdeck_skill_scenes_<nativeId>）：
+// ==================== Skill 分类（按用途分组 Skill） ====================
+// 分类是「用途分组」而不是互斥的场景：用户可以同时勾选多个分类，
+// 生效的是所有已选分类的并集——绑定的 Skill 全部启用，其余移入 ~/.agents/.disabled/
+// （复用上面的物理启停机制）。这样「两个场景只差一两个 Skill」不必再各建一份。
+// 分类与选择状态按机器隔离（agentdeck_skill_categories_<nativeId>）：
 // 同一账号不同机器安装的 Skill 不同，绑定关系不应互相覆盖。
-// activeId 为空 = 手动模式（不限制），此时启停完全由用户逐项控制。
-const DOC_SKILL_SCENES = "agentdeck_skill_scenes";
-const RESERVED_SCENE_NAMES = new Set(["关闭", "手动", "off", "manual"]);
+// enabled=false = 未启用任何分类（不限制），此时启停完全由用户逐项控制。
+const DOC_SKILL_CATEGORIES = "agentdeck_skill_categories";
+// 3.0 及以前叫「场景」：一条互斥的 activeId。首次读取时按原场绑定就地转成
+// 「选中该分类」的一条记录，旧文档保留不删，回退旧版时仍可用。
+const LEGACY_DOC_SKILL_SCENES = "agentdeck_skill_scenes";
+const RESERVED_CATEGORY_NAMES = new Set([
+  "关闭", "手动", "off", "manual", "全部", "无", "all", "none",
+]);
 
-const skillScenesDocId = () =>
-  `${DOC_SKILL_SCENES}_${db.getNativeId() || ""}`;
+const skillCategoriesDocId = () =>
+  `${DOC_SKILL_CATEGORIES}_${db.getNativeId() || ""}`;
 
-const normalizeSkillScenes = (data) => {
-  const list = data && Array.isArray(data.scenes) ? data.scenes : [];
-  const scenes = list
+const legacySkillScenesDocId = () =>
+  `${LEGACY_DOC_SKILL_SCENES}_${db.getNativeId() || ""}`;
+
+const uniqueStringList = (list) => [
+  ...new Set((Array.isArray(list) ? list : []).filter((n) => typeof n === "string" && n)),
+];
+
+const normalizeSkillCategories = (data) => {
+  const list = data && Array.isArray(data.categories) ? data.categories : [];
+  const categories = list
     .filter((s) => s && typeof s === "object" && s.id && s.name)
     .map((s) => ({
       id: String(s.id),
       name: String(s.name),
-      skillDirs: [
-        ...new Set(
-          (Array.isArray(s.skillDirs) ? s.skillDirs : []).filter(
-            (n) => typeof n === "string" && n,
-          ),
-        ),
-      ],
+      skillDirs: uniqueStringList(s.skillDirs),
       updatedAt: Number(s.updatedAt) || 0,
     }));
-  let activeId = data && typeof data.activeId === "string" ? data.activeId : "";
-  if (activeId && !scenes.some((s) => s.id === activeId)) activeId = "";
-  return { scenes, activeId };
+  const known = new Set(categories.map((s) => s.id));
+  let activeIds = uniqueStringList(data && data.activeIds).filter((id) => known.has(id));
+  const enabled = !!data && data.enabled === true && activeIds.length > 0;
+  // 临时增删：仅在分类模式下有效；这些 Skill 从并集里加上或去掉，不写回分类绑定
+  const extraSkillDirs = uniqueStringList(data && data.extraSkillDirs);
+  const excludedSkillDirs = uniqueStringList(data && data.excludedSkillDirs);
+  return {
+    categories,
+    activeIds,
+    enabled,
+    extraSkillDirs,
+    excludedSkillDirs,
+  };
 };
 
-const getSkillScenes = () =>
-  normalizeSkillScenes(readDoc(skillScenesDocId(), null));
-
-const writeSkillScenes = (scenes, activeId) =>
-  writeDoc(skillScenesDocId(), { scenes, activeId: activeId || "" });
-
-// 场景增删改后重注册 uTools 指令（一条功能指令承载全部场景名，payload 即命中的文案）。
-// 惰性 require 避免 common ↔ commands 的顶层循环依赖。
-const syncSkillSceneCommands = () => {
-  try {
-    require("./commands").syncSkillSceneFeature();
-  } catch (e) {
-    console.error("[skill-scene] 同步指令失败", e);
+// 生效的 Skill 并集 =（已选分类并集 + 临时增加）− 临时排除
+const desiredSkillDirs = (state) => {
+  const set = new Set();
+  if (!state.enabled) return set;
+  for (const id of state.activeIds) {
+    const category = state.categories.find((c) => c.id === id);
+    if (category) category.skillDirs.forEach((n) => set.add(n));
   }
+  state.extraSkillDirs.forEach((n) => set.add(n));
+  for (const n of state.excludedSkillDirs) set.delete(n);
+  return set;
 };
 
-const newSkillSceneId = () =>
-  `scene_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+// 旧版「场景」文档一次性迁移：只在新文档完全不存在时执行，并把结果写回，
+// 之后一律以新文档为准——否则「全部取消」会在下次读取时被旧场景的 activeId 覆盖。
+// 旧文档保留不删，回退旧版时仍可用。
+const migrateLegacySkillScenes = () => {
+  const raw = readDoc(skillCategoriesDocId(), null);
+  if (raw) return normalizeSkillCategories(raw);
 
-const normalizeSkillSceneName = (name, scenes, selfId) => {
+  const legacy = readDoc(legacySkillScenesDocId(), null);
+  const oldScenes = legacy && Array.isArray(legacy.scenes) ? legacy.scenes : [];
+  const oldActiveId = legacy && typeof legacy.activeId === "string" ? legacy.activeId : "";
+  if (!oldScenes.length) return normalizeSkillCategories(null);
+
+  const categories = oldScenes
+    .filter((s) => s && typeof s === "object" && s.id && s.name)
+    .map((s) => ({
+      id: String(s.id),
+      name: String(s.name),
+      skillDirs: uniqueStringList(s.skillDirs),
+      updatedAt: Number(s.updatedAt) || 0,
+    }));
+  const activeIds = oldActiveId && categories.some((c) => c.id === oldActiveId) ? [oldActiveId] : [];
+  const state = normalizeSkillCategories({
+    categories,
+    activeIds,
+    enabled: !!oldActiveId && activeIds.length > 0,
+  });
+  writeDoc(skillCategoriesDocId(), {
+    categories: state.categories,
+    activeIds: state.activeIds,
+    enabled: state.enabled,
+    extraSkillDirs: [],
+    excludedSkillDirs: [],
+  });
+  return state;
+};
+
+const getSkillCategories = () => migrateLegacySkillScenes();
+
+const writeSkillCategories = (state, applied = null) => {
+  const data = {
+    categories: state.categories || [],
+    activeIds: state.enabled ? state.activeIds || [] : [],
+    enabled: !!state.enabled,
+    extraSkillDirs: state.enabled ? state.extraSkillDirs || [] : [],
+    excludedSkillDirs: state.enabled ? state.excludedSkillDirs || [] : [],
+  };
+  writeDoc(skillCategoriesDocId(), data);
+  // 分类增删改后重注册 uTools 指令（一条功能指令承载全部分类名，payload 即命中的文案）。
+  // 惰性 require 避免 common ↔ commands 的顶层循环依赖。
+  try {
+    require("./commands").syncSkillCategoryFeature();
+  } catch (e) {
+    console.error("[skill-category] 同步指令失败", e);
+  }
+  return applied;
+};
+
+const newSkillCategoryId = () =>
+  `cat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+
+const normalizeSkillCategoryName = (name, categories, selfId) => {
   const trimmed = String(name || "").trim();
-  if (!trimmed) throw new Error(t("service.skillScene.nameRequired"));
-  if (/[:：\r\n]/.test(trimmed) || RESERVED_SCENE_NAMES.has(trimmed.toLowerCase()))
-    throw new Error(t("service.skillScene.nameInvalid"));
+  if (!trimmed) throw new Error(t("service.skillCategory.nameRequired"));
+  if (/[:：\r\n]/.test(trimmed) || RESERVED_CATEGORY_NAMES.has(trimmed.toLowerCase()))
+    throw new Error(t("service.skillCategory.nameInvalid"));
   if (
-    scenes.some(
+    categories.some(
       (s) => s.id !== selfId && s.name.toLowerCase() === trimmed.toLowerCase(),
     )
   )
-    throw new Error(t("service.skillScene.nameDuplicate", { name: trimmed }));
+    throw new Error(t("service.skillCategory.nameDuplicate", { name: trimmed }));
   return trimmed;
 };
 
@@ -754,12 +825,11 @@ const readSkillDirNames = () => {
   };
 };
 
-// 让目录状态与场景绑定一致：绑定的启用，未绑定的禁用。
-// 不存在的绑定项记入 missing（例如场景先建好、Skill 后安装），下次切换/安装后自动补上。
-const applySkillSceneDirs = (scene) => {
+// 让目录状态与生效并集一致：并集内的启用，其余禁用。
+// 不存在的绑定项记入 missing（例如分类先建好、Skill 后安装），下次应用/安装后自动补上。
+const applySkillDirSet = (desired) => {
   const root = COMMON_SKILLS_DIR();
   const disabledDir = getDisabledSkillsDir();
-  const desired = new Set(scene.skillDirs);
   const { enabled: enabledNames, disabled: disabledNames } = readSkillDirNames();
   const enabled = [];
   const disabled = [];
@@ -779,7 +849,7 @@ const applySkillSceneDirs = (scene) => {
     }
   }
 
-  for (const name of scene.skillDirs) {
+  for (const name of desired) {
     if (enabledNames.has(name)) {
       if (!enabled.includes(name)) enabled.push(name);
       continue;
@@ -799,102 +869,124 @@ const applySkillSceneDirs = (scene) => {
   return { enabled, disabled, missing, failed };
 };
 
-const enforceActiveSkillScene = () => {
-  const doc = getSkillScenes();
-  if (!doc.activeId) return null;
-  const scene = doc.scenes.find((s) => s.id === doc.activeId);
-  if (!scene) {
-    writeSkillScenes(doc.scenes, "");
+const applySkillCategories = (state) =>
+  state.enabled ? applySkillDirSet(desiredSkillDirs(state)) : null;
+
+// 装载 / 每次进入时重放一次，防止外部安装或手动移动目录绕过并集
+const enforceActiveSkillCategories = () => {
+  const state = getSkillCategories();
+  if (!state.enabled) return null;
+  if (!state.activeIds.length) {
+    writeSkillCategories({ ...state, enabled: false });
     return null;
   }
-  return applySkillSceneDirs(scene);
+  return applySkillCategories(state);
 };
 
-// 手动勾选时同步当前场景的绑定，避免「刚启用的 Skill 下次切场景又被关掉」
-const updateActiveSceneBinding = (skillName, enabled) => {
-  const doc = getSkillScenes();
-  if (!doc.activeId) return;
-  const scene = doc.scenes.find((s) => s.id === doc.activeId);
-  if (!scene) return;
-  const has = scene.skillDirs.includes(skillName);
-  if (enabled && !has) scene.skillDirs.push(skillName);
-  if (!enabled && has)
-    scene.skillDirs = scene.skillDirs.filter((n) => n !== skillName);
-  scene.updatedAt = Date.now();
-  writeSkillScenes(doc.scenes, doc.activeId);
+// 逐个启停时的临时增删：分类模式下，改动只作用于本次并集（extra / excluded），
+// 不写回分类绑定——否则「去掉一个 Skill」就得整份复制分类，正是要解决的问题。
+const updateActiveSkillOverrides = (skillName, enabled) => {
+  const state = getSkillCategories();
+  if (!state.enabled) return;
+  const inUnion = desiredSkillDirs(state).has(skillName);
+  const extra = new Set(state.extraSkillDirs);
+  const excluded = new Set(state.excludedSkillDirs);
+  if (enabled) excluded.delete(skillName);
+  else extra.delete(skillName);
+  if (enabled !== inUnion) {
+    if (enabled) extra.add(skillName);
+    else excluded.add(skillName);
+  }
+  writeSkillCategories({ ...state, extraSkillDirs: [...extra], excludedSkillDirs: [...excluded] });
 };
 
-const removeSkillFromScenes = (skillName) => {
-  const doc = getSkillScenes();
+const removeSkillFromCategories = (skillName) => {
+  const state = getSkillCategories();
   let dirty = false;
-  for (const scene of doc.scenes) {
-    if (!scene.skillDirs.includes(skillName)) continue;
-    scene.skillDirs = scene.skillDirs.filter((n) => n !== skillName);
-    scene.updatedAt = Date.now();
+  for (const category of state.categories) {
+    if (!category.skillDirs.includes(skillName)) continue;
+    category.skillDirs = category.skillDirs.filter((n) => n !== skillName);
+    category.updatedAt = Date.now();
     dirty = true;
   }
-  if (dirty) writeSkillScenes(doc.scenes, doc.activeId);
+  if (state.extraSkillDirs.includes(skillName) || state.excludedSkillDirs.includes(skillName))
+    dirty = true;
+  if (!dirty) return;
+  writeSkillCategories({
+    ...state,
+    extraSkillDirs: state.extraSkillDirs.filter((n) => n !== skillName),
+    excludedSkillDirs: state.excludedSkillDirs.filter((n) => n !== skillName),
+  });
 };
 
-// 新建或更新场景；id 为空表示新建。更新的是当前场景时立即重新生效。
-const saveSkillScene = (scene) => {
-  const doc = getSkillScenes();
-  const id = scene && scene.id ? String(scene.id) : newSkillSceneId();
-  const existing = doc.scenes.find((s) => s.id === id);
-  const name = normalizeSkillSceneName(scene && scene.name, doc.scenes, id);
+// 新建或更新分类；id 为空表示新建。若该分类在已选集合里，保存后立即重新生效。
+const saveSkillCategory = (category) => {
+  const state = getSkillCategories();
+  const id = category && category.id ? String(category.id) : newSkillCategoryId();
+  const existing = state.categories.find((s) => s.id === id);
+  const name = normalizeSkillCategoryName(category && category.name, state.categories, id);
   const entry = {
     id,
     name,
-    skillDirs: [
-      ...new Set(
-        (scene && Array.isArray(scene.skillDirs) ? scene.skillDirs : []).filter(
-          (n) => typeof n === "string" && n,
-        ),
-      ),
-    ],
+    skillDirs: uniqueStringList(category && category.skillDirs),
     updatedAt: Date.now(),
   };
-  const scenes = existing
-    ? doc.scenes.map((s) => (s.id === id ? entry : s))
-    : [...doc.scenes, entry];
-  writeSkillScenes(scenes, doc.activeId);
-  const applied = doc.activeId === id ? applySkillSceneDirs(entry) : null;
-  syncSkillSceneCommands();
-  return { scene: entry, activeId: doc.activeId, applied };
+  const categories = existing
+    ? state.categories.map((s) => (s.id === id ? entry : s))
+    : [...state.categories, entry];
+  // 该分类带来的 Skill 进了并集，本次临时增删里同名项作废，避免「显示启用但被排除」
+  const extraSkillDirs = state.extraSkillDirs.filter(
+    (n) => !(state.enabled && state.activeIds.includes(id) && entry.skillDirs.includes(n)),
+  );
+  const excludedSkillDirs = state.excludedSkillDirs.filter(
+    (n) => !(state.enabled && state.activeIds.includes(id) && entry.skillDirs.includes(n)),
+  );
+  const next = { ...state, categories, extraSkillDirs, excludedSkillDirs };
+  const applied = state.enabled && state.activeIds.includes(id)
+    ? applySkillCategories(next)
+    : null;
+  writeSkillCategories(next, applied);
+  return { category: entry, activeIds: next.enabled ? next.activeIds : [], applied };
 };
 
-const deleteSkillScene = (id) => {
-  const doc = getSkillScenes();
-  const scenes = doc.scenes.filter((s) => s.id !== id);
-  if (scenes.length === doc.scenes.length)
-    throw new Error(t("service.skillScene.notFound"));
-  // 删除当前场景只回到手动模式，不恢复/禁用任何 Skill
-  writeSkillScenes(scenes, doc.activeId === id ? "" : doc.activeId);
-  syncSkillSceneCommands();
-  return { success: true, activeId: doc.activeId === id ? "" : doc.activeId };
+const deleteSkillCategory = (id) => {
+  const state = getSkillCategories();
+  const categories = state.categories.filter((s) => s.id !== id);
+  if (categories.length === state.categories.length)
+    throw new Error(t("service.skillCategory.notFound"));
+  // 删掉的正是已选项：并集随之缩小，立即重放；一个都不剩时回到不限制模式
+  const activeIds = state.activeIds.filter((n) => n !== id);
+  const enabled = state.enabled && activeIds.length > 0;
+  const next = { ...state, categories, activeIds, enabled };
+  const applied = enabled ? applySkillCategories(next) : null;
+  writeSkillCategories(next, applied);
+  return { success: true, activeIds, enabled, applied };
 };
 
-// 切换场景：id 为空 = 手动模式（只清 activeId，不动目录）
-const switchSkillScene = (id) => {
-  const doc = getSkillScenes();
-  if (!id) {
-    writeSkillScenes(doc.scenes, "");
-    syncSkillSceneCommands();
-    return { success: true, activeId: "", applied: null };
-  }
-  const scene = doc.scenes.find((s) => s.id === id);
-  if (!scene) throw new Error(t("service.skillScene.notFound"));
-  writeSkillScenes(doc.scenes, id);
-  const applied = applySkillSceneDirs(scene);
-  syncSkillSceneCommands();
-  return { success: true, activeId: id, applied };
+// 设置已选分类：多选，并集生效；传空数组 = 不限制（只清选择，不动目录）
+const setActiveSkillCategories = (ids) => {
+  const state = getSkillCategories();
+  const known = new Set(state.categories.map((s) => s.id));
+  const activeIds = uniqueStringList(ids).filter((id) => known.has(id));
+  const enabled = activeIds.length > 0;
+  const next = {
+    ...state,
+    activeIds,
+    enabled,
+    extraSkillDirs: [],
+    excludedSkillDirs: [],
+  };
+  // 从分类模式切到不限制：不动目录（和以前切回手动模式语义一致）
+  const applied = enabled ? applySkillCategories(next) : null;
+  writeSkillCategories(next, applied);
+  return { success: true, activeIds, enabled, applied };
 };
 
 // 设置通用 Skill 启用/禁用（物理移动目录到 ~/.agents/.disabled / 移回）
 const setCommonSkillEnabled = (skillName, enabled) => {
   if (!skillName) return { success: false, error: t("service.skill.nameRequired") };
   const result = setSkillEnabled(COMMON_SKILLS_DIR(), skillName, enabled);
-  if (result.success) updateActiveSceneBinding(skillName, enabled);
+  if (result.success) updateActiveSkillOverrides(skillName, enabled);
   return result;
 };
 
@@ -915,7 +1007,7 @@ const deleteCommonSkill = (skillName) => {
     if (!found) return { success: false, error: t("service.skill.dirMissing") };
     // 软链接只删链接本身，不动源目录
     rmEntry(found.path, { root: found.root });
-    removeSkillFromScenes(name);
+    removeSkillFromCategories(name);
     return { success: true };
   } catch (e) {
     return { success: false, error: e.message };
@@ -1073,9 +1165,9 @@ module.exports = {
   getCommonSkillsPath,
   setCommonSkillEnabled,
   deleteCommonSkill,
-  getSkillScenes,
-  saveSkillScene,
-  deleteSkillScene,
-  switchSkillScene,
-  enforceActiveSkillScene,
+  getSkillCategories,
+  saveSkillCategory,
+  deleteSkillCategory,
+  setActiveSkillCategories,
+  enforceActiveSkillCategories,
 };

@@ -62,7 +62,7 @@ const EXPLAINS = {
   grokConfig: "Grok Build（xAI 官方 CLI）模型 / MCP / Skill 配置管理工具",
   clineConfig: "Cline（CLI / 桌面版）供应商 / 模型 / MCP / Skill 配置管理工具",
   commandcodeConfig: "Command Code 模型 / MCP / Skill / Taste 配置管理工具",
-  switchSkillScene: "切换通用 Skill 场景（只启用该场景绑定的 Skill）",
+  switchSkillScene: "快速启用一组通用 Skill 分类",
 };
 
 const LABELS = {
@@ -317,40 +317,40 @@ function syncQuickPanelFeature() {
   }
 }
 
-// 通用 Skill 场景：一条动态功能指令承载全部场景名（text 指令命中时 payload 就是那条文案），
-// 用户搜索「场景：写作」即可切换；场景增删改后由 common.js 重新注册。
-// 不再提供「场景：关闭」（手动模式已从界面与指令里移除）。
-const SKILL_SCENE_FEATURE_CODE = "switchSkillScene";
+// 通用 Skill 分类：一条动态功能指令承载全部分类名（text 指令命中时 payload 就是那条文案），
+// 用户搜索「分类：写作」即可把该分类加入当前选择；分类增删改后由 common.js 重新注册。
+// 指令码沿用 switchSkillScene，老版本的搜索词（场景：<名>）在文末作为别名保留。
+const SKILL_CATEGORY_FEATURE_CODE = "switchSkillScene";
 
-function getSkillSceneFeature() {
-  let scenes = [];
+function getSkillCategoryFeature() {
+  let categories = [];
   try {
-    scenes = require("./common").getSkillScenes().scenes || [];
+    categories = require("./common").getSkillCategories().categories || [];
   } catch (e) {
-    console.error("[commands] 读取 Skill 场景失败:", e);
+    console.error("[commands] 读取 Skill 分类失败:", e);
   }
-  if (!scenes.length) return null;
+  if (!categories.length) return null;
   const cmds = [];
-  for (const scene of scenes) {
-    cmds.push(`场景：${scene.name}`);
+  for (const category of categories) {
+    cmds.push(`分类：${category.name}`, `场景：${category.name}`);
   }
   return {
-    code: SKILL_SCENE_FEATURE_CODE,
+    code: SKILL_CATEGORY_FEATURE_CODE,
     explain: EXPLAINS.switchSkillScene,
     icon: "gen.svg",
     cmds,
   };
 }
 
-// 重新注册场景指令：无场景时移除（避免搜索框里残留空指令）
-function syncSkillSceneFeature() {
+// 重新注册分类指令：无分类时移除（避免搜索框里残留空指令）
+function syncSkillCategoryFeature() {
   try {
-    const feature = getSkillSceneFeature();
+    const feature = getSkillCategoryFeature();
     if (feature) window.utools.setFeature(feature);
-    else window.utools.removeFeature(SKILL_SCENE_FEATURE_CODE);
+    else window.utools.removeFeature(SKILL_CATEGORY_FEATURE_CODE);
     return { ok: true, feature };
   } catch (e) {
-    console.error("[commands] 同步 Skill 场景指令失败:", e);
+    console.error("[commands] 同步 Skill 分类指令失败:", e);
     return { ok: false, error: String((e && e.message) || e) };
   }
 }
@@ -372,7 +372,7 @@ function initFromDb() {
       /* ignore */
     }
     const result = syncAgentCommands(visible);
-    syncSkillSceneFeature();
+    syncSkillCategoryFeature();
     return result;
   } catch (e) {
     console.error("[commands] initFromDb 失败:", e);
@@ -380,4 +380,4 @@ function initFromDb() {
   }
 }
 
-module.exports = { syncAgentCommands, syncSkillSceneFeature, syncQuickPanelFeature, initFromDb };
+module.exports = { syncAgentCommands, syncSkillCategoryFeature, syncQuickPanelFeature, initFromDb };

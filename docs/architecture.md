@@ -140,9 +140,9 @@ Claude:
         npx / node 缺失、命令超时或退出码非 0 都会带 CLI 输出尾部提示。
       目标目录已存在时先返回 exists，弹窗确认后再以 overwrite 重跑（CLI 的 --copy 会清目录重建）。
         安装后校验 ~/.agents/skills/<名>/SKILL.md；命令没带 --skill 时用安装前后新增的目录兜底，
-        随后执行当前场景白名单（未绑定则移入 .disabled）。
+        随后执行当前分类并集（不在并集内则移入 .disabled）。
       CLI 自身会在 ~/.agents/.skill-lock.json 记录安装来源，这是官方行为，应用不读写它。
-    Skill 场景 → 本机档 agentdeck_skill_scenes_<nativeId> = { scenes: [{ id, name, skillDirs }], activeId }；切换场景把绑定目录移回 ~/.agents/skills、其余移入 ~/.agents/.disabled/；activeId 为空 = 未启用场景（删除当前场景 / 旧数据的兜底，界面不再提供手动入口）。装载 / 每次进入时重放一次生效场景（外部安装或手动移动目录不会绕过白名单）。逐个勾选 Skill 会同步当前场景绑定，删除 Skill 从所有场景清理；绑定但未安装的目录记入返回值的 missing，安装完成后按场景补启用。场景名不允许冒号与「关闭」「手动」。uTools 指令 switchSkillScene 的 cmds 由场景名动态生成（场景：<名>，不再有「场景：关闭」；uTools 指令统一中文，不做英文适配），桌面托盘弹窗用标签按钮展示场景并高亮当前生效项
+    Skill 分类 → 本机档 agentdeck_skill_categories_<nativeId> = { categories: [{ id, name, skillDirs }], activeIds[], enabled, extraSkillDirs[], excludedSkillDirs[] }。分类是「用途分组」而不是互斥场景：可多选，生效的是已选分类的并集——并集内移回 ~/.agents/skills、其余移入 ~/.agents/.disabled/。activeIds 为空 / enabled=false = 不限制（界面不提供手动入口，靠逐个启停控制）。装载 / 每次进入时重放一次生效并集（外部安装或手动移动目录不会绕过）。分类模式下逐个启停只改本次并集：额外启用的记入 extraSkillDirs、临时排除的记入 excludedSkillDirs，不写回分类绑定（避免「只差一个 Skill 就得复制整份分类」）；重新选择分类会清空临时增删。删除分类若它已被选中，并集随之缩小并立即重放；删除 Skill 从所有分类与临时增删里清理；绑定但未安装的记入返回值 missing，安装完成后按并集补启用。分类名不允许冒号与「关闭」「手动」「全部」「无」。uTools 指令 switchSkillScene 的 cmds 由分类名动态生成（分类：<名>，另保留旧版「场景：<名>」别名；uTools 指令统一中文，不做英文适配），命中时把该分类加入当前选择。桌面托盘弹窗用标签按钮多选分类、高亮已选。3.0 及以前的 agentdeck_skill_scenes_<nativeId>（互斥 activeId）由 getSkillCategories 惰性迁移成「选中该分类」，旧文档保留不删。
   协议类型：OpenAI Chat Completions / OpenAI Responses / Anthropic Messages / Google Generative AI
   模型主数据字段（agentdeck_common_providers.providers[].models[]，均为可选、旧档缺字段按默认值消费）：
     id / name / contextWindow / maxTokens
@@ -695,7 +695,7 @@ dotfiles / chezmoi 管理、外部目录共享），直接 `isDirectory()` 会�
 - 启停移动的是条目本身（软链只动链接），不复制、不动源目录；跨卷 `EXDEV` 时退化为复制后删源——已在测试里锁住。
 - 断链（指向已不存在的目标）不显示、也不让整轮扫描失败。
 
-当前已改造的扫描点：`common.js`（通用 Skill + 场景绑定）、`skills.js`（Claude 全局/项目级）、`opencode.js`、
+当前已改造的扫描点：`common.js`（通用 Skill + 分类绑定）、`skills.js`（Claude 全局/项目级）、`opencode.js`、
 `grok.js`、`cline.js`、`command-code.js`、`plugins.js`（插件组件发现）、`pi-package-detail.js`（pi 包资源）、
 `skills-install.js`（安装时递归找 SKILL.md）。冒烟测试：`tests/smoke-symlink-skill.cjs`。
 

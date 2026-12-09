@@ -49,7 +49,7 @@ Some of Shared config travels with uTools data sync; some stays local:
 | Claude Code config sets | Yes, minus keys |
 | Group order, custom env field names | Yes |
 | MCP toggles and locations on this machine | No |
-| Skill scenes, agent visibility, language, appearance | No |
+| Skill categories, agent visibility, language, appearance | No |
 | Gateway config and stats | No |
 | Subscriptions and credentials | No |
 

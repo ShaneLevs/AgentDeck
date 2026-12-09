@@ -99,5 +99,5 @@ export const DEEP_LINK_ROUTES = [
   { route: "installCommonSkill", app: "common", tab: "skill", refKey: "commonSkillViewRef", method: "openInstallWithUrl" },
   { route: "installPiExtension", app: "pi", tab: "plugin", refKey: "piPluginViewRef", method: "installFromUrl" },
   { route: "installCommandCodeSkill", app: "commandcode", tab: "skill", refKey: "commandCodeSkillViewRef", method: "openInstallWithUrl" },
-  { route: "switchSkillScene", app: "common", tab: "skill", refKey: "commonSkillViewRef", method: "applySceneFromCommand" },
+  { route: "switchSkillScene", app: "common", tab: "skill", refKey: "commonSkillViewRef", method: "applyCategoryFromCommand" },
 ];

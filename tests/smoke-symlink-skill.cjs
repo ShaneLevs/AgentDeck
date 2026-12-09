@@ -190,16 +190,16 @@ console.log('\n4. 通用 Skill 启停只移动链接')
   )
 }
 
-console.log('\n5. 场景能绑定软链 Skill')
+console.log('\n5. 分类能绑定软链 Skill')
 {
-  const scene = common.saveSkillScene({ name: '挂载测试', skillDirs: ['ego-browser'] })
-  const applied = common.switchSkillScene(scene.scene.id)
-  ok(applied.applied.enabled.includes('ego-browser'), '场景启用软链 Skill')
-  ok(applied.applied.disabled.includes('shadcn'), '场景禁用未绑定的普通 Skill')
+  const category = common.saveSkillCategory({ name: '挂载测试', skillDirs: ['ego-browser'] })
+  const applied = common.setActiveSkillCategories([category.category.id])
+  ok(applied.applied.enabled.includes('ego-browser'), '分类启用软链 Skill')
+  ok(applied.applied.disabled.includes('shadcn'), '分类禁用未绑定的普通 Skill')
   ok(applied.applied.missing.length === 0, '没有 missing 项', JSON.stringify(applied.applied.missing))
-  ok(fs.existsSync(path.join(commonMounted.src, 'SKILL.md')), '切场景后源目录仍完好')
-  common.deleteSkillScene(scene.scene.id)
-  ok(common.getSkillScenes().scenes.length === 0, '场景已清理')
+  ok(fs.existsSync(path.join(commonMounted.src, 'SKILL.md')), '切分类后源目录仍完好')
+  common.deleteSkillCategory(category.category.id)
+  ok(common.getSkillCategories().categories.length === 0, '分类已清理')
 }
 
 console.log('\n6. 删除软链 Skill 只删链接')

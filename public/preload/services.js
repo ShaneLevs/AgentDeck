@@ -456,11 +456,11 @@ window.services = {
   getCommonSkillsPath: common.getCommonSkillsPath,
   setCommonSkillEnabled: common.setCommonSkillEnabled,
   deleteCommonSkill: common.deleteCommonSkill,
-  // 通用 Skill 场景：按用途绑定一组 Skill，切换后只启用绑定的那些
-  getSkillScenes: common.getSkillScenes,
-  saveSkillScene: common.saveSkillScene,
-  deleteSkillScene: common.deleteSkillScene,
-  switchSkillScene: common.switchSkillScene,
+  // 通用 Skill 分类：按用途分组，可多选；生效的是已选分类的并集
+  getSkillCategories: common.getSkillCategories,
+  saveSkillCategory: common.saveSkillCategory,
+  deleteSkillCategory: common.deleteSkillCategory,
+  setActiveSkillCategories: common.setActiveSkillCategories,
   // 通用库 provider + model → 各 Agent 模型配置下发
   dispatchCommonModel: dispatch.dispatchCommonModel,
   // 自动网关：本地模型代理（配置 / 启停 / 状态 / 下发）
@@ -944,8 +944,8 @@ const syncLifecycle = () => {
   // 必须最先跑：把历史两代命名的文档 ID / 密文都迁移完，
   // 后面所有读库才是新 ID
   try { dbMigrate.migrateLegacyData(); } catch (e) { console.error("[db-migrate] 迁移失败", e); }
-  // 生效中的 Skill 场景在每次装载/进入时重新落实，防止外部安装/手动移动目录绕过白名单
-  try { common.enforceActiveSkillScene(); } catch (e) { console.error("[skill-scene] 应用生效场景失败", e); }
+  // 生效中的 Skill 分类在每次装载/进入时重新落实，防止外部安装/手动移动目录绕过并集
+  try { common.enforceActiveSkillCategories(); } catch (e) { console.error("[skill-category] 应用生效分类失败", e); }
   try { commands.initFromDb(); } catch (e) { console.error("[commands] 启停指令同步失败", e); }
   try { autoroute.startAutoRouteIfEnabled(); } catch (e) { console.error("[autoroute] 网关自启失败", e); }
   // 网关下发协议按 agent 能力 + 优先级决定；升级后把仍是旧协议的托管 agent 重建一次（刷新接管指纹）

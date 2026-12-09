@@ -82,7 +82,7 @@ The uTools build syncs a subset of documents through uTools data sync. Before sy
 
 When pulling from the cloud, an empty remote value never overwrites a local credential.
 
-Only portable config syncs: the provider and model inventory, the shared MCP master list, Claude config sets, group order and custom field names. Usage, gateway config, subscriptions, skill scenes, appearance, language and agent visibility stay local.
+Only portable config syncs: the provider and model inventory, the shared MCP master list, Claude config sets, group order and custom field names. Usage, gateway config, subscriptions, skill categories, appearance, language and agent visibility stay local.
 
 The desktop build does not participate in uTools sync.
 

@@ -1045,13 +1045,13 @@
   }
 
   /* ---------- Skill 场景（标签按钮，点哪个亮哪个） ---------- */
-  .scene-tags {
+  .category-tags {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
     padding: 1px 2px 2px;
   }
-  .scene-tag {
+  .category-tag {
     max-width: 100%;
     margin: 0;
     padding: 3px 9px 4px;
@@ -1072,9 +1072,9 @@
     appearance: none;
     transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
   }
-  .scene-tag:hover { background: var(--hover); color: var(--text); }
-  .scene-tag:active { background: var(--press); }
-  .scene-tag.on {
+  .category-tag:hover { background: var(--hover); color: var(--text); }
+  .category-tag:active { background: var(--press); }
+  .category-tag.on {
     background: var(--good-ring);
     border-color: transparent;
     color: var(--good);
@@ -1534,9 +1534,9 @@
         </div>
       </div>
 
-      <div class="section" id="scene-section" hidden>
-        <div class="section-head"><span id="scene-title"></span></div>
-        <div class="scene-tags" id="scenes"></div>
+      <div class="section" id="category-section" hidden>
+        <div class="section-head"><span id="category-title"></span></div>
+        <div class="category-tags" id="categories"></div>
       </div>
     </div>
 
@@ -1649,9 +1649,9 @@
   const mappingList = $('mapping-list')
   const addMappingButton = $('add-mapping')
   const mappingCount = $('mapping-count')
-  const sceneSection = $('scene-section')
-  const sceneTitle = $('scene-title')
-  const scenesEl = $('scenes')
+  const categorySection = $('category-section')
+  const categoryTitle = $('category-title')
+  const categoriesEl = $('categories')
   const usageTitleText = $('usage-title-text')
   const usageRange = $('usage-range')
   const usageDimEl = $('usage-dim')
@@ -1785,8 +1785,8 @@
   let lastEnabled = false
   let lastConfig = { enabled: false, port: 17877, selection: [], mode: 'direct', mappings: [] }
   let lastSubs = []
-  let lastScenes = { scenes: [], activeId: '' }
-  let sceneBusy = false
+  let lastCategories = { categories: [], activeIds: [], enabled: false }
+  let categoryBusy = false
   let restarting = false
   // sidecar 掉线后，迟到的刷新结果不能再把订阅区画回来
   let offline = false
@@ -1869,7 +1869,7 @@
     usageTitleText.textContent = t('tokenUsage')
     usageRange.textContent = ''
     modelSearch.placeholder = t('searchModels')
-    sceneTitle.textContent = t('skillScene')
+    categoryTitle.textContent = t('skillCategory')
     subsTitle.textContent = t('subscription')
     addMappingButton.textContent = t('addMapping')
     chartEmpty.textContent = t('usageEmpty')
@@ -1915,45 +1915,57 @@
     }
   }
 
-  // ---------- 渲染：Skill 场景 ----------
-  // 场景：标签按钮，当前生效的那个高亮；不再提供「手动（不限制）」入口。
-  // 没有生效场景（旧数据 / 删除当前场景）时没有标签高亮，点任意标签即可启用。
-  function renderScenes() {
-    const list = Array.isArray(lastScenes && lastScenes.scenes) ? lastScenes.scenes : []
-    const activeId = (lastScenes && lastScenes.activeId) || ''
-    sceneSection.hidden = list.length === 0
+  // ---------- 渲染：Skill 分类 ----------
+  // 分类：标签按钮，可多选；点一下把该分类加入 / 移出生效并集。
+  // 一个都没选 = 不限制（手动控制），所有标签都不高亮。
+  function renderCategories() {
+    const list = Array.isArray(lastCategories && lastCategories.categories) ? lastCategories.categories : []
+    const activeIds = Array.isArray(lastCategories && lastCategories.activeIds) ? lastCategories.activeIds : []
+    const active = new Set(activeIds)
+    categorySection.hidden = list.length === 0
     if (!list.length) {
-      scenesEl.innerHTML = ''
+      categoriesEl.innerHTML = ''
       return
     }
-    scenesEl.innerHTML = list.map((scene) => {
-      const id = String(scene.id || '')
-      const on = id === activeId
-      const count = (scene.skillDirs || []).length
+    categoriesEl.innerHTML = list.map((category) => {
+      const id = String(category.id || '')
+      const on = active.has(id)
+      const count = (category.skillDirs || []).length
       return (
-        '<button class="scene-tag' + (on ? ' on' : '') + '" type="button" data-scene="' + esc(id) + '"' +
-          ' title="' + esc(scene.name + ' · ' + t('skillSceneCount', { count })) + '">' +
-          esc(scene.name) +
+        '<button class="category-tag' + (on ? ' on' : '') + '" type="button" data-category="' + esc(id) + '"' +
+          ' title="' + esc(category.name + ' · ' + t('skillCategoryCount', { count })) + '">' +
+          esc(category.name) +
         '</button>'
       )
     }).join('')
   }
 
-  async function switchScene(id) {
-    if (!id || id === ((lastScenes && lastScenes.activeId) || '') || sceneBusy) return
-    sceneBusy = true
+  async function toggleCategory(id) {
+    if (!id || categoryBusy) return
+    const activeIds = Array.isArray(lastCategories && lastCategories.activeIds) ? lastCategories.activeIds : []
+    const set = new Set(activeIds)
+    if (set.has(id)) set.delete(id)
+    else set.add(id)
+    categoryBusy = true
     try {
-      await rpc('switchSkillScene', [id])
-      const data = await rpc('getSkillScenes')
-      lastScenes = data && Array.isArray(data.scenes) ? data : { scenes: [], activeId: '' }
-      renderScenes()
+      await rpc('setActiveSkillCategories', [[...set]])
+      const data = await rpc('getSkillCategories')
+      lastCategories = normalizeCategories(data)
+      renderCategories()
       reportHeight()
     } catch (error) {
-      diag('tray-scene', error)
+      diag('tray-category', error)
       toast(t('saveFailed'))
     } finally {
-      sceneBusy = false
+      categoryBusy = false
     }
+  }
+
+  function normalizeCategories(data) {
+    const list = data && Array.isArray(data.categories) ? data.categories : []
+    const known = new Set(list.map((c) => String(c.id || '')))
+    const activeIds = Array.isArray(data && data.activeIds) ? data.activeIds.filter((id) => known.has(String(id))) : []
+    return { categories: list, activeIds, enabled: !!(data && data.enabled && activeIds.length) }
   }
 
   // ---------- 渲染：统计 ----------
@@ -3008,8 +3020,8 @@
     renderStats(false)
     subsSection.hidden = true
     subsEl.innerHTML = ''
-    sceneSection.hidden = true
-    scenesEl.innerHTML = ''
+    categorySection.hidden = true
+    categoriesEl.innerHTML = ''
     modeSection.hidden = true
     chartWrap.hidden = true
     chartLegend.hidden = true
@@ -3055,7 +3067,7 @@
     let status
     let config
     let subs
-    let scenes
+    let categories
     let routes
     let usage
     try {
@@ -3065,14 +3077,14 @@
         rpc('getAutoRouteStatus'),
         rpc('readAutoRouteConfig'),
         rpc('getSubscriptionsTray'),
-        rpc('getSkillScenes'),
+        rpc('getSkillCategories'),
         rpc('getGatewayRouteOptions'),
         rpc('readCommonUsageForTray', [60]),
       ])
       status = results[0] || {}
       config = results[1] || {}
       subs = Array.isArray(results[2]) ? results[2] : []
-      scenes = results[3] || { scenes: [], activeId: '' }
+      categories = results[3] || { categories: [], activeIds: [], enabled: false }
       // 网关清单与用量都附带本次用到的品牌图标子集（{ providers | days, logos }）；
       // 兼容旧结构：直接返回数组时按空字典处理，页面照常渲染，只是没有图标。
       const routePayload = results[4] || {}
@@ -3122,10 +3134,10 @@
     }
 
     lastSubs = subs
-    lastScenes = scenes && Array.isArray(scenes.scenes) ? scenes : { scenes: [], activeId: '' }
+    lastCategories = normalizeCategories(categories)
     const historyTotal = (status.history && status.history.total) || {}
     const hasAny = requestsOf(historyTotal) > 0 || requestsOf(status.stats) > 0
-    renderScenes()
+    renderCategories()
     renderStats(hasAny || (enabled && running))
     renderGatewayConfig()
     renderSubs(subs)
@@ -3479,10 +3491,10 @@
     if (button) refreshSub(button.dataset.refresh)
   })
 
-  scenesEl.addEventListener('click', (event) => {
+  categoriesEl.addEventListener('click', (event) => {
     const target = event.target
-    const button = target && target.closest ? target.closest('[data-scene]') : null
-    if (button) switchScene(button.dataset.scene || '')
+    const button = target && target.closest ? target.closest('[data-category]') : null
+    if (button) toggleCategory(button.dataset.category || '')
   })
 
   chartPlot.addEventListener('mousemove', onChartMove)

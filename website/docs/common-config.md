@@ -22,7 +22,7 @@ title: 通用配置
 | 配置 | 供应商与模型主数据、批量编辑、导入导出、下发 | [供应商与模型](./providers) |
 | 网关 | 本地 HTTP 端点、直连与映射模式、网关统计 | [本地网关](./gateway) |
 | MCP | 跨应用共享的 MCP 主档，按机器镜像到本地 JSON | [MCP 管理](./mcp) |
-| Skill | `~/.agents/skills` 的 Skill、场景切换 | [Skill 与插件](./skills) |
+| Skill | `~/.agents/skills` 的 Skill、分类多选 | [Skill 与插件](./skills) |
 | 订阅 | 第三方订阅的额度查询 | [使用统计与订阅](./usage) |
 | 统计 | 合并所有 agent 的 Token 用量 | [使用统计与订阅](./usage) |
 
@@ -49,7 +49,7 @@ title: 通用配置
 | Claude Code 的配置方案 | 会同步（Key 除外） |
 | 分组顺序、自定义 env 字段名 | 会同步 |
 | MCP 在本机的启停与存放位置 | 只留本机 |
-| Skill 场景、Agent 显隐、语言、外观 | 只留本机 |
+| Skill 分类、Agent 显隐、语言、外观 | 只留本机 |
 | 网关配置与统计 | 只留本机 |
 | 订阅与凭证 | 只留本机 |
 

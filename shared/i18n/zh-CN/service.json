@@ -63,11 +63,11 @@
         "invalidSkillName": "Skill 名称包含不支持的字符，无法通过 npx 安装"
       }
     },
-    "skillScene": {
-      "notFound": "场景不存在",
-      "nameRequired": "场景名称不能为空",
-      "nameInvalid": "场景名称不能包含冒号，且不能使用「关闭」「手动」",
-      "nameDuplicate": "场景名称已存在：{name}"
+    "skillCategory": {
+      "notFound": "分类不存在",
+      "nameRequired": "分类名称不能为空",
+      "nameInvalid": "分类名称不能包含冒号，且不能使用「关闭」「手动」「全部」「无」",
+      "nameDuplicate": "分类名称已存在：{name}"
     },
     "mcp": {
       "notFound": "MCP 配置不存在",

@@ -4,7 +4,7 @@ import { ref, onMounted, onBeforeUnmount, computed, nextTick } from "vue";
 import { useI18n } from "vue-i18n";
 import {
   Empty, Dialog, Button, MessagePlugin, Switch, Popconfirm, Space, Tag, Tooltip,
-  Select, Input, Checkbox,
+  Input, Checkbox,
 } from "tdesign-vue-next";
 import {
   DownloadIcon, DeleteIcon, RefreshIcon, FolderOpen1Icon, SettingIcon, AddIcon,
@@ -20,7 +20,7 @@ const { t } = useI18n();
 // 通用 Skill：读取 ~/.agents/skills 目录下的 Skill（SKILL.md 元数据），
 // 支持从 SkillHub / 魔搭社区 通过链接安装（功能同 Claude Code，仅安装目录不同）。
 // 启停：物理移动到 ~/.agents/.disabled/（与 skills 目录同级，见 skill-disabled.js）；
-// 场景：按用途绑定一组 Skill，切换后只启用绑定的那些（见 preload/services/common.js）。
+// 分类：按用途把 Skill 分组，可多选；生效的是已选分类的并集（见 preload/services/common.js）。
 
 // 卡片上展示实际目录（停用项在 ~/.agents/.disabled 下），home 缩写为 ~
 const displayPath = (absPath) => {
@@ -89,13 +89,16 @@ const loading = ref(false);
 const showDetailDialog = ref(false);
 const selectedSkill = ref(null);
 
-// 场景：按用途绑定一组 Skill，切换后只启用绑定的那些（服务层物理移动 .disabled 目录）
-const scenes = ref([]);
-const activeSceneId = ref("");
-const showSceneManager = ref(false);
+// 分类：按用途把 Skill 分组，可以多选；生效的是已选分类的并集（服务层物理移动 .disabled 目录）
+const categories = ref([]);
+const activeCategoryIds = ref([]);
+const categoriesEnabled = ref(false);
+const extraSkillDirs = ref([]);
+const excludedSkillDirs = ref([]);
+const showCategoryManager = ref(false);
 const draft = ref(null);
-const pendingScene = ref(null);
-const editingSceneId = ref(null);
+const pendingCategory = ref(null);
+const editingCategoryId = ref(null);
 const editingName = ref("");
 let selectionBeforeNew = "";
 
@@ -110,105 +113,137 @@ const loadSkills = () => {
   setTimeout(() => { loading.value = false; }, 50);
 };
 
-const loadScenes = () => {
+const loadCategories = () => {
   try {
-    const data = window.services.getSkillScenes();
-    scenes.value = Array.isArray(data?.scenes) ? data.scenes : [];
-    activeSceneId.value = data?.activeId || "";
+    const data = window.services.getSkillCategories();
+    categories.value = Array.isArray(data?.categories) ? data.categories : [];
+    activeCategoryIds.value = Array.isArray(data?.activeIds) ? data.activeIds : [];
+    categoriesEnabled.value = !!data?.enabled;
+    extraSkillDirs.value = Array.isArray(data?.extraSkillDirs) ? data.extraSkillDirs : [];
+    excludedSkillDirs.value = Array.isArray(data?.excludedSkillDirs) ? data.excludedSkillDirs : [];
   } catch (e) {
-    console.error("加载 Skill 场景失败:", e);
-    scenes.value = [];
-    activeSceneId.value = "";
+    console.error("加载 Skill 分类失败:", e);
+    categories.value = [];
+    activeCategoryIds.value = [];
+    categoriesEnabled.value = false;
+    extraSkillDirs.value = [];
+    excludedSkillDirs.value = [];
   }
 };
 
 const loadAll = () => {
   loadSkills();
-  loadScenes();
+  loadCategories();
 };
 
 // 切回本页时自动刷新（页面用 v-show 保活，onMounted 不会再跑）
 const { autoRefreshing } = usePageRefresh("common", "skill", loadAll);
 
-const activeScene = computed(
-  () => scenes.value.find((s) => s.id === activeSceneId.value) || null
+const activeCategories = computed(() => {
+  const ids = new Set(activeCategoryIds.value);
+  return categories.value.filter((c) => ids.has(c.id));
+});
+
+const categoryOptions = computed(() =>
+  categories.value.map((c) => ({ label: c.name, value: c.id }))
 );
 
-const sceneOptions = computed(() =>
-  scenes.value.map((s) => ({ label: s.name, value: s.id }))
-);
-
-const sceneFailureText = (applied) =>
+const categoryFailureText = (applied) =>
   (applied?.failed || [])
     .map((f) => `${f.name} (${f.action}): ${f.error}`)
     .join('; ');
 
-const notifySceneResult = (result, scene) => {
+// applied 为 null 表示「不限制」（一个分类都没选），此时只提示选择状态，不操作目录
+const notifyCategoryResult = (result, { names = [], action = 'apply' } = {}) => {
   const applied = result?.applied;
-  if (!applied) return;
+  const label = names.join(' + ');
+  if (!applied) {
+    if (action === 'clear') MessagePlugin.success(t('commonApp.skill.category.cleared'));
+    return;
+  }
   if (applied.failed?.length) {
-    MessagePlugin.error(t('commonApp.skill.scene.switchPartial', {
+    MessagePlugin.error(t('commonApp.skill.category.applyPartial', {
       count: applied.failed.length,
-      detail: sceneFailureText(applied),
+      detail: categoryFailureText(applied),
     }));
   } else if (applied.missing?.length) {
-    MessagePlugin.warning(t('commonApp.skill.scene.switchMissing', {
+    MessagePlugin.warning(t('commonApp.skill.category.applyMissing', {
       count: applied.missing.length,
       names: applied.missing.join(', '),
     }));
   } else {
-    MessagePlugin.success(t('commonApp.skill.scene.switchSuccess', {
-      name: scene?.name || '',
+    MessagePlugin.success(t('commonApp.skill.category.applySuccess', {
+      names: label,
       count: applied.enabled.length,
     }));
   }
 };
 
-const switchScene = (id) => {
-  if (!id) return;
+const applyCategorySelection = (ids) => {
   try {
-    const result = window.services.switchSkillScene(id);
-    loadScenes();
+    const result = window.services.setActiveSkillCategories(ids);
+    loadCategories();
     loadSkills();
-    const scene = scenes.value.find((s) => s.id === id) || { name: '' };
-    notifySceneResult(result, scene);
+    const names = (result?.activeIds || [])
+      .map((id) => categories.value.find((c) => c.id === id)?.name)
+      .filter(Boolean);
+    notifyCategoryResult(result, { names, action: ids.length ? 'apply' : 'clear' });
+    return result;
   } catch (e) {
-    console.error("切换 Skill 场景失败:", e);
-    MessagePlugin.error(t('commonApp.skill.scene.applyFailed', { message: e.message }));
-    loadScenes();
+    console.error("应用 Skill 分类失败:", e);
+    MessagePlugin.error(t('commonApp.skill.category.applyFailed', { message: e.message }));
+    loadCategories();
+    return null;
   }
 };
 
-const handleSceneChange = (value) => {
-  switchScene(value);
+// 顶部标签：点一下把该分类加入 / 移出当前选择（多选，并集生效）
+const toggleActiveCategory = (id) => {
+  const set = new Set(activeCategoryIds.value);
+  if (set.has(id)) set.delete(id);
+  else set.add(id);
+  applyCategorySelection([...set]);
 };
 
-// uTools 指令「场景：<名称>」进入时由 index.vue 的深链调用
-const applySceneFromCommand = (payload) => {
-  loadScenes();
+const clearActiveCategories = () => {
+  applyCategorySelection([]);
+};
+
+// uTools 指令「分类：<名称>」（兼容旧「场景：<名称>」）进入时由 index.vue 的深链调用。
+// 把命中的分类加入当前选择，而不是整份替换，方便用指令一点点拼出并集。
+const applyCategoryFromCommand = (payload) => {
+  loadCategories();
   const name = String(payload || '')
     .trim()
-    .replace(/^场景[:：]\s*/, '')
+    .replace(/^(分类|场景)[:：]\s*/, '')
     .trim();
   if (!name) return;
-  const scene = scenes.value.find((s) => s.name === name);
-  if (scene) {
-    switchScene(scene.id);
+  const category = categories.value.find((c) => c.name === name);
+  if (category) {
+    if (activeCategoryIds.value.includes(category.id)) {
+      MessagePlugin.info(t('commonApp.skill.category.alreadyActive', { name }));
+      return;
+    }
+    const next = [...activeCategoryIds.value, category.id];
+    const result = applyCategorySelection(next);
+    if (result && !result.applied) {
+      MessagePlugin.warning(t('commonApp.skill.category.switchNotFound', { name }));
+    }
     return;
   }
-  MessagePlugin.warning(t('commonApp.skill.scene.switchNotFound', { name }));
+  MessagePlugin.warning(t('commonApp.skill.category.switchNotFound', { name }));
 };
 
-// ---------- 场景管理弹窗 ----------
-const cloneScene = (scene) => ({
-  id: scene.id,
-  name: scene.name,
-  skillDirs: [...(scene.skillDirs || [])],
+// ---------- 分类管理弹窗 ----------
+const cloneCategory = (category) => ({
+  id: category.id,
+  name: category.name,
+  skillDirs: [...(category.skillDirs || [])],
 });
 
-const focusSceneNameInput = () => {
+const focusCategoryNameInput = () => {
   nextTick(() => {
-    const input = document.querySelector('.scene-inline-name input');
+    const input = document.querySelector('.category-inline-name input');
     if (input) {
       input.focus();
       input.select?.();
@@ -216,124 +251,124 @@ const focusSceneNameInput = () => {
   });
 };
 
-const openSceneManager = () => {
-  loadScenes();
-  pendingScene.value = null;
-  editingSceneId.value = null;
+const openCategoryManager = () => {
+  loadCategories();
+  pendingCategory.value = null;
+  editingCategoryId.value = null;
   editingName.value = "";
-  const first = activeScene.value || scenes.value[0] || null;
-  draft.value = first ? cloneScene(first) : null;
-  showSceneManager.value = true;
+  const first = activeCategories.value[0] || categories.value[0] || null;
+  draft.value = first ? cloneCategory(first) : null;
+  showCategoryManager.value = true;
 };
 
 // 关闭弹窗视为取消：未命名的草稿不落库
-const closeSceneManager = () => {
-  pendingScene.value = null;
-  editingSceneId.value = null;
+const closeCategoryManager = () => {
+  pendingCategory.value = null;
+  editingCategoryId.value = null;
   editingName.value = "";
 };
 
-const startNewScene = () => {
-  if (editingSceneId.value) cancelRename();
-  if (pendingScene.value) {
-    focusSceneNameInput();
+const startNewCategory = () => {
+  if (editingCategoryId.value) cancelRename();
+  if (pendingCategory.value) {
+    focusCategoryNameInput();
     return;
   }
   selectionBeforeNew = draft.value?.id || "";
-  const scene = { id: "", name: "", skillDirs: [] };
-  pendingScene.value = scene;
-  draft.value = scene;
-  focusSceneNameInput();
+  const category = { id: "", name: "", skillDirs: [] };
+  pendingCategory.value = category;
+  draft.value = category;
+  focusCategoryNameInput();
 };
 
-const cancelNewScene = () => {
-  pendingScene.value = null;
+const cancelNewCategory = () => {
+  pendingCategory.value = null;
   const previous =
-    scenes.value.find((s) => s.id === selectionBeforeNew) ||
-    activeScene.value ||
-    scenes.value[0] ||
+    categories.value.find((c) => c.id === selectionBeforeNew) ||
+    activeCategories.value[0] ||
+    categories.value[0] ||
     null;
-  draft.value = previous ? cloneScene(previous) : null;
+  draft.value = previous ? cloneCategory(previous) : null;
 };
 
 // 回车 / 勾选 / 失焦：有名字才创建，空名字视为取消
-const commitNewScene = () => {
-  const scene = pendingScene.value;
-  if (!scene) return;
-  const name = String(scene.name || "").trim();
+const commitNewCategory = () => {
+  const category = pendingCategory.value;
+  if (!category) return;
+  const name = String(category.name || "").trim();
   if (!name) {
-    cancelNewScene();
+    cancelNewCategory();
     return;
   }
   try {
-    const result = window.services.saveSkillScene({
+    const result = window.services.saveSkillCategory({
       name,
-      skillDirs: scene.skillDirs,
+      skillDirs: category.skillDirs,
     });
-    pendingScene.value = null;
-    loadScenes();
-    draft.value = cloneScene(result.scene);
-    MessagePlugin.success(t('commonApp.skill.scene.saved', { name: result.scene.name }));
+    pendingCategory.value = null;
+    loadCategories();
+    draft.value = cloneCategory(result.category);
+    MessagePlugin.success(t('commonApp.skill.category.saved', { name: result.category.name }));
   } catch (e) {
-    MessagePlugin.error(e.message || t('commonApp.skill.scene.nameRequired'));
-    focusSceneNameInput();
+    MessagePlugin.error(e.message || t('commonApp.skill.category.nameRequired'));
+    focusCategoryNameInput();
   }
 };
 
 // 失焦即视为确定：有名字创建，没名字取消（勾/叉只保留取消按钮）
-const onNewSceneBlur = () => {
-  commitNewScene();
+const onNewCategoryBlur = () => {
+  commitNewCategory();
 };
 
-const selectPendingScene = () => {
-  if (pendingScene.value) draft.value = pendingScene.value;
+const selectPendingCategory = () => {
+  if (pendingCategory.value) draft.value = pendingCategory.value;
 };
 
-const selectDraftScene = (scene) => {
-  if (editingSceneId.value && editingSceneId.value !== scene.id) {
-    editingSceneId.value = null;
+const selectDraftCategory = (category) => {
+  if (editingCategoryId.value && editingCategoryId.value !== category.id) {
+    editingCategoryId.value = null;
     editingName.value = "";
   }
-  draft.value = cloneScene(scene);
+  draft.value = cloneCategory(category);
 };
 
-const startRename = (scene) => {
-  if (pendingScene.value) cancelNewScene();
-  draft.value = cloneScene(scene);
-  editingSceneId.value = scene.id;
-  editingName.value = scene.name;
-  focusSceneNameInput();
+const startRename = (category) => {
+  if (pendingCategory.value) cancelNewCategory();
+  draft.value = cloneCategory(category);
+  editingCategoryId.value = category.id;
+  editingName.value = category.name;
+  focusCategoryNameInput();
 };
 
 const cancelRename = () => {
-  editingSceneId.value = null;
+  editingCategoryId.value = null;
   editingName.value = "";
 };
 
-const commitRename = (scene) => {
-  if (editingSceneId.value !== scene.id) return;
+const commitRename = (category) => {
+  if (editingCategoryId.value !== category.id) return;
   const name = editingName.value.trim();
   if (!name) {
     cancelRename();
     return;
   }
-  if (name === scene.name) {
+  if (name === category.name) {
     cancelRename();
     return;
   }
   try {
-    const result = window.services.saveSkillScene({
-      id: scene.id,
+    const result = window.services.saveSkillCategory({
+      id: category.id,
       name,
-      skillDirs: scene.skillDirs,
+      skillDirs: category.skillDirs,
     });
-    loadScenes();
-    if (draft.value?.id === scene.id) draft.value = cloneScene(result.scene);
+    loadCategories();
+    if (draft.value?.id === category.id) draft.value = cloneCategory(result.category);
     cancelRename();
-    MessagePlugin.success(t('commonApp.skill.scene.saved', { name: result.scene.name }));
+    MessagePlugin.success(t('commonApp.skill.category.saved', { name: result.category.name }));
   } catch (e) {
-    MessagePlugin.error(e.message || t('commonApp.skill.scene.nameRequired'));
-    focusSceneNameInput();
+    MessagePlugin.error(e.message || t('commonApp.skill.category.nameRequired'));
+    focusCategoryNameInput();
   }
 };
 
@@ -373,63 +408,66 @@ const toggleDraftAll = () => {
 const saveDraft = (apply) => {
   if (!draft.value) return;
   try {
-    let sceneId = draft.value.id;
-    if (!sceneId) {
+    let categoryId = draft.value.id;
+    if (!categoryId) {
       const name = String(draft.value.name || "").trim();
       if (!name) {
-        MessagePlugin.error(t('commonApp.skill.scene.nameRequired'));
-        focusSceneNameInput();
+        MessagePlugin.error(t('commonApp.skill.category.nameRequired'));
+        focusCategoryNameInput();
         return;
       }
-      const created = window.services.saveSkillScene({
+      const created = window.services.saveSkillCategory({
         name,
         skillDirs: draft.value.skillDirs,
       });
-      pendingScene.value = null;
-      loadScenes();
-      draft.value = cloneScene(created.scene);
-      sceneId = created.scene.id;
-      MessagePlugin.success(t('commonApp.skill.scene.saved', { name: created.scene.name }));
+      pendingCategory.value = null;
+      loadCategories();
+      draft.value = cloneCategory(created.category);
+      categoryId = created.category.id;
+      MessagePlugin.success(t('commonApp.skill.category.saved', { name: created.category.name }));
     } else {
-      const current = scenes.value.find((s) => s.id === sceneId);
-      const result = window.services.saveSkillScene({
-        id: sceneId,
+      const current = categories.value.find((c) => c.id === categoryId);
+      const result = window.services.saveSkillCategory({
+        id: categoryId,
         name: current?.name || draft.value.name,
         skillDirs: draft.value.skillDirs,
       });
-      loadScenes();
-      draft.value = cloneScene(result.scene);
-      MessagePlugin.success(t('commonApp.skill.scene.saved', { name: result.scene.name }));
+      loadCategories();
+      draft.value = cloneCategory(result.category);
+      MessagePlugin.success(t('commonApp.skill.category.saved', { name: result.category.name }));
     }
     loadSkills();
     if (apply) {
-      switchScene(sceneId);
-      showSceneManager.value = false;
+      // 勾选该分类并立即生效（若已在选择里则保持，重新并集后重放一次）
+      const next = new Set(activeCategoryIds.value);
+      next.add(categoryId);
+      applyCategorySelection([...next]);
+      showCategoryManager.value = false;
     }
   } catch (e) {
-    MessagePlugin.error(e.message || t('commonApp.skill.scene.applyFailed', { message: '' }));
+    MessagePlugin.error(e.message || t('commonApp.skill.category.applyFailed', { message: '' }));
   }
 };
 
-const removeDraftScene = () => {
+const removeDraftCategory = () => {
   if (!draft.value?.id) return;
   try {
-    window.services.deleteSkillScene(draft.value.id);
-    loadScenes();
+    window.services.deleteSkillCategory(draft.value.id);
+    loadCategories();
     loadSkills();
-    MessagePlugin.success(t('commonApp.skill.scene.deleted'));
-    const first = scenes.value[0] || null;
-    draft.value = pendingScene.value || (first ? cloneScene(first) : null);
+    MessagePlugin.success(t('commonApp.skill.category.deleted'));
+    const first = categories.value[0] || null;
+    draft.value = pendingCategory.value || (first ? cloneCategory(first) : null);
     cancelRename();
   } catch (e) {
-    MessagePlugin.error(e.message || t('commonApp.skill.scene.applyFailed', { message: '' }));
+    MessagePlugin.error(e.message || t('commonApp.skill.category.applyFailed', { message: '' }));
   }
 };
 
 const onGlobalKeydown = (event) => {
-  if (event.key !== "Escape" || !showSceneManager.value) return;
-  if (pendingScene.value) cancelNewScene();
-  if (editingSceneId.value) cancelRename();
+  if (event.key !== "Escape" || !showCategoryManager.value) return;
+  if (pendingCategory.value) cancelNewCategory();
+  if (editingCategoryId.value) cancelRename();
 };
 
 // 通用安装弹窗（SkillHub / 魔搭社区）
@@ -448,7 +486,7 @@ const openInstallWithUrl = (url) => {
   installDialogRef.value?.open(url);
 };
 
-defineExpose({ openInstallWithUrl, applySceneFromCommand });
+defineExpose({ openInstallWithUrl, applyCategoryFromCommand });
 
 const openDetail = (skill) => {
   selectedSkill.value = skill;
@@ -460,8 +498,10 @@ const toggleSkill = (skill, enabled) => {
   if (result.success) {
     MessagePlugin.success(enabled ? t('commonApp.skill.enabledToast', { name: skill.name }) : t('commonApp.skill.disabledToast', { name: skill.name }));
     skill.enabled = enabled;
-    // 当前场景有效时服务层会同步绑定，刷新场景计数
-    loadScenes();
+    // 分类生效中：这次启停只改本次并集（服务层记入 extra / excluded），不动分类绑定。
+    // 同时重读列表，让卡片按实际目录刷新（停用项落在 .disabled）。
+    loadSkills();
+    loadCategories();
   } else {
     MessagePlugin.error(result.error || (enabled ? t('commonApp.skill.enableFailed') : t('commonApp.skill.disableFailed')));
   }
@@ -515,19 +555,32 @@ onBeforeUnmount(() => {
     <div class="section-header">
       <span class="skill-tip">{{ t('commonApp.skill.tipPrefix') }}<span class="hint-link" @click="openCommonSkillsDir">~/.agents/skills</span>{{ t('commonApp.skill.tipSuffix') }}</span>
       <Space size="small">
-        <!-- 场景切换 + 管理，与安装 / 刷新同一行 -->
-        <Select
-          v-if="scenes.length"
-          class="skill-scene-select"
-          size="small"
-          :value="activeSceneId"
-          :options="sceneOptions"
-          :placeholder="t('commonApp.skill.scene.selectPlaceholder')"
-          @change="handleSceneChange"
-        />
-        <Button size="small" variant="outline" @click="openSceneManager">
+        <!-- 分类多选：点标签把分类加入 / 移出当前选择，与管理同一行 -->
+        <div v-if="categories.length" class="skill-category-tags">
+          <Tag
+            v-for="category in categories"
+            :key="category.id"
+            class="skill-category-tag"
+            :theme="activeCategoryIds.includes(category.id) ? 'primary' : 'default'"
+            :variant="activeCategoryIds.includes(category.id) ? 'light' : 'outline'"
+            size="small"
+            :title="t('commonApp.skill.category.tagHint', { count: category.skillDirs.length })"
+            @click="toggleActiveCategory(category.id)"
+          >
+            {{ category.name }}
+          </Tag>
+          <Button
+            v-if="categoriesEnabled"
+            size="small"
+            variant="text"
+            @click="clearActiveCategories"
+          >
+            {{ t('commonApp.skill.category.clearActive') }}
+          </Button>
+        </div>
+        <Button size="small" variant="outline" @click="openCategoryManager">
           <template #icon><SettingIcon /></template>
-          {{ t('commonApp.skill.scene.manage') }}
+          {{ t('commonApp.skill.category.manage') }}
         </Button>
         <Button size="small" theme="primary" @click="installDialogRef?.open()">
           <template #icon><DownloadIcon /></template> {{ t('skill.install.title') }}
@@ -648,34 +701,34 @@ onBeforeUnmount(() => {
       </div>
     </Dialog>
 
-    <!-- 场景管理弹窗 -->
+    <!-- 分类管理弹窗 -->
     <Dialog
-      v-model:visible="showSceneManager"
+      v-model:visible="showCategoryManager"
       width="760px"
-      :header="t('commonApp.skill.scene.managerTitle')"
+      :header="t('commonApp.skill.category.managerTitle')"
       :footer="false"
-      @close="closeSceneManager"
+      @close="closeCategoryManager"
     >
-      <div class="scene-manager">
-        <div class="scene-manager-list">
+      <div class="category-manager">
+        <div class="category-manager-list">
           <div
-            v-for="scene in scenes"
-            :key="scene.id"
-            class="scene-manager-item"
-            :class="{ 'is-active': draft && draft.id === scene.id }"
-            @click="selectDraftScene(scene)"
+            v-for="category in categories"
+            :key="category.id"
+            class="category-manager-item"
+            :class="{ 'is-active': draft && draft.id === category.id }"
+            @click="selectDraftCategory(category)"
           >
-            <template v-if="editingSceneId === scene.id">
+            <template v-if="editingCategoryId === category.id">
               <Input
-                class="scene-inline-name"
+                class="category-inline-name"
                 size="small"
                 v-model="editingName"
                 :maxlength="30"
-                @enter="commitRename(scene)"
-                @blur="commitRename(scene)"
+                @enter="commitRename(category)"
+                @blur="commitRename(category)"
               />
               <Button
-                class="scene-inline-action"
+                class="category-inline-action"
                 size="small"
                 variant="text"
                 @mousedown.prevent
@@ -685,18 +738,21 @@ onBeforeUnmount(() => {
               </Button>
             </template>
             <template v-else>
-              <span class="scene-manager-name">{{ scene.name }}</span>
-              <Tag v-if="scene.id === activeSceneId" size="small" variant="light" theme="success">
-                {{ t('commonApp.skill.scene.current') }}
-              </Tag>
-              <span class="scene-manager-meta">
-                <span class="scene-manager-count">{{ t('commonApp.skill.scene.sceneCount', { count: scene.skillDirs.length }) }}</span>
-                <Tooltip :content="t('commonApp.skill.scene.rename')" placement="top">
+              <Checkbox
+                class="category-active-check"
+                :checked="activeCategoryIds.includes(category.id)"
+                @click.stop
+                @change="() => toggleActiveCategory(category.id)"
+              />
+              <span class="category-manager-name">{{ category.name }}</span>
+              <span class="category-manager-meta">
+                <span class="category-manager-count">{{ t('commonApp.skill.category.categoryCount', { count: category.skillDirs.length }) }}</span>
+                <Tooltip :content="t('commonApp.skill.category.rename')" placement="top">
                   <Button
-                    class="scene-edit-btn"
+                    class="category-edit-btn"
                     size="small"
                     variant="text"
-                    @click.stop="startRename(scene)"
+                    @click.stop="startRename(category)"
                   >
                     <template #icon><EditIcon /></template>
                   </Button>
@@ -707,129 +763,135 @@ onBeforeUnmount(() => {
 
           <!-- 新建：直接在列表里以输入框维护名字，空名字取消时不落库 -->
           <div
-            v-if="pendingScene"
-            class="scene-manager-item is-active"
-            @click="selectPendingScene"
+            v-if="pendingCategory"
+            class="category-manager-item is-active"
+            @click="selectPendingCategory"
           >
             <Input
-              class="scene-inline-name"
+              class="category-inline-name"
               size="small"
-              v-model="pendingScene.name"
-              :placeholder="t('commonApp.skill.scene.namePlaceholder')"
+              v-model="pendingCategory.name"
+              :placeholder="t('commonApp.skill.category.namePlaceholder')"
               :maxlength="30"
-              @enter="commitNewScene"
-              @blur="onNewSceneBlur"
+              @enter="commitNewCategory"
+              @blur="onNewCategoryBlur"
             />
             <Button
-              class="scene-inline-action"
+              class="category-inline-action"
               size="small"
               variant="text"
               @mousedown.prevent
-              @click.stop="cancelNewScene"
+              @click.stop="cancelNewCategory"
             >
               <template #icon><CloseIcon /></template>
             </Button>
           </div>
 
           <Button
-            class="scene-manager-add"
+            class="category-manager-add"
             size="small"
             variant="text"
-            :disabled="!!pendingScene"
-            @click="startNewScene"
+            :disabled="!!pendingCategory"
+            @click="startNewCategory"
           >
             <template #icon><AddIcon /></template>
-            {{ t('commonApp.skill.scene.newScene') }}
+            {{ t('commonApp.skill.category.newCategory') }}
           </Button>
         </div>
 
-        <div v-if="draft" class="scene-manager-detail">
-          <div class="scene-manager-skills-head">
-            <span>{{ t('commonApp.skill.scene.selectSkills', { count: draft.skillDirs.length }) }}</span>
+        <div v-if="draft" class="category-manager-detail">
+          <div class="category-manager-skills-head">
+            <span>{{ t('commonApp.skill.category.selectSkills', { count: draft.skillDirs.length }) }}</span>
             <Button size="small" variant="text" @click="toggleDraftAll">
-              {{ draftAllSelected ? t('commonApp.skill.scene.clearAll') : t('commonApp.skill.scene.selectAll') }}
+              {{ draftAllSelected ? t('commonApp.skill.category.clearAll') : t('commonApp.skill.category.selectAll') }}
             </Button>
           </div>
 
-          <div v-if="!skills.length" class="scene-skill-empty">
-            {{ t('commonApp.skill.scene.noSkills') }}
+          <div v-if="!skills.length" class="category-skill-empty">
+            {{ t('commonApp.skill.category.noSkills') }}
           </div>
-          <div v-else class="scene-skill-columns">
-            <div class="scene-skill-column">
-              <div class="scene-skill-column-head">
-                {{ t('commonApp.skill.scene.selectedSkills', { count: selectedSkills.length }) }}
+          <div v-else class="category-skill-columns">
+            <div class="category-skill-column">
+              <div class="category-skill-column-head">
+                {{ t('commonApp.skill.category.selectedSkills', { count: selectedSkills.length }) }}
               </div>
-              <div class="scene-skill-list">
+              <div class="category-skill-list">
                 <div
                   v-for="skill in selectedSkills"
                   :key="skill.dirName"
-                  class="scene-skill-item"
+                  class="category-skill-item"
                 >
                   <Checkbox
                     :checked="true"
                     @change="(val) => toggleDraftSkill(skill.dirName, val)"
                   />
-                  <span class="scene-skill-name">{{ skill.name }}</span>
+                  <span class="category-skill-name">{{ skill.name }}</span>
                   <Tag size="small" variant="light" :theme="skill.enabled ? 'success' : 'default'">
                     {{ skill.enabled ? t('common.enabled') : t('common.disabled') }}
                   </Tag>
                 </div>
-                <div v-if="!selectedSkills.length" class="scene-skill-empty">
-                  {{ t('commonApp.skill.scene.noneSelected') }}
+                <div v-if="!selectedSkills.length" class="category-skill-empty">
+                  {{ t('commonApp.skill.category.noneSelected') }}
                 </div>
               </div>
             </div>
 
-            <div class="scene-skill-column">
-              <div class="scene-skill-column-head">
-                {{ t('commonApp.skill.scene.unselectedSkills', { count: unselectedSkills.length }) }}
+            <div class="category-skill-column">
+              <div class="category-skill-column-head">
+                {{ t('commonApp.skill.category.unselectedSkills', { count: unselectedSkills.length }) }}
               </div>
-              <div class="scene-skill-list">
+              <div class="category-skill-list">
                 <div
                   v-for="skill in unselectedSkills"
                   :key="skill.dirName"
-                  class="scene-skill-item"
+                  class="category-skill-item"
                 >
                   <Checkbox
                     :checked="false"
                     @change="(val) => toggleDraftSkill(skill.dirName, val)"
                   />
-                  <span class="scene-skill-name">{{ skill.name }}</span>
+                  <span class="category-skill-name">{{ skill.name }}</span>
                   <Tag size="small" variant="light" :theme="skill.enabled ? 'success' : 'default'">
                     {{ skill.enabled ? t('common.enabled') : t('common.disabled') }}
                   </Tag>
                 </div>
-                <div v-if="!unselectedSkills.length" class="scene-skill-empty">
-                  {{ t('commonApp.skill.scene.allSelected') }}
+                <div v-if="!unselectedSkills.length" class="category-skill-empty">
+                  {{ t('commonApp.skill.category.allSelected') }}
                 </div>
               </div>
             </div>
           </div>
 
-          <div class="scene-manager-hint">{{ t('commonApp.skill.scene.bindingHint') }}</div>
+          <div class="category-manager-hint">{{ t('commonApp.skill.category.bindingHint') }}</div>
+          <div v-if="extraSkillDirs.length || excludedSkillDirs.length" class="category-manager-hint">
+            {{ t('commonApp.skill.category.overrideHint', {
+              added: extraSkillDirs.length,
+              removed: excludedSkillDirs.length,
+            }) }}
+          </div>
 
-          <div class="scene-manager-actions">
+          <div class="category-manager-actions">
             <Popconfirm
               v-if="draft.id"
               theme="danger"
-              :content="t('commonApp.skill.scene.deleteConfirm')"
-              @confirm="removeDraftScene"
+              :content="t('commonApp.skill.category.deleteConfirm')"
+              @confirm="removeDraftCategory"
             >
               <Button size="small" theme="danger" variant="outline">{{ t('common.delete') }}</Button>
             </Popconfirm>
-            <div class="scene-manager-actions-right">
+            <div class="category-manager-actions-right">
               <Button size="small" variant="outline" @click="saveDraft(false)">
-                {{ t('commonApp.skill.scene.save') }}
+                {{ t('commonApp.skill.category.save') }}
               </Button>
               <Button size="small" theme="primary" @click="saveDraft(true)">
-                {{ t('commonApp.skill.scene.saveAndApply') }}
+                {{ t('commonApp.skill.category.saveAndApply') }}
               </Button>
             </div>
           </div>
         </div>
 
-        <div v-else class="scene-manager-empty-detail">
-          {{ t('commonApp.skill.scene.empty') }}
+        <div v-else class="category-manager-empty-detail">
+          {{ t('commonApp.skill.category.empty') }}
         </div>
       </div>
     </Dialog>

@@ -410,11 +410,11 @@ const installCommonSkillFromModelScope = (skillPath, onProgress) =>
   installFromModelScope(common.COMMON_SKILLS_DIR(), skillPath, onProgress);
 const completeCommonSkillInstall = (skillName, extractDir) => {
   const done = completeInstall(common.COMMON_SKILLS_DIR(), skillName, extractDir);
-  // 当前有生效场景时，新装的 Skill 也遵守白名单（未绑定则立即禁用）
+  // 分类生效中时，新装的 Skill 也遵守并集（不在并集内则立即禁用）
   try {
-    common.enforceActiveSkillScene();
+    common.enforceActiveSkillCategories();
   } catch (e) {
-    console.error("[skill-scene] 安装后应用场景失败:", e);
+    console.error("[skill-category] 安装后应用分类失败:", e);
   }
   return done;
 };

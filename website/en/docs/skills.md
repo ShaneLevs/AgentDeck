@@ -32,14 +32,16 @@ In uTools you can also paste a link or command straight into the search box; it 
 - Uninstalling removes the entry itself. For a symlink, only the link is removed; the target directory is untouched.
 - Skills mounted through symlinks are recognized and toggled normally.
 
-### Scenes
+### Categories
 
-Scenes switch a group of skills per occasion — "writing", "frontend" and so on.
+Categories group skills by purpose — "writing", "frontend" and so on. You can select several at once; the enabled skills are their union.
 
-- Each scene binds a set of skills. Switching moves the bound skills into `~/.agents/skills` and everything else into `.disabled/`.
-- Scenes are stored per machine, so each device keeps its own combinations.
-- A bound skill that is not installed yet is recorded as missing and enabled automatically once installed.
-- Ticking a skill updates the current scene binding; deleting a skill cleans it out of every scene.
+- Each category contains a set of skills. When categories are selected, skills in the union go into `~/.agents/skills` and everything else moves into `.disabled/`.
+- Categories never need to be duplicated: to get "writing + frontend minus one skill", select both categories and turn that one skill off, instead of building a near-identical copy.
+- Toggling a single skill only affects the current result and does not change the category itself; re-selecting categories restores their original union.
+- Categories are stored per machine, so each device keeps its own combinations.
+- A skill that is not installed yet is recorded as missing and enabled automatically once installed.
+- Deleting a skill cleans it out of every category.
 
 ## Claude Code plugins
 
