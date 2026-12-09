@@ -53,7 +53,7 @@ const readMinimaxConfig = () => {
     return yaml.load(raw) || {}
   } catch (e) {
     // 解析失败必须抛错而非静默返回 {}：任何「读 → 改 → 全量写回」都会覆盖整个
-    // config.yaml，抹掉 runtime / provider / 其他节（同 kimi / reasonix / codex）
+    // config.yaml，抹掉 runtime / provider / 其他节（同 kimi / codex）
     throw new Error(t('serviceAgent.common.yamlParseFailed', { message: e.message }))
   }
 }

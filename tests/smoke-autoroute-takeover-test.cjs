@@ -1,6 +1,6 @@
 // 网关「持续接管」冒烟测试：node tests/smoke-autoroute-takeover-test.cjs
 // 验证：
-//   1. 首次下发后 15 个 app 都有 state:'ok' 记录，getAutoRouteTakeover() 返回同一清单
+//   1. 首次下发后 14 个 app 都有 state:'ok' 记录，getAutoRouteTakeover() 返回同一清单
 //   2. 改网关映射 / 勾选后调包装后的 writeAutoRouteConfig → 托管 agent 的模型清单自动变化（不再显式下发）
 //   3. 已取消接管的 app 在网关改动后不变
 //   4. 手动改 router（改 baseUrl / 删条目）→ 带 app 读取返回 released 且记录被删除，之后网关改动不再写它
@@ -85,7 +85,7 @@ const writeConfig = (patch) => {
   return saved
 }
 
-const ALL_APPS = ['claude', 'opencode', 'pi', 'omp', 'reasonix', 'codex', 'kimi', 'minimax', 'qoder', 'zcode', 'hermes', 'dsh', 'grok', 'cline', 'commandcode']
+const ALL_APPS = ['claude', 'opencode', 'pi', 'omp', 'codex', 'kimi', 'minimax', 'qoder', 'zcode', 'hermes', 'dsh', 'grok', 'cline', 'commandcode']
 
 // ==================== 网关配置与主数据 ====================
 const CONFIG_DOC_ID = `agentdeck_autoroute_config_${localDb.getNativeId()}_utools`
@@ -132,9 +132,9 @@ const setGatewayModels = (modelIds, patch = {}) => {
   })
 }
 
-// ==================== 0. 首次下发：15 个 app 全部进入 ok ====================
+// ==================== 0. 首次下发：14 个 app 全部进入 ok ====================
 console.log('0. 首次下发后全部进入托管')
-for (const dir of ['.pi/agent', '.omp/agent', '.reasonix', '.kimi-code', '.minimax', '.qoder', '.zcode/v2', '.hermes', '.dsh/profiles/desktop', '.grok', '.cline/data/settings', '.commandcode', '.codex', '.claude', '.config/opencode']) {
+for (const dir of ['.pi/agent', '.omp/agent', '.kimi-code', '.minimax', '.qoder', '.zcode/v2', '.hermes', '.dsh/profiles/desktop', '.grok', '.cline/data/settings', '.commandcode', '.codex', '.claude', '.config/opencode']) {
   fs.mkdirSync(path.join(tmp, dir), { recursive: true })
 }
 setGatewayModels(['m-a', 'm-b'])
@@ -143,7 +143,7 @@ const freshFailed = freshResults.filter((r) => !r.ok)
 ok(freshFailed.length === 0, `全部 agent 首次下发无报错${freshFailed.length ? `（失败：${JSON.stringify(freshFailed)}）` : ''}`)
 
 const firstTakeover = SVC.getAutoRouteTakeover()
-eq(Object.keys(firstTakeover.apps).sort(), [...ALL_APPS].sort(), '15 个 app 都有托管记录')
+eq(Object.keys(firstTakeover.apps).sort(), [...ALL_APPS].sort(), '14 个 app 都有托管记录')
 ok(Object.values(firstTakeover.apps).every((r) => r.state === 'ok'), '记录全部为 state:ok')
 ok(Object.values(firstTakeover.apps).every((r) => r.models === 2), '记录里的模型数 = 本次下发数')
 ok(firstTakeover.enabled === true, 'enabled 表示有托管记录')

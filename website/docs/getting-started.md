@@ -51,7 +51,7 @@ title: 快速开始
 点「下发到 Agent」，选择供应商与模型（勾选供应商等于全选它的模型），再勾选目标 agent。
 
 ::: tip 协议限制
-Claude Code 只接受 Anthropic Messages 协议的供应商；Codex 只写 Responses provider；Cline 只支持 OpenAI Chat Completions。Google Generative AI 由 OpenCode、Pi、omp、Reasonix、Kimi Code、DSH 原生支持，其余应用需要换成兼容协议或走网关。
+Claude Code 只接受 Anthropic Messages 协议的供应商；Codex 只写 Responses provider；Cline 只支持 OpenAI Chat Completions。Google Generative AI 由 OpenCode、Pi、omp、Kimi Code、DSH 原生支持，其余应用需要换成兼容协议或走网关。
 :::
 
 下发是合并语义：只写本次选中的供应商和模型，agent 里原有的其他条目保持不变。界面上会逐个应用显示成功或失败。

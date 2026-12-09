@@ -4,7 +4,7 @@ title: Overview
 
 # AgentDeck documentation
 
-AgentDeck edits the config for fifteen AI coding CLIs in one window: providers, models, MCP servers, skills, plugins, and token usage. Change a provider with a click instead of hand-editing TOML, YAML or JSON.
+AgentDeck edits the config for fourteen AI coding CLIs in one window: providers, models, MCP servers, skills, plugins, and token usage. Change a provider with a click instead of hand-editing TOML, YAML or JSON.
 
 It ships as a [uTools](https://u.tools/) plugin and as a desktop app for macOS and Windows. Both share the same code and the same data directory.
 
@@ -32,7 +32,7 @@ AgentDeck does three things:
 
 ## Supported apps
 
-Fifteen in total: Claude Code, OpenCode, Pi Agent, omp, Reasonix, Codex, Kimi Code, MiniMax Code, Qoder, ZCode, Hermes, DSH, Grok Build, Cline and Command Code.
+Fourteen in total: Claude Code, OpenCode, Pi Agent, omp, Codex, Kimi Code, MiniMax Code, Qoder, ZCode, Hermes, DSH, Grok Build, Cline and Command Code.
 
 Each supports some subset of config, MCP, skills, plugins and usage. The full table is in [Supported apps](./agents).
 

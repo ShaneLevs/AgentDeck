@@ -43,7 +43,7 @@ const DEFAULT_CONFIG = { enabled: false, port: 17877, key: "", selection: [], mo
 // 网关「持续接管」记录的合法 agent id（下发与校验共用；dispatch.js 从这里取，避免反向 require 成环）。
 // 记录形如 { [app]: { fingerprint, at, state: 'ok' | 'error', error, models } }。
 const TAKEOVER_APP_IDS = [
-  "claude", "opencode", "pi", "omp", "reasonix", "codex", "kimi", "minimax", "qoder",
+  "claude", "opencode", "pi", "omp", "codex", "kimi", "minimax", "qoder",
   "zcode", "hermes", "dsh", "grok", "cline", "commandcode",
 ];
 const MAX_MAPPINGS = 10; // 模型映射上限：固定模型名写给 agent，换上游只需在此改映射
@@ -93,7 +93,6 @@ const CLIENT_UA_LABELS = [
   ["cline", "Cline"],
   ["command-code", "Command Code"],
   ["commandcode", "Command Code"],
-  ["reasonix", "Reasonix"],
 ];
 const clientLabelOf = (req) => {
   const ua = String((req.headers && req.headers["user-agent"]) || "").trim();

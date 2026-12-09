@@ -1,10 +1,9 @@
 // Agent 安装检测冒烟测试：node tests/smoke-agent-info-test.cjs（仓库根目录运行）
 // 重点锁定：
-//   1. 双形态 Agent（Reasonix：CLI + 桌面客户端）两种路径都要探测，任一存在即算已安装
+//   1. 双形态 Agent（OpenCode：CLI + 桌面客户端）两种路径都要探测，任一存在即算已安装
 //   2. forms 分别回传 cli / desktop 各自的 installed 与 version，供设置页并排展示
 //   3. 单形态 Agent 只回传 cli 一段，设置页仍走原来的「已安装 · vX」
-//   4. AGENTS 表里 Reasonix 的桌面版应用名与客户端真实名称一致（Reasonix Studio）
-//   5. OpenCode 同时探测 CLI 与桌面版应用：四种组合（仅 CLI / 仅桌面版 / 都有 / 都没有）
+//   4. OpenCode 同时探测 CLI 与桌面版应用：四种组合（仅 CLI / 仅桌面版 / 都有 / 都没有）
 //      各有一行摘要，且共享同一份配置目录（设置页与配置页取同一路径）
 const assert = require('node:assert')
 const fs = require('node:fs')
@@ -23,16 +22,6 @@ const MISSING = 'agentdeck-no-such-command-xyz'
 const env = process.env
 
 const main = async () => {
-  await check('Reasonix 在 AGENTS 表里同时声明 CLI 与桌面版', () => {
-    const agent = AGENTS.find((a) => a.id === 'reasonix')
-    assert.ok(agent, 'AGENTS 必须包含 reasonix')
-    assert.deepStrictEqual(agent.cli, ['reasonix'])
-    assert.ok(
-      (agent.desktop || []).includes('Reasonix Studio'),
-      `桌面版应用名应为 Reasonix Studio，实际 ${JSON.stringify(agent.desktop)}`,
-    )
-  })
-
   await check('单形态 Agent 只回传 cli 段（设置页保持原展示）', async () => {
     const r = await probeAgent({ id: 'node', cli: ['node'] }, env)
     assert.strictEqual(r.installed, true)

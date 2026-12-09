@@ -1,14 +1,14 @@
 /**
  * 宣传头图的盘面几何。
  *
- * 十五个图标沿一条带倾角的椭圆均分排布，半径在内外两档之间交替，
+ * 十四个图标沿一条带倾角的椭圆均分排布，半径在内外两档之间交替，
  * 相邻两个一外一内，所以间距比排成正圆更松，图标可以画得更大。
  * 图标边长由「相邻中心距 - 间距」反推，迭代几轮收敛，
  * 保证任何容器尺寸下都不互相咬住、也不溢出。
  * 最近图标到圆心的距离单独返回，供组件限制中心 logo 的大小。
  */
 
-export const RING_COUNT = 15
+export const RING_COUNT = 14
 export const COMPACT_BREAKPOINT = 900
 
 const TILT = (-9 * Math.PI) / 180
@@ -18,9 +18,9 @@ const GAP = 12
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v))
 
 // 一外一内交替；起始角让图标不落在正上方正中
-const RADII = [1.0, 0.7, 0.97, 0.68, 1.0, 0.74, 0.97, 0.69, 1.0, 0.72, 0.97, 0.67, 1.0, 0.73, 0.97]
+const RADII = [1.0, 0.7, 0.97, 0.68, 1.0, 0.74, 0.97, 0.69, 1.0, 0.72, 0.97, 0.67, 1.0, 0.73]
 const START = -Math.PI / 2 + 0.16
-const TILTS = [-9, 8, 11, -8, 9, -10, 10, -9, 12, -11, 8, -10, 10, -12, 9]
+const TILTS = [-9, 8, 11, -8, 9, -10, 10, -9, 12, -11, 8, -10, 10, -12]
 
 // 带倾角的方形图标在水平 / 垂直方向的外接半宽系数
 const halfExtent = (tilt) => {
@@ -30,7 +30,7 @@ const halfExtent = (tilt) => {
 
 const tiltOf = (i) => TILTS[i % TILTS.length]
 
-// 在给定图标边长下把 15 个图标摆到椭圆上，返回相对盘心的偏移
+// 在给定图标边长下把 14 个图标摆到椭圆上，返回相对盘心的偏移
 function place(width, height, size) {
   const halfW = width / 2
   const halfH = height / 2

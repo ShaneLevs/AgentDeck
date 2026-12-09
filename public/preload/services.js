@@ -54,8 +54,6 @@ const usageAsync = require("./services/usage-async");
 const pi = require("./services/pi");
 const omp = require("./services/omp");
 const ompUsage = require("./services/omp-usage");
-const reasonix = require("./services/reasonix");
-const reasonixUsage = require("./services/reasonix-usage");
 const kimi = require("./services/kimi");
 const kimiUsage = require("./services/kimi-usage");
 const minimax = require("./services/minimax");
@@ -347,10 +345,6 @@ window.services = {
       const s = commandCode.readCommandCodeUsage()
       collected.commandcode = (s?.contributions || []).some(d => (d.tokens || 0) > 0)
     } catch (e) { console.warn('[common usage] Command Code 采集失败:', e); collected.commandcode = false }
-    try {
-      const s = reasonixUsage.readReasonixUsage()
-      collected.reasonix = (s?.contributions || []).some(d => (d.tokens || 0) > 0)
-    } catch (e) { console.warn('[common usage] Reasonix 采集失败:', e); collected.reasonix = false }
     return collected
   },
   // 「通用」统计页异步版：采集在后台线程串行执行，完成后纯读 DB 合并；
@@ -484,29 +478,6 @@ window.services = {
   syncAgentCommands: commands.syncAgentCommands,
   syncQuickPanelFeature: commands.syncQuickPanelFeature,
 
-  getReasonixConfigPath: reasonix.getReasonixConfigPath,
-  readReasonixConfig: reasonix.readReasonixConfig,
-  writeReasonixConfig: reasonix.writeReasonixConfig,
-  getReasonixProviderList: reasonix.getReasonixProviderList,
-  addReasonixProvider: reasonix.addReasonixProvider,
-  updateReasonixProvider: reasonix.updateReasonixProvider,
-  deleteReasonixProvider: reasonix.deleteReasonixProvider,
-  addReasonixModel: reasonix.addReasonixModel,
-  deleteReasonixModel: reasonix.deleteReasonixModel,
-  setReasonixModelOverride: reasonix.setReasonixModelOverride,
-  getReasonixDefaultModel: reasonix.getReasonixDefaultModel,
-  setReasonixDefaultModel: reasonix.setReasonixDefaultModel,
-  readReasonixEnv: reasonix.readReasonixEnv,
-  getReasonixApiKey: reasonix.getReasonixApiKey,
-  writeReasonixEnvKey: reasonix.writeReasonixEnvKey,
-  deleteReasonixEnvKey: reasonix.deleteReasonixEnvKey,
-  generateReasonixApiKeyEnv: reasonix.generateReasonixApiKeyEnv,
-  openReasonixDir: reasonix.openReasonixDir,
-  isReasonixInstalled: reasonix.isReasonixInstalled,
-  readReasonixUsageAsync: usageAsync.readReasonixUsageAsync,
-  readReasonixUsageFromHistory: usageAsync.readReasonixUsageFromHistory,
-  getReasonixStatsDir: reasonixUsage.getReasonixStatsDir,
-  openReasonixStatsDir: reasonixUsage.openReasonixStatsDir,
   // ==================== Kimi Code（~/.kimi-code/config.toml，模型配置 + 使用统计） ====================
   getKimiConfigPath: kimi.getKimiConfigPath,
   readKimiConfig: kimi.readKimiConfig,
@@ -762,7 +733,6 @@ window.services = {
       opencode: false,
       pi: false,
       omp: false,
-      reasonix: false,
       codex: false,
       kimi: false,
       qoder: false,
@@ -816,13 +786,6 @@ window.services = {
         Object.keys(roles || {}).length > 0 ||
         Object.keys((models && models.providers) || {}).length > 0
       );
-    } catch (e) {
-      /* ignore */
-    }
-    // reasonix：config.toml 有 providers
-    try {
-      const cfg = reasonix.readReasonixConfig();
-      hasData.reasonix = !!((cfg && cfg.providers) || []).length;
     } catch (e) {
       /* ignore */
     }

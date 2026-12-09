@@ -92,12 +92,11 @@ const RUNNERS = {
   grok: (force) => require("./grok").readGrokUsage(force),
   cline: (force) => require("./cline").readClineUsage(force),
   commandcode: (force) => require("./command-code").readCommandCodeUsage(force),
-  reasonix: () => require("./reasonix-usage").readReasonixUsage(),
-  // 通用统计页快速路径：只读主线程预读的 13 个 agent 历史档，不解析任何源文件
+  // 通用统计页快速路径：只读主线程预读的 12 个 agent 历史档，不解析任何源文件
   common: () => require("./usage").readAllAgentUsage(),
 };
 
-// 通用统计采集：在一个 worker 任务内串行跑 13 个 agent。返回给主线程的默认只有
+// 通用统计采集：在一个 worker 任务内串行跑 12 个 agent。返回给主线程的默认只有
 // 每个 agent 是否有数据；页面要合并结果时再附带一次 readAllAgentUsage 的结果。
 const collectCommon = (force, includeStats) => {
   const collected = {};
@@ -114,7 +113,6 @@ const collectCommon = (force, includeStats) => {
     ["grok", () => require("./grok").readGrokUsage(force)],
     ["cline", () => require("./cline").readClineUsage(force)],
     ["commandcode", () => require("./command-code").readCommandCodeUsage(force)],
-    ["reasonix", () => require("./reasonix-usage").readReasonixUsage()],
   ];
   for (const [key, collect] of collectors) {
     try {

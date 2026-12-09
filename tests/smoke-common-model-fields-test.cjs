@@ -22,7 +22,6 @@ const dispatch = require('../public/preload/services/dispatch.js')
 const opencode = require('../public/preload/services/opencode.js')
 const pi = require('../public/preload/services/pi.js')
 const omp = require('../public/preload/services/omp.js')
-const reasonix = require('../public/preload/services/reasonix.js')
 const codex = require('../public/preload/services/codex.js')
 const kimi = require('../public/preload/services/kimi.js')
 const minimax = require('../public/preload/services/minimax.js')
@@ -90,11 +89,7 @@ let ompModels = { providers: {} }
 omp.readOmpModels = () => ({ ...ompModels, providers: { ...(ompModels.providers || {}) } })
 omp.writeOmpModels = (cfg) => { ompModels = cfg }
 
-// ---- Reasonix / Codex ----
-reasonix.readReasonixConfig = () => ({ providers: [] })
-reasonix.writeReasonixConfig = noop
-reasonix.generateReasonixApiKeyEnv = () => 'RELAY_API_KEY'
-reasonix.writeReasonixEnvKey = noop
+// ---- Codex ----
 codex.normalizeCodexBaseUrl = (v) => v
 codex.upsertCodexProvider = noop
 codex.upsertCodexModel = noop

@@ -67,7 +67,7 @@ const readKimiConfig = () => {
     return parseToml(raw) || {}
   } catch (e) {
     // 解析失败必须抛错而非静默返回 {}：任何「读 → 改 → 全量写回」都会覆盖整个
-    // config.toml，抹掉 thinking / loop_control / permission / hooks 等节（同 reasonix/codex）
+    // config.toml，抹掉 thinking / loop_control / permission / hooks 等节（同 codex）
     throw new Error(t('serviceAgent.common.tomlParseFailed', { message: e.message }))
   }
 }

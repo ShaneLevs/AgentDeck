@@ -16,7 +16,6 @@ AgentDeck 不代理 agent 的请求（网关除外），而是读取各 CLI 自�
 | OpenCode | `~/.local/share/opencode/opencode.db` |
 | Pi Agent | `~/.pi/agent/sessions/**/*.jsonl` |
 | omp | 会话目录下的 `.jsonl` 与归档的 `.jsonl.gz` |
-| Reasonix | `~/.reasonix/stats/<日期>.jsonl` |
 | Codex | `CODEX_HOME/sessions/**/*.jsonl` |
 | Kimi Code | `~/.kimi-code/sessions/**/wire.jsonl` |
 | MiniMax Code | `~/.minimax/v2/sessions/**/messages.jsonl` |

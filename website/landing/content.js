@@ -15,7 +15,6 @@ export const agents = [
   { id: 'kimi', name: 'Kimi Code', icon: 'icons/icon-kimi.svg', round: false },
   { id: 'omp', name: 'omp', icon: 'icons/icon-omp.svg', round: false },
   { id: 'cline', name: 'Cline', icon: 'icons/icon-cline.svg', round: false },
-  { id: 'reasonix', name: 'Reasonix', icon: 'icons/icon-reasonix.png', round: false },
   { id: 'commandcode', name: 'Command Code', icon: 'icons/icon-commandcode.svg', round: false },
   { id: 'minimax', name: 'MiniMax Code', icon: 'icons/icon-minimax.svg', round: false },
   { id: 'hermes', name: 'Hermes', icon: 'icons/icon-hermes.svg', round: false },
@@ -31,7 +30,7 @@ const zh = {
   brand: {
     name: 'AgentDeck',
     logo: 'icons/logo.png',
-    tagline: '一个窗口管十五个 AI 编程 CLI',
+    tagline: '一个窗口管十四个 AI 编程 CLI',
     repo: REPO,
     releases: RELEASES,
     license: 'MIT License',
@@ -47,7 +46,7 @@ const zh = {
   sections: {
     agents: {
       eyebrow: '支持的应用',
-      title: '十五个 AI 编程 CLI',
+      title: '十四个 AI 编程 CLI',
       lead: '每个应用用自己的配置文件。有的支持 MCP 和 Skill，有的只能改供应商，对照表按实际情况列。',
     },
     shapes: {
@@ -145,7 +144,7 @@ const en = {
   sections: {
     agents: {
       eyebrow: 'Supported apps',
-      title: 'Fifteen AI coding CLIs',
+      title: 'Fourteen AI coding CLIs',
       lead: 'Each app has its own config files. Some support MCP and skills, some only providers; the table lists what each one really has.',
     },
     shapes: {

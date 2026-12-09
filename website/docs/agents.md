@@ -4,7 +4,7 @@ title: 支持的应用
 
 # 支持的应用
 
-AgentDeck 支持十五个 AI 编程 CLI。每个应用独立配置、独立页签，能力按该应用实际提供的东西取舍。
+AgentDeck 支持十四个 AI 编程 CLI。每个应用独立配置、独立页签，能力按该应用实际提供的东西取舍。
 
 ## 能力对照
 
@@ -14,7 +14,6 @@ AgentDeck 支持十五个 AI 编程 CLI。每个应用独立配置、独立页�
 | OpenCode | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Pi Agent | ✓ | ✓ | ✓ | ✓ | ✓ |
 | omp | ✓ | — | — | — | ✓ |
-| Reasonix | ✓ | — | — | — | ✓ |
 | Codex | ✓ | — | — | — | ✓ |
 | Kimi Code | ✓ | — | — | — | ✓ |
 | MiniMax Code | ✓ | — | — | — | ✓ |
@@ -36,7 +35,6 @@ Command Code 另有「Taste」页签，用于管理它的偏好学习包。
 | OpenCode | `~/.config/opencode.json` / `opencode.jsonc` |
 | Pi Agent | `~/.pi/agent/settings.json` + `models.json` |
 | omp | `~/.omp/agent/models.yml` + `config.yml` |
-| Reasonix | `~/.reasonix/config.toml` + `.env` |
 | Codex | `~/.codex/config.toml` + `models.json` |
 | Kimi Code | `~/.kimi-code/config.toml` |
 | MiniMax Code | `~/.minimax/config.yaml` |
@@ -55,7 +53,6 @@ Windows 下把 `~` 换成 `%USERPROFILE%`。部分应用支持用环境变量重
 | Codex | `CODEX_HOME` |
 | Grok Build | `GROK_HOME` |
 | DSH | `DSH_HOME`、`DSH_PROFILE` |
-| Reasonix | `REASONIX_HOME`（Windows 默认 `%APPDATA%\reasonix`） |
 | MiniMax Code | `MINIMAX_DATA_DIR` |
 | Hermes | `HERMES_HOME`（Windows 默认 `%LOCALAPPDATA%\hermes`） |
 | Cline | `CLINE_DIR`、`CLINE_DATA_DIR` |
@@ -78,7 +75,6 @@ Windows 下把 `~` 换成 `%USERPROFILE%`。部分应用支持用环境变量重
 - **Cline**：`providers.json` 有严格校验，字段不合法会被静默丢弃并回落到内置账号，因此写入前会逐项检查。
 - **Qoder**：区分国际版 `~/.qoder` 与国内版 `~/.qoder-cn`，各自独立。
 - **DSH**：API Key 不写进 `cordis.patch.yml`，而是写进 `<DSH_HOME>/.credentials.yaml`，配置里只留引用名。
-- **Reasonix**：`config.toml` 的 `[ui]`、`[tools]` 等其他小节原样保留；受管字段之外的键单独保存后写回。
 
 ## 显示与排序
 

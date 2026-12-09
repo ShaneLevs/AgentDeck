@@ -26,7 +26,6 @@ const AGENT_USAGE_IDS = [
   "commandcode",
   "minimax",
   "kimi",
-  "reasonix",
 ];
 
 // worker 单任务超时：SQLite 子进程回退 + 大 JSONL 全量解析的最坏情况
@@ -252,14 +251,6 @@ const readClineUsageAsync = (force) =>
 const readCommandCodeUsageAsync = (force) =>
   unwrapStats(() => runUsageTask("commandcode", force));
 
-// Reasonix：stats/<日期>.jsonl 逐请求结算行解析走后台线程
-const readReasonixUsageAsync = () =>
-  unwrapStats(() => runUsageTask("reasonix", false));
-
-// 快速路径（单 agent 页）：纯读落库历史重建统计，不解析源文件
-const readReasonixUsageFromHistory = () =>
-  require("./reasonix-usage").readReasonixUsageFromHistory();
-
 module.exports = {
   readClaudeUsageAsync,
   readOpencodeUsageAsync,
@@ -273,8 +264,6 @@ module.exports = {
   readGrokUsageAsync,
   readClineUsageAsync,
   readCommandCodeUsageAsync,
-  readReasonixUsageAsync,
-  readReasonixUsageFromHistory,
   readAgentUsageFromHistory,
   readCommonUsageAsync,
   collectCommonUsageAsync,

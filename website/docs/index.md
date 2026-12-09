@@ -4,7 +4,7 @@ title: 概览
 
 # AgentDeck 文档
 
-AgentDeck 在一个窗口里改十五个 AI 编程 CLI 的配置：供应商、模型、MCP 服务器、Skill、插件，也能看 Token 用量。换供应商点一下，不用翻 TOML、YAML 或 JSON。
+AgentDeck 在一个窗口里改十四个 AI 编程 CLI 的配置：供应商、模型、MCP 服务器、Skill、插件，也能看 Token 用量。换供应商点一下，不用翻 TOML、YAML 或 JSON。
 
 两种发行形态：uTools 插件，以及 macOS / Windows 桌面应用。共用同一套代码和数据目录，装哪一个都能用。
 
@@ -32,7 +32,7 @@ AgentDeck 做三件事：
 
 ## 支持的应用
 
-共十五个：Claude Code、OpenCode、Pi Agent、omp、Reasonix、Codex、Kimi Code、MiniMax Code、Qoder、ZCode、Hermes、DSH、Grok Build、Cline、Command Code。
+共十四个：Claude Code、OpenCode、Pi Agent、omp、Codex、Kimi Code、MiniMax Code、Qoder、ZCode、Hermes、DSH、Grok Build、Cline、Command Code。
 
 各自支持配置、MCP、Skill、插件、统计中的一部分。完整对照表在[支持的应用](./agents)。
 

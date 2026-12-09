@@ -11,7 +11,6 @@ export function useAppContext() {
   const isOpenCode = computed(() => activeApp.value === 'opencode')
   const isPi = computed(() => activeApp.value === 'pi')
   const isOmp = computed(() => activeApp.value === 'omp')
-  const isReasonix = computed(() => activeApp.value === 'reasonix')
   const isCodex = computed(() => activeApp.value === 'codex')
   const isKimi = computed(() => activeApp.value === 'kimi')
   const isMinimax = computed(() => activeApp.value === 'minimax')
@@ -23,5 +22,5 @@ export function useAppContext() {
   const isCline = computed(() => activeApp.value === 'cline')
   const isCommon = computed(() => activeApp.value === 'common')
 
-  return { activeApp, setActiveApp, isClaude, isOpenCode, isPi, isOmp, isReasonix, isCodex, isKimi, isMinimax, isQoder, isZcode, isHermes, isDsh, isGrok, isCline, isCommon }
+  return { activeApp, setActiveApp, isClaude, isOpenCode, isPi, isOmp, isCodex, isKimi, isMinimax, isQoder, isZcode, isHermes, isDsh, isGrok, isCline, isCommon }
 }

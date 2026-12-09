@@ -33,7 +33,7 @@ const {
 //   reasoningTokens / totalTokens / modelCalls / costUsdTicks / primaryModelId / modelUsage
 //   （serde camelCase）。Grok 的 inputTokens 是「含缓存的输入总量」（totalTokens = inputTokens + outputTokens），
 //   cachedReadTokens / cacheCreationTokens 只是它的明细，不再叠加；统计落库时缓存单列、输入存未缓存部分。
-// 已知取舍：整档 smol-toml 重写不保留 TOML 注释（同 codex / kimi / reasonix）。
+// 已知取舍：整档 smol-toml 重写不保留 TOML 注释（同 codex / kimi）。
 
 const GROK_HOME = () => process.env.GROK_HOME || path.join(os.homedir(), '.grok')
 const GROK_CONFIG_PATH = () => path.join(GROK_HOME(), 'config.toml')

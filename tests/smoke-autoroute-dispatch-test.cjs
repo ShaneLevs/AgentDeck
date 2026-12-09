@@ -100,11 +100,11 @@ const dispatchTo = (apps) => {
 // ==================== 0. 首次下发（没有旧 router 条目） ====================
 console.log('0. 首次下发（无旧条目）')
 // 模拟各 agent 已安装（目录存在但无配置文件）；pi 等写入前不会自己 mkdir
-for (const dir of ['.pi/agent', '.omp/agent', '.reasonix', '.kimi-code', '.minimax', '.qoder', '.zcode/v2', '.hermes', '.dsh/profiles/desktop', '.grok', '.cline/data/settings', '.commandcode', '.codex', '.claude', '.config/opencode']) {
+for (const dir of ['.pi/agent', '.omp/agent', '.kimi-code', '.minimax', '.qoder', '.zcode/v2', '.hermes', '.dsh/profiles/desktop', '.grok', '.cline/data/settings', '.commandcode', '.codex', '.claude', '.config/opencode']) {
   fs.mkdirSync(path.join(tmp, dir), { recursive: true })
 }
 setGatewayModels(['m-a', 'm-b'])
-const ALL_APPS = ['claude', 'opencode', 'pi', 'omp', 'reasonix', 'codex', 'kimi', 'minimax', 'qoder', 'zcode', 'hermes', 'dsh', 'grok', 'cline', 'commandcode']
+const ALL_APPS = ['claude', 'opencode', 'pi', 'omp', 'codex', 'kimi', 'minimax', 'qoder', 'zcode', 'hermes', 'dsh', 'grok', 'cline', 'commandcode']
 const freshResults = dispatch.dispatchAutoRoute(ALL_APPS.map((app) => ({ app })))
 const freshFailed = freshResults.filter((r) => !r.ok)
 ok(freshFailed.length === 0, `全部 agent 首次下发无报错${freshFailed.length ? `（失败：${JSON.stringify(freshFailed)}）` : ''}`)
@@ -386,27 +386,6 @@ const ompRoles = require('../public/preload/services/omp').readOmpModelRoles()
 eq(ompRoles.main, 'router/m-a', 'omp：角色引用的旧模型改指新清单第一个')
 eq(ompRoles.fast, 'router/m-a:low', 'omp：角色的 :level 后缀保留')
 
-// ==================== 11. Reasonix：default_model + 模型数组 ====================
-console.log('11. Reasonix 覆盖式重建')
-const reasonixDir = path.join(tmp, '.reasonix')
-fs.mkdirSync(reasonixDir, { recursive: true })
-fs.writeFileSync(path.join(reasonixDir, 'config.toml'), [
-  'default_model = "router/stale-1"',
-  '',
-  '[[providers]]',
-  'name = "router"',
-  'kind = "openai"',
-  'base_url = "http://127.0.0.1:1"',
-  'api_key_env = "ROUTER_API_KEY"',
-  'models = ["stale-1"]',
-  '',
-].join('\n'))
-fs.writeFileSync(path.join(reasonixDir, '.env'), 'ROUTER_API_KEY=old\n')
-dispatchTo(['reasonix'])
-const reasonix = require('../public/preload/services/reasonix')
-eq(reasonix.getReasonixProviderList().find((p) => p.name === 'router').models, ['m-a', 'm-b', 'm-c'], 'reasonix：router 模型 = 网关清单')
-eq(reasonix.getReasonixDefaultModel(), 'router/m-a', 'reasonix：default_model 改指新清单第一个')
-
 // ==================== 12. Qoder：provider.model 默认模型 ====================
 console.log('12. Qoder 覆盖式重建')
 const qoder = require('../public/preload/services/qoder')
@@ -637,7 +616,6 @@ eq(dispatch.pickGatewayApi('grok'), 'openai-responses', 'grok：三种都能表�
 eq(dispatch.pickGatewayApi('pi'), 'openai-responses', 'pi：三种都能表达 → responses')
 eq(dispatch.pickGatewayApi('kimi'), 'openai-responses', 'kimi：四种都支持 → responses')
 eq(dispatch.pickGatewayApi('qoder'), 'anthropic-messages', 'qoder：protocol 只有 anthropic/openai → 取 anthropic')
-eq(dispatch.pickGatewayApi('reasonix'), 'anthropic-messages', 'reasonix：kind 只有 openai/anthropic → 取 anthropic')
 eq(dispatch.pickGatewayApi('not-registered'), 'openai-completions', '未登记协议的新 agent 退回 chat（所有 agent 都能收）')
 
 // 实际落到 agent 文件里的协议必须和选择结果一致。
@@ -657,7 +635,6 @@ const readProto = {
   qoder: () => qoder.getQoderProviderList().find((p) => p.id === qoderKey).protocol,
   zcode: () => zcode.getZcodeProviderList().find((p) => p.id === zcode.providerIdFor('router')).apiType,
   dsh: () => dsh.getDshProviderList().find((p) => p.route === dshRoute).api,
-  reasonix: () => reasonix.getReasonixProviderList().find((p) => p.name === 'router').kind,
   commandcode: () => commandCode.getCommandCodeProviderList().find((p) => p.id === 'router').api,
   opencode: () => opencode.readOpencodeConfig().provider.router.npm,
   minimax: () => minimax.getMinimaxProviderList().find((p) => p.id === minimaxKey).api,

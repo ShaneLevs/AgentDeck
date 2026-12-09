@@ -93,7 +93,7 @@ const startDrag = (event, app) => {
   window.addEventListener("pointercancel", stopDrag);
 };
 
-// 安装形态摘要：OpenCode / Reasonix 这类「CLI + 桌面客户端」双形态的 Agent 分别回传各自状态。
+// 安装形态摘要：OpenCode 这类「CLI + 桌面客户端」双形态的 Agent 分别回传各自状态。
 // 已安装形态并排显示（如 CLI v1.2.3 · 客户端 v2.55.0），只有一种时补「未检测到 X」，
 // 四种组合（仅 CLI / 仅客户端 / 两者都有 / 都没有）都不会给出两条矛盾结论。
 // 单形态 Agent（forms 只有一段）返回空串，模板退回原来的「已安装 · vX」。

@@ -8,7 +8,7 @@ Shared config is not an agent. It is the layer every app shares: providers and m
 
 ## Why a separate layer
 
-Fifteen CLIs, fifteen config formats. Re-entering keys and models for each one is busywork, and easy to get wrong.
+Fourteen CLIs, fourteen config formats. Re-entering keys and models for each one is busywork, and easy to get wrong.
 
 Shared config maintains that data once and dispatches it in each app's own shape. An app's own Config tab stays fully available; the split is:
 

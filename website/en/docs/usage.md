@@ -16,7 +16,6 @@ Except for the gateway, AgentDeck does not proxy agent traffic. It reads the ses
 | OpenCode | `~/.local/share/opencode/opencode.db` |
 | Pi Agent | `~/.pi/agent/sessions/**/*.jsonl` |
 | omp | session `.jsonl` files plus archived `.jsonl.gz` |
-| Reasonix | `~/.reasonix/stats/<date>.jsonl` |
 | Codex | `CODEX_HOME/sessions/**/*.jsonl` |
 | Kimi Code | `~/.kimi-code/sessions/**/wire.jsonl` |
 | MiniMax Code | `~/.minimax/v2/sessions/**/messages.jsonl` |

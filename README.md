@@ -40,7 +40,6 @@
 | OpenCode | `~/.config/opencode.json` / `opencode.jsonc` |
 | Pi Agent | `~/.pi/agent/settings.json` + `models.json` |
 | omp | `~/.omp/agent/models.yml` + `config.yml`（统计读 `sessions/**` 与 `archive/sessions/**`）|
-| Reasonix | `~/.reasonix/config.toml` + `.env`（统计读 `stats/**/*.jsonl`） |
 | Codex | `~/.codex/config.toml` + `models.json` |
 | Kimi Code | `~/.kimi-code/config.toml` |
 | MiniMax Code | `~/.minimax/config.yaml` |
@@ -85,7 +84,7 @@ $env:AGENTDECK_NODE = (Get-Command node).Source
 
 ## 使用方式
 
-uTools 中输入关键词唤起对应应用：`AgentDeck` / `通用配置`（指向通用配置）、`Claude Code配置`、`OpenCode配置`、`Pi Agents配置`、`omp配置`、`Reasonix配置`、`Codex配置`、`Kimi Code配置`、`MiniMax Code配置`、`Qoder配置`、`ZCode配置`、`Hermes配置`、`dsh配置`、`Grok Build配置`、`Cline配置`、`Command Code配置`。粘贴 SkillHub / 魔搭链接、skills.sh 详情页链接或 `npx skills add` 命令进入 Skill 安装；`pi install <包名>` 进入 Pi Extension 安装。
+uTools 中输入关键词唤起对应应用：`AgentDeck` / `通用配置`（指向通用配置）、`Claude Code配置`、`OpenCode配置`、`Pi Agents配置`、`omp配置`、`Codex配置`、`Kimi Code配置`、`MiniMax Code配置`、`Qoder配置`、`ZCode配置`、`Hermes配置`、`dsh配置`、`Grok Build配置`、`Cline配置`、`Command Code配置`。粘贴 SkillHub / 魔搭链接、skills.sh 详情页链接或 `npx skills add` 命令进入 Skill 安装；`pi install <包名>` 进入 Pi Extension 安装。
 
 独立桌面应用没有搜索框：启动后进入「通用配置」，通过左侧栏切换应用。
 

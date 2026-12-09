@@ -110,11 +110,6 @@
       "modelNotFoundForDefault": "模型 {model} 不存在，无法设为首选",
       "noUsableNode": "未找到可用的 node（>= 22.5）子进程：常见安装位置与 PATH 均探测失败（无 node 或版本过低）"
     },
-    "reasonix": {
-      "invalidEnvKey": "Key 环境变量名 {key} 不合法",
-      "providerInUseByDefault": "供应商 {name} 被 default_model（{reference}）引用，请先修改默认模型",
-      "invalidSecretKeyName": "密钥名 {key} 不合法"
-    },
     "hermes": {
       "unsupportedApiMode": "不支持的 API 模式 {mode}（可选：{options}）",
       "managedDelete": "Provider {name} 由 Hermes Web UI 托管（providers 节），不可在此删除",

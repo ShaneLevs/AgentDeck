@@ -17,7 +17,7 @@ src-tauri/    # 仅桌面版：Tauri v2 外壳（Rust）
 docs/         # 架构文档
 ```
 
-- **`src/`** — 渲染层。`main.js`/`App.vue` 入口；`i18n/` 语言解析与 vue-i18n 实例，`composables/useAppearance.js` 解析外观（跟随系统/浅色/深色），`composables/useLocale.js` 管理语言；`Switch/<app>/` 每个应用（claude / opencode / pi / omp / reasonix / codex / kimi / minimax / qoder / zcode / hermes / dsh / grok / cline / commandcode / common 通用配置）一个子目录，内含 ConfigView / McpView / SkillView / PluginView / UsageView / TasteView 视图（按应用能力取舍，TasteView 目前仅 Command Code 使用）与同名 `styles/`；`components/` 跨应用共享组件（MCP/Skill 卡片弹窗、外观设置等）；`composables/` 共享逻辑（应用上下文、配置切换/导入导出、Skill 安装等）。
+- **`src/`** — 渲染层。`main.js`/`App.vue` 入口；`i18n/` 语言解析与 vue-i18n 实例，`composables/useAppearance.js` 解析外观（跟随系统/浅色/深色），`composables/useLocale.js` 管理语言；`Switch/<app>/` 每个应用（claude / opencode / pi / omp / codex / kimi / minimax / qoder / zcode / hermes / dsh / grok / cline / commandcode / common 通用配置）一个子目录，内含 ConfigView / McpView / SkillView / PluginView / UsageView / TasteView 视图（按应用能力取舍，TasteView 目前仅 Command Code 使用）与同名 `styles/`；`components/` 跨应用共享组件（MCP/Skill 卡片弹窗、外观设置等）；`composables/` 共享逻辑（应用上下文、配置切换/导入导出、Skill 安装等）。
 - **`shared/i18n/`** — 中英文案单一事实来源（按域拆 JSON）。Vue 通过 `src/i18n/index.js` 的 `import.meta.glob` 合并；preload 通过 `services/i18n.js` 按 `__dirname` 读取随包 `shared/i18n`（开发时回退仓库 `shared/`）；Rust 通过 `src-tauri/src/i18n.rs` 的 `include_str!` 读 `native.json`。
 - **`public/preload/`** — Node 敏感操作全部在这里：`services.js` 组装暴露为 `window.services`，具体实现在 `services/` 下按应用/职责分模块，包括各 Agent、config / common / mcp / skills / plugins / dispatch / autoroute / subscriptions / browser-cookies / sqlite-query / commands / usage / crypto / db / portable-docs / portable-sanitize / utools-sync / legacy / i18n 等。`api-manifest.js` 是 `window.services` 的静态允许清单，`renderer-db.js` 按业务文档 ID 白名单收窄 `window.agentdeckDb`。preload 以源码模块发布：`services.js` 是入口，`services/`（含 `usage-worker.js`）、随包 `node_modules/` 与 `shared/i18n/` 一起复制到 `dist/preload/`；只有 `panel-bridge.js` 由 esbuild 独立打包。preload 依赖清单在 `public/preload/package.json`。
 - **`desktop/`** — 仅桌面版。`sidecar/server.js` 把源码模块形态的 preload 以回环 HTTP 服务暴露；`sidecar/utools-shim.js` 在 Node 里实现最小 uTools API 面；`bridge/window-shim.js` 构建时注入渲染层，提供 `window.utools` / `window.services`；`guide.html` 是启动失败引导页（提示没找到 Node，或 sidecar 起不来——原因由 Rust 注入 `window.__CC_GUIDE__` / `window.__CC_FAIL__`）。
@@ -159,7 +159,7 @@ Claude:
     maxInputTokens / offEffort / reasoningKey / adaptiveThinking / thinking{mode,minLevel,maxLevel,type,budgetTokens}
     description / temperature / topP / api / baseURL
     下发映射（普通元数据有值才覆盖；能力类字段按各 Agent 语义合并或推导；各 Agent 只取自己认识的字段并过滤非法枚举）：
-      Claude / Codex / Reasonix 只写模型 ID（Codex 的 reasoningEffort 是全局配置）
+      Claude / Codex 只写模型 ID（Codex 的 reasoningEffort 是全局配置）
       OpenCode: input/output → modalities、defaultEffort → options.effort、
         thinking.type/budgetTokens → options.thinking、options/temperature/topP 合并进模型 options、compat 平铺
       Pi / omp: input 只保留 text/image；omp 的 thinking → 模型 thinking
@@ -173,7 +173,7 @@ Claude:
       Grok: description / temperature / topP / extraHeaders 写入模型条目
       Cline: input 含 image → images、reasoning → reasoning（streaming/tools 恒开）
       Command Code: options / baseURL / api / reasoningEfforts / cost 写入模型条目
-  汇总统计 → 各 agent 统计页计算后落库 agentdeck_agent_usage_<agent>_<nativeId>（agent = claude / opencode / pi / dsh / zcode / grok / cline / commandcode / minimax / kimi / reasonix / omp；days 按日期存 tokens/input/output/models，全零跳过防误清）
+  汇总统计 → 各 agent 统计页计算后落库 agentdeck_agent_usage_<agent>_<nativeId>（agent = claude / opencode / pi / dsh / zcode / grok / cline / commandcode / minimax / kimi / omp；days 按日期存 tokens/input/output/models，全零跳过防误清）
     **日期键全仓库唯一实现 = usage.localDayKey（本地日期）**：热力图按本地日期铺格子，
       reader 里不得再写 ts.split('T')[0] / toISOString().split('T')[0]（那是 UTC 日期），
       否则东八区 00:00–08:00 的用量被记到「昨天」、热力图「今日」恒为 0。
@@ -183,7 +183,7 @@ Claude:
     （与通用统计页同一采集入口）再 readCommonUsageForTray 重画，网关页签不触发采集
     每日贡献另带 agentModels = { <agent>: { tokens, models } }：热力图 tooltip 据此按 agent 分组（模型并集仍供模型分布卡片用）
     通用统计页的 Token 柱状图是同一份数据的纯前端派生（src/Switch/shared/UsageTokenChart.vue）：按天/按周分桶叠放（跨度 ≤ 30 天按天，> 30 天按周），可切「模型 / Agent」维度；分类取区间总量前 6 名、其余并入「其他」；悬浮某一天的某个分类时其余分类与其余天同步置灰，tooltip 只显示该分类当天用量；价格 / 速度 / 请求数等未落库口径不展示
-    DSH / ZCode / Grok / Cline / Command Code / Kimi / Reasonix 反向把该文档当历史档：源数据（会话日志 / 用量库 / 结算文件）被清理后回放历史
+    DSH / ZCode / Grok / Cline / Command Code / Kimi 反向把该文档当历史档：源数据（会话日志 / 用量库 / 结算文件）被清理后回放历史
   本地网关 → 本地模型服务（http://127.0.0.1:<port>，默认 17877）：
     入站 POST /v1/messages（Anthropic）/ /v1/chat/completions（OpenAI Chat）/ /v1/responses（OpenAI Responses）+ GET /v1/models、GET /v1/codex/models（Codex 目录形状，1 MiB 上限，与 /v1/models 同一套模型 ID）
     出站支持 anthropic-messages / openai-completions / openai-responses，google-generative-ai 明确 400
@@ -202,7 +202,7 @@ Claude:
       **映射行顺序 = 下发顺序**：mappings 数组顺序即顺序，resolveAutoRouteModels 按序展开（一个映射名对应多个模型时，
       agent 侧仍只下发一次该映射名，元数据取第一个有效模型），dispatchAutoRoute 按序逐个写 agent，
       因此网关页映射区的行首序号是拖拽手柄（悬停变手柄图标，上下拖动重排；↑/↓ 键等价），松手即落库；
-      数组型存储（pi / omp / dsh / reasonix 模型数组、qoder / zcode personalModelIds+modelOrder、Codex DB 模型列表、Claude 六个槽位）
+      数组型存储（pi / omp / dsh 模型数组、qoder / zcode personalModelIds+modelOrder、Codex DB 模型列表、Claude 六个槽位）
       严格跟随此顺序；字典型（opencode / minimax / hermes / kimi / cline / commandcode / grok 的 models 字典）
       写入文件时按此顺序落键，但各 agent 自己的选择器可能另有排序（如 Grok 页面按 key 字母序），不保证展示顺序一致
       响应 model 改写（rewriteModel，默认 true，网关页映射区可关）：请求方向只把 model 换成真实模型 ID，上游返回的 model 仍是真名；
@@ -257,7 +257,7 @@ Claude:
       继承默认模型：原默认模型仍在新清单里就沿用，否则取新清单第一个；ZCode 非首选时还会把 providerOrder 位置还回去
       继承停用开关：MiniMax provider.enabled / Command Code provider.disabled / Cline 条目 enabled 原样保留
       各 agent 的「生效点」：Claude 激活配置（agentdeck_active_config_id）、OpenCode 顶层 model、Pi defaultProvider、
-      omp modelRoles 引用（旧模型被删时改指新清单第一个，保留 :level）、Reasonix default_model、Codex 顶层 model_provider/model、
+      omp modelRoles 引用（旧模型被删时改指新清单第一个，保留 :level）、Codex 顶层 model_provider/model、
       Kimi default_model 别名、MiniMax doc.defaultModel、Qoder provider.model、ZCode providerOrder[0]+modelOrder[0]、
       Hermes 顶层 model.provider/default、DSH agent-default-model、Grok models.default、Cline lastUsedProvider、Command Code settings.model
     清空时绕过 delete* 的「在用」守卫（生效中的供应商本来就删不掉）；Claude 只清空六个模型槽位、保留 _id/名称/额外字段；
@@ -322,30 +322,6 @@ omp:
       cacheWrite 映射到 cacheCreationTokens；日期取时间戳的本地日期
     落库：agentdeck_agent_usage_omp_<nativeId>（与「通用」统计页同源）
     重统计走后台线程（usage-worker.js 的 omp runner）；冒烟测试：node tests/smoke-omp-usage-test.cjs
-
-Reasonix:
-  ~/.reasonix/config.toml（Windows: %APPDATA%\reasonix\config.toml；REASONIX_HOME 可重定向）→ smol-toml 读写
-    解析失败抛错阻断写回（否则 {providers:[...]} 会抹掉 [ui]/[agent]/[tools]/[sandbox]/[[plugins]] 等节）
-  ~/.reasonix/.env → API Key / 环境变量管理（掩码编辑，支持按 Reasonix 官方规则自动生成变量名）
-  provider kind 只有三种（internal/contract/config）：openai / anthropic / gemini（Google Interactions API，实验性）。
-    写成 google 会被配置校验拒绝（unsupported provider kind）—— 通用库 google-generative-ai 下发映射到 gemini
-  受管字段：name / kind / base_url / chat_url / models_url / request_url / api_key_env /
-    default / context_window / max_output_tokens / models / model_overrides
-    request_url = 完整请求地址（openai / anthropic / responses 三种协议都认，官方推荐）；chat_url 是历史
-      OpenAI-only 字段，两者都原样往返；未受管字段（price / extra_body / reasoning_protocol / balance_url 等）进 _extra 写回
-    context_window / max_output_tokens 是 **provider 级兜底**；混合网关按模型区分窗口时用
-      model_overrides.<模型> = { context_window, max_output_tokens, … } 逐模型覆盖
-      UI 只编辑这两个数值字段，其它覆盖项（reasoning_protocol / vision 等）原样保留；
-      写入语义：字段不传 = 不改，显式传 0 = 清除该字段；两字段都清空且无其它覆盖项时删掉该模型条目；
-      删除模型时一并清掉它的 model_overrides 条目（避免死配置）
-  通用库下发（dispatchToReasonix）把模型上下文/最大输出写进 model_overrides.<模型>（有值才写），
-    重下发不抹该模型下其它手工覆盖项
-  使用统计：~/.reasonix/stats/<YYYY-MM-DD>.jsonl 的逐请求结算行
-    { ts, model, source, prompt, completion, cache_hit, cache_miss, total, requests, … }
-    CLI 与桌面版共用同一目录（config.toml 的 [desktop] metrics 开启时写）；prompt 已含缓存
-    （prompt = cache_hit + cache_miss）；口径同其它 agent：输入含缓存 / 输出单列 / 按本地时区分日；
-    没有会话 ID，sessionCount 表达「来源 + 活跃天」而非真实会话数
-    落库 agentdeck_agent_usage_reasonix_<nativeId>（「通用」统计页与历史回档同源）
 
 Codex:
   ~/.codex/config.toml → smol-toml 读写（解析失败抛错阻断写回，仅管模型相关字段其余原样保留）
@@ -539,7 +515,7 @@ Grok Build（xAI 官方编码 CLI，命令 `grok`）:
     context_window / max_completion_tokens 写在模型条目上（不写供应商，避免同供应商多模型互相覆盖）
   网关下发：协议按「agent 能表达的协议」+ 全局优先级选（dispatch.js 的 AUTOROUTE_APP_APIS / AUTOROUTE_API_PRIORITY）：
     优先级 openai-responses > anthropic-messages > openai-completions；能力表直接取各 dispatchTo* 的枚举表
-    （claude 只有 anthropic-messages，codex 只有 responses，cline 只有 chat，qoder/reasonix 只有 anthropic|chat，
+    （claude 只有 anthropic-messages，codex 只有 responses，cline 只有 chat，qoder 只有 anthropic|chat，
     其余三个都能表达）。未登记的新 agent 退回 chat（所有 agent 都能收）。baseUrl 仍按各自是否自带 /v1 决定。
     ⚠️ grok 不能落到 anthropic-messages：它对 Anthropic Messages 流式响应只从 `message_start` 读输入侧用量
        （input_tokens / cache_read_input_tokens / cache_creation_input_tokens），而网关的真实输入值只能在上游
@@ -571,7 +547,7 @@ Grok Build（xAI 官方编码 CLI，命令 `grok`）:
       day.inputTokens 含缓存（页面日期筛选直接取该字段），day.models[].inputTokens 为未缓存输入（页面重算再叠加缓存）；
       summary.inputTokens = 总 - 输出
     历史落库：agentdeck_agent_usage_grok_<nativeId>（与「通用」统计页同源），源目录被清理后回放历史不归零
-  已知取舍：整档 smol-toml 重写不保留 TOML 注释（同 codex / kimi / reasonix）
+  已知取舍：整档 smol-toml 重写不保留 TOML 注释（同 codex / kimi）
 
 Cline（AI 编程 agent，命令 `cline`；CLI / Desktop / SDK 共用一套文件，IDE 扩展共用 MCP 与 rules/skills）:
   目录：CLINE_DIR（默认 ~/.cline）、CLINE_DATA_DIR（默认 <CLINE_DIR>/data），与 @cline/shared 的

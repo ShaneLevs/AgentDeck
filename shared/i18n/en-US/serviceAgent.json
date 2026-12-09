@@ -110,11 +110,6 @@
       "modelNotFoundForDefault": "Model {model} not found; cannot set as preferred",
       "noUsableNode": "No usable node (>= 22.5) subprocess found: neither common install locations nor PATH could be probed (node missing or too old)"
     },
-    "reasonix": {
-      "invalidEnvKey": "Key environment variable name {key} is invalid",
-      "providerInUseByDefault": "Provider {name} is referenced by default_model ({reference}); change the default model first",
-      "invalidSecretKeyName": "Secret name {key} is invalid"
-    },
     "hermes": {
       "unsupportedApiMode": "Unsupported API mode {mode} (options: {options})",
       "managedDelete": "Provider {name} is managed by the Hermes Web UI (providers section) and cannot be deleted here",

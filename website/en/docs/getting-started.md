@@ -51,7 +51,7 @@ Model metadata is optional. Context window and max output are written to agents 
 Click "Dispatch to Agent", pick providers and models (ticking a provider selects all its models), then tick the target agents.
 
 ::: tip Protocol limits
-Claude Code accepts only Anthropic Messages providers. Codex writes Responses providers only. Cline accepts OpenAI Chat Completions only. Google Generative AI is native in OpenCode, Pi, omp, Reasonix, Kimi Code and DSH; the rest need a compatible protocol or the gateway.
+Claude Code accepts only Anthropic Messages providers. Codex writes Responses providers only. Cline accepts OpenAI Chat Completions only. Google Generative AI is native in OpenCode, Pi, omp, Kimi Code and DSH; the rest need a compatible protocol or the gateway.
 :::
 
 Dispatch merges: it writes the selected providers and models and leaves everything else in the agent's config untouched. Each target reports success or failure on its own.

@@ -33,7 +33,7 @@ const readCodexConfig = () => {
     return parseToml(raw) || {}
   } catch (e) {
     // 解析失败必须抛错而非静默返回 {}：任何「读 → 改 → 全量写回」都会抹掉
-    // mcp_servers / profiles 等既有配置节（同 reasonix 的处理）
+    // mcp_servers / profiles 等既有配置节（同 kimi / grok 的处理）
     throw new Error(t('serviceAgent.common.tomlParseFailed', { message: e.message }))
   }
 }

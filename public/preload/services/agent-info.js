@@ -7,8 +7,7 @@
 //               供设置页把「CLI vX · 客户端 vY」一起显示（任一形态缺失就只显示存在的那个）
 //
 // 不再用配置目录判断：配置/数据目录在卸载后仍然存在，会把已卸载的 Agent 误判为已安装。
-// 带桌面版的 Agent：OpenCode / Kimi Code / MiniMax Code / Qoder / ZCode / DSH（应用名 DeepSeek Harness）/
-// Reasonix（应用名 Reasonix Studio，与 CLI 是两条独立的安装路径，都要探测）。
+// 带桌面版的 Agent：OpenCode / Kimi Code / MiniMax Code / Qoder / ZCode / DSH（应用名 DeepSeek Harness）。
 //
 // 全部返回 Promise：uTools 里 execFile 异步、不阻塞渲染；桌面版走 sidecar 异步任务通道，
 // 避免多个 `--version` 子进程卡住主线程。
@@ -189,9 +188,6 @@ const AGENTS = [
   { id: 'opencode', cli: ['opencode'], desktop: ['OpenCode', 'opencode-desktop', 'OpenCode Desktop'] },
   { id: 'pi', cli: ['pi'] },
   { id: 'omp', cli: ['omp'] },
-  // Reasonix 的两种形态是独立安装路径：CLI（npm i -g reasonix 等）与
-  // 桌面客户端 Reasonix Studio（Electron，版本读应用包），任一存在即算已安装
-  { id: 'reasonix', cli: ['reasonix'], desktop: ['Reasonix Studio', 'ReasonixStudio'] },
   { id: 'codex', cli: ['codex'] },
   // Kimi Code 的 CLI 命令固定为 kimi（npm 包名 kimi-code，但 bin 名是 kimi）
   { id: 'kimi', cli: ['kimi'], desktop: ['Kimi Code', 'KimiCode'] },

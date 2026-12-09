@@ -40,7 +40,6 @@ The subscription quota feature reads local browser cookies, or uses an API key y
 | OpenCode | `~/.config/opencode.json` / `opencode.jsonc` |
 | Pi Agent | `~/.pi/agent/settings.json` + `models.json` |
 | omp | `~/.omp/agent/models.yml` + `config.yml` |
-| Reasonix | `~/.reasonix/config.toml` + `.env` (usage read from `stats/**/*.jsonl`) |
 | Codex | `~/.codex/config.toml` + `models.json` |
 | Kimi Code | `~/.kimi-code/config.toml` |
 | MiniMax Code | `~/.minimax/config.yaml` |
@@ -85,7 +84,7 @@ $env:AGENTDECK_NODE = (Get-Command node).Source
 
 ## Usage
 
-In uTools, type a keyword to open the matching app — `AgentDeck` / `通用配置`, `Claude Code配置`, `OpenCode配置`, `Pi Agents配置`, `omp配置`, `Reasonix配置`, `Codex配置`, `Kimi Code配置`, `MiniMax Code配置`, `Qoder配置`, `ZCode配置`, `Hermes配置`, `dsh配置`, `Grok Build配置`, `Cline配置`, `Command Code配置`. Pasting a SkillHub / ModelScope link, a skills.sh skill page URL or an `npx skills add` command opens Skill install; `pi install <package>` opens Pi extension install.
+In uTools, type a keyword to open the matching app — `AgentDeck` / `通用配置`, `Claude Code配置`, `OpenCode配置`, `Pi Agents配置`, `omp配置`, `Codex配置`, `Kimi Code配置`, `MiniMax Code配置`, `Qoder配置`, `ZCode配置`, `Hermes配置`, `dsh配置`, `Grok Build配置`, `Cline配置`, `Command Code配置`. Pasting a SkillHub / ModelScope link, a skills.sh skill page URL or an `npx skills add` command opens Skill install; `pi install <package>` opens Pi extension install.
 
 The desktop app has no search box: it opens on Common Config and you switch apps from the left rail.
 

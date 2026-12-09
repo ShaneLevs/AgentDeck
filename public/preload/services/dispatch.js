@@ -4,7 +4,6 @@
 //   opencode → ~/.config/opencode.json(.jsonc)  provider[id]（options.baseURL/apiKey + models[id]）
 //   pi       → ~/.pi/agent/models.json  providers[name] + settings.json（可选默认）
 //   omp      → ~/.omp/agent/models.yml  providers[name]（无默认模型概念，modelRoles 由用户自行配置）
-//   reasonix → ~/.reasonix/config.toml  providers[] + .env（可选 default_model）
 //   codex    → ~/.codex/config.toml  [model_providers.<id>] + 顶层 model_provider/model（可选默认）
 //   kimi     → ~/.kimi-code/config.toml  [providers.<name>] + [models."<name>/<id>"] + default_model（可选默认）
 //   minimax  → ~/.minimax/config.yaml  custom_provider.<key>（API 格式与通用库协议同名）+ models.<id> + defaultModel（可选默认）
@@ -28,7 +27,6 @@ const claudeConfig = require('./config')
 const opencode = require('./opencode')
 const pi = require('./pi')
 const omp = require('./omp')
-const reasonix = require('./reasonix')
 const codex = require('./codex')
 const kimi = require('./kimi')
 const minimax = require('./minimax')
@@ -404,67 +402,6 @@ const dispatchToOmp = (provider, model, opts) => {
         : 'service.dispatch.providerModelUpdated',
       { name, model: model.id },
     ) + t('service.dispatch.ompModelRolesHint')
-  )
-}
-
-// Reasonix：config.toml providers[] + .env key + 可选 default_model
-// 协议映射按官方 provider kind（internal/contract/config）：
-//   openai-completions / openai-responses → openai、anthropic-messages → anthropic、
-//   google-generative-ai → gemini（**不是 google**，写成 google 会被配置校验拒绝）
-const REASONIX_KIND_BY_API = {
-  'openai-completions': 'openai',
-  'openai-responses': 'openai',
-  'anthropic-messages': 'anthropic',
-  'google-generative-ai': 'gemini',
-}
-
-const dispatchToReasonix = (provider, model, opts) => {
-  const name = opts.providerName || provider.name
-  const doc = reasonix.readReasonixConfig()
-  if (!Array.isArray(doc.providers)) doc.providers = []
-  const prev = doc.providers.find(p => p.name === name)
-  const kind = REASONIX_KIND_BY_API[provider.api] || (prev && prev.kind) || 'openai'
-  let apiKeyEnv = (prev && prev.api_key_env) || ''
-  if (!apiKeyEnv) apiKeyEnv = reasonix.generateReasonixApiKeyEnv(name)
-  if (provider.apiKey) reasonix.writeReasonixEnvKey(apiKeyEnv, provider.apiKey)
-  // 保留原 provider 的扩展字段（price / extra_body / reasoning_protocol 等）
-  const entry = {
-    ...(prev || {}),
-    name,
-    kind,
-    ...(provider.baseUrl ? { base_url: provider.baseUrl } : {}),
-    api_key_env: apiKeyEnv,
-    models: [...(Array.isArray(prev && prev.models) ? prev.models : (prev && prev.model ? [prev.model] : []))],
-  }
-  delete entry.model // 统一为 models 数组
-  if (!entry.models.includes(model.id)) entry.models.push(model.id)
-  // 通用库的模型元数据落到 model_overrides.<模型>：Reasonix 的 context_window /
-  // max_output_tokens 是 **provider 级兜底**，混合网关按模型区分窗口时必须逐模型覆盖。
-  // 只写有值的字段，并保留该模型下其它已有覆盖项（reasoning_protocol / vision 等）。
-  const ctx = Number(model.contextWindow) || 0
-  const out = Number(model.maxTokens) || 0
-  if (ctx || out) {
-    const overrides = (entry.model_overrides && typeof entry.model_overrides === 'object' && !Array.isArray(entry.model_overrides))
-      ? { ...entry.model_overrides }
-      : {}
-    const current = (overrides[model.id] && typeof overrides[model.id] === 'object') ? overrides[model.id] : {}
-    const next = { ...current }
-    if (ctx) next.context_window = ctx
-    if (out) next.max_output_tokens = out
-    overrides[model.id] = next
-    entry.model_overrides = overrides
-  }
-  doc.providers = doc.providers.filter(p => p.name !== name)
-  doc.providers.push(entry)
-  let suffix = ''
-  if (opts.setDefault) {
-    doc.default_model = `${name}/${model.id}`
-    suffix = t('service.dispatch.setAsDefault')
-  }
-  reasonix.writeReasonixConfig(doc)
-  return (
-    t('service.dispatch.providerModelUpdated', { name, model: model.id }) +
-    suffix
   )
 }
 
@@ -968,14 +905,12 @@ const AUTOROUTE_API_PRIORITY = ["openai-responses", "anthropic-messages", "opena
 //   codex     0.166 起 wire_api 只能是 responses
 //   cline     第三方端点只支持 chat completions
 //   qoder     protocol 只有 anthropic | openai（responses 会退化成 chat，故不列）
-//   reasonix  kind 只有 openai | anthropic | gemini（同上，responses 表达不出来）
 //   pi / omp  api 原样存储、由 pi-ai 解释，三种都有对应实现
 const AUTOROUTE_APP_APIS = {
   claude: ["anthropic-messages"],
   opencode: Object.keys(OPENCODE_NPM_BY_API),
   pi: ["openai-responses", "anthropic-messages", "openai-completions"],
   omp: ["openai-responses", "anthropic-messages", "openai-completions"],
-  reasonix: ["anthropic-messages", "openai-completions"],
   codex: ["openai-responses"],
   kimi: Object.keys(KIMI_PROVIDER_TYPE),
   minimax: minimax.MINIMAX_API_FORMATS,
@@ -1035,15 +970,6 @@ const cleanupLegacyAutoRoute = (app) => {
       if (referenced) return;
       delete models.providers[LEGACY_AUTOROUTE_NAME];
       omp.writeOmpModels(models);
-    } else if (app === "reasonix") {
-      const doc = reasonix.readReasonixConfig();
-      if (!Array.isArray(doc.providers) || !doc.providers.some((p) => p.name === LEGACY_AUTOROUTE_NAME)) return;
-      if (
-        doc.default_model === LEGACY_AUTOROUTE_NAME ||
-        (typeof doc.default_model === "string" && doc.default_model.startsWith(`${LEGACY_AUTOROUTE_NAME}/`))
-      ) return;
-      doc.providers = doc.providers.filter((p) => p.name !== LEGACY_AUTOROUTE_NAME);
-      reasonix.writeReasonixConfig(doc);
     } else if (app === "codex") {
       // deleteCodexProvider 在条目不存在或它是当前使用供应商时抛错 → 跳过即可
       codex.deleteCodexProvider(LEGACY_AUTOROUTE_NAME);
@@ -1302,44 +1228,6 @@ const AUTOROUTE_REBUILD = {
         api: String(prev.api || ''),
         key: String(prev.apiKey || ''),
         models: listOf(prev.models).map((m) => String((m && m.id) || '')),
-      }
-    },
-  },
-
-  // Reasonix：config.toml providers[] + 顶层 default_model（"<name>/<model>"）
-  reasonix: {
-    before() {
-      const doc = reasonix.readReasonixConfig()
-      const list = Array.isArray(doc.providers) ? doc.providers : []
-      if (!list.some((p) => p && p.name === AUTOROUTE_PROVIDER_NAME)) return null
-      const dm = String(doc.default_model || '')
-      const prefix = `${AUTOROUTE_PROVIDER_NAME}/`
-      const active = dm === AUTOROUTE_PROVIDER_NAME || dm.startsWith(prefix)
-      return { active, model: active && dm.startsWith(prefix) ? dm.slice(prefix.length) : '' }
-    },
-    clear() {
-      const doc = reasonix.readReasonixConfig()
-      if (!Array.isArray(doc.providers) || !doc.providers.some((p) => p && p.name === AUTOROUTE_PROVIDER_NAME)) return
-      doc.providers = doc.providers.filter((p) => !(p && p.name === AUTOROUTE_PROVIDER_NAME))
-      reasonix.writeReasonixConfig(doc)
-    },
-    after(prior, applied) {
-      if (!prior.active || !applied.length) return
-      const doc = reasonix.readReasonixConfig()
-      doc.default_model = `${AUTOROUTE_PROVIDER_NAME}/${pickAppliedModel(prior, applied)}`
-      reasonix.writeReasonixConfig(doc)
-    },
-    snapshot() {
-      const doc = reasonix.readReasonixConfig()
-      const prev = listOf(doc.providers).find((p) => p && p.name === AUTOROUTE_PROVIDER_NAME)
-      if (!prev) return null
-      // key 不进 provider 条目，而是写在 .env 的 api_key_env 变量里
-      const envName = String(prev.api_key_env || '')
-      return {
-        baseUrl: String(prev.base_url || prev.request_url || ''),
-        api: String(prev.kind || ''),
-        key: reasonix.getReasonixApiKey(envName),
-        models: listOf(prev.models).map((m) => String(m)),
       }
     },
   },
@@ -2017,7 +1905,6 @@ const APP_DISPATCHERS = {
   opencode: { run: dispatchToOpencode },
   pi: { run: dispatchToPi },
   omp: { run: dispatchToOmp },
-  reasonix: { run: dispatchToReasonix },
   codex: { run: dispatchToCodex },
   kimi: { run: dispatchToKimi },
   minimax: { run: dispatchToMinimax },
@@ -2272,7 +2159,7 @@ module.exports = {
   releaseAutoRouteTakeover,
   fingerprintOf,
   // 内部实现导出，供测试/复用
-  dispatchToClaude, dispatchToOpencode, dispatchToPi, dispatchToOmp, dispatchToReasonix, dispatchToCodex, dispatchToKimi, dispatchToMinimax, dispatchToQoder, dispatchToZcode, dispatchToHermes, dispatchToDsh, dispatchToGrok, dispatchToCline, dispatchToCommandCode,
+  dispatchToClaude, dispatchToOpencode, dispatchToPi, dispatchToOmp, dispatchToCodex, dispatchToKimi, dispatchToMinimax, dispatchToQoder, dispatchToZcode, dispatchToHermes, dispatchToDsh, dispatchToGrok, dispatchToCline, dispatchToCommandCode,
   // 网关下发协议选择（能力表 + 优先级），供测试直接断言
   pickGatewayApi, AUTOROUTE_APP_APIS, AUTOROUTE_API_PRIORITY,
 }

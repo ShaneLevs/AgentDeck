@@ -1,6 +1,6 @@
 # AGENTS.md
 
-AgentDeck 同时发行 uTools 插件与 Tauri 桌面版，业务代码共用一份。它管理 Claude Code、OpenCode、Pi、omp、Reasonix、Codex、Kimi Code、MiniMax Code、Qoder、ZCode、Hermes、DSH、Grok Build、Cline、Command Code 十五个 Agent 的 API 配置；多数 Agent 还支持使用统计，部分支持 MCP / Skill / Plugin。另有「通用配置」，承载跨 Agent 主数据、通用 MCP / Skill、网关、模型下发和订阅用量。
+AgentDeck 同时发行 uTools 插件与 Tauri 桌面版，业务代码共用一份。它管理 Claude Code、OpenCode、Pi、omp、Codex、Kimi Code、MiniMax Code、Qoder、ZCode、Hermes、DSH、Grok Build、Cline、Command Code 十四个 Agent 的 API 配置；多数 Agent 还支持使用统计，部分支持 MCP / Skill / Plugin。另有「通用配置」，承载跨 Agent 主数据、通用 MCP / Skill、网关、模型下发和订阅用量。
 
 ## 常用命令
 

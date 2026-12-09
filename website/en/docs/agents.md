@@ -4,7 +4,7 @@ title: Supported apps
 
 # Supported apps
 
-AgentDeck supports fifteen AI coding CLIs. Each has its own config and tabs, with capabilities following what that app actually offers.
+AgentDeck supports fourteen AI coding CLIs. Each has its own config and tabs, with capabilities following what that app actually offers.
 
 ## Capability matrix
 
@@ -14,7 +14,6 @@ AgentDeck supports fifteen AI coding CLIs. Each has its own config and tabs, wit
 | OpenCode | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Pi Agent | ✓ | ✓ | ✓ | ✓ | ✓ |
 | omp | ✓ | — | — | — | ✓ |
-| Reasonix | ✓ | — | — | — | ✓ |
 | Codex | ✓ | — | — | — | ✓ |
 | Kimi Code | ✓ | — | — | — | ✓ |
 | MiniMax Code | ✓ | — | — | — | ✓ |
@@ -36,7 +35,6 @@ Command Code also has a Taste tab for its preference-learning packages.
 | OpenCode | `~/.config/opencode.json` / `opencode.jsonc` |
 | Pi Agent | `~/.pi/agent/settings.json` + `models.json` |
 | omp | `~/.omp/agent/models.yml` + `config.yml` |
-| Reasonix | `~/.reasonix/config.toml` + `.env` |
 | Codex | `~/.codex/config.toml` + `models.json` |
 | Kimi Code | `~/.kimi-code/config.toml` |
 | MiniMax Code | `~/.minimax/config.yaml` |
@@ -55,7 +53,6 @@ On Windows, `~` is `%USERPROFILE%`. Some apps allow redirecting the home directo
 | Codex | `CODEX_HOME` |
 | Grok Build | `GROK_HOME` |
 | DSH | `DSH_HOME`, `DSH_PROFILE` |
-| Reasonix | `REASONIX_HOME` (defaults to `%APPDATA%\reasonix` on Windows) |
 | MiniMax Code | `MINIMAX_DATA_DIR` |
 | Hermes | `HERMES_HOME` (defaults to `%LOCALAPPDATA%\hermes` on Windows) |
 | Cline | `CLINE_DIR`, `CLINE_DATA_DIR` |
@@ -78,7 +75,6 @@ Per-app differences:
 - **Cline**: `providers.json` is validated strictly. An invalid entry is silently dropped and the app falls back to its built-in account, so every field is checked before writing.
 - **Qoder**: the international `~/.qoder` and the China `~/.qoder-cn` builds are handled separately.
 - **DSH**: API keys go into `<DSH_HOME>/.credentials.yaml`, not `cordis.patch.yml`; the config keeps only a reference name.
-- **Reasonix**: other sections of `config.toml`, such as `[ui]` and `[tools]`, are preserved; keys outside the managed field set are stashed and written back.
 
 ## Visibility and ordering
 
