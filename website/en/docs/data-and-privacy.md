@@ -39,7 +39,7 @@ Credentials are read only after you enable the feature and add a subscription.
 
 ### Browser cookies
 
-Cookie-based subscriptions (currently Open Design) scan local browser cookie databases for that site's session cookie, then decrypt it:
+Cookie-based subscriptions scan local browser cookie databases for that site's session cookie, then decrypt it (Open Design and StepFun are auto-scanned today):
 
 - **Chromium-based**: Chrome, Edge, Brave, Chromium, Vivaldi, Arc, ego lite, Quark, QQ Browser and others. Chromium browsers outside the built-in list are discovered automatically.
 - **Firefox**: read from the profile's cookie store.
@@ -47,7 +47,7 @@ Cookie-based subscriptions (currently Open Design) scan local browser cookie dat
 
 On macOS, decryption needs the Safe Storage key from the system Keychain and prompts on first use. Deny it and the read stops.
 
-Only the hosts and cookie names the service declares are queried; only the matching cookie is decrypted. No other site's cookies are read.
+Only the hosts and cookie names the service declares are queried; only the matching cookies are decrypted. No other site's cookies are read. Alibaba Cloud Bailian Token Plan is not auto-scanned: its console cookie carries several names and personal plans read quota from a different host, so you paste the complete Cookie header in the edit dialog yourself.
 
 ### API keys
 

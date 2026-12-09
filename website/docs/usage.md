@@ -73,9 +73,11 @@ GitHub 贡献墙风格的方格，每格代表一天的用量，颜色越深用�
 | MiniMax | API Key（Token Plan / 按量计费） |
 | Ollama Cloud | API Key |
 | Volcengine（火山方舟） | AK/SK（Coding Plan 额度） |
+| StepFun（阶跃星辰） | 浏览器 Cookie 里的 Oasis-Token（Coding Plan / Token Plan） |
+| Alibaba Cloud 百炼 Token Plan | 控制台 Cookie（团队 / 个人 × 国内 / 国际） |
 | 第三方 API | New API 账号 / Key，Sub2API，或自定义余额端点 |
 
-Cline、Kimi、Z.ai / GLM、GLM Team、MiniMax、Ollama Cloud、Volcengine 与第三方 API 的额度读取参考了
+Cline、Kimi、Z.ai / GLM、GLM Team、MiniMax、Ollama Cloud、Volcengine、StepFun、Alibaba Cloud 百炼 Token Plan 与第三方 API 的额度读取参考了
 [Javis603/token-monitor](https://github.com/Javis603/token-monitor)（MIT）。
 
 ### 凭证怎么取
@@ -87,6 +89,7 @@ Cline、Kimi、Z.ai / GLM、GLM Team、MiniMax、Ollama Cloud、Volcengine 与�
 - macOS 首次读取会弹出钥匙串授权框，点「允许」即可。
 - 找不到时可以点「选择目录」，直接指定浏览器的用户数据目录。
 - 也可以手动粘贴 Cookie：在浏览器开发者工具的「应用 → Cookie」里复制值即可，只粘值也能识别。
+- Alibaba Cloud 百炼 Token Plan 不自动扫描：控制台 Cookie 是一整条包含多个名称的请求头，需要在开发者工具的「网络」面板里复制任一请求的完整 Cookie 头后粘贴；个人版要从额度请求里复制，不能只复制仪表盘页面的。
 
 **API Key 型**直接粘贴 Key，刷新时请求服务商的官方用量接口。
 

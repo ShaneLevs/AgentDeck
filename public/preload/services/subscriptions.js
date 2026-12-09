@@ -763,6 +763,8 @@ const getProviders = () =>
       : [],
     // 可自动从本机客户端读取凭证（如 Cline）：UI 可少一步「粘贴 Key」
     discoverable: typeof a.discover === 'function',
+    // 只能手动粘贴整条 Cookie（如 Alibaba 控制台）：UI 不显示自动读取 / 选择目录
+    manualCookieOnly: !!a.manualCookieOnly,
     // 主凭证输入框的文案（例如 Volcengine 填的是 AccessKey ID，不是 API Key）
     credentialLabelKey: a.credentialLabelKey || '',
     credentialPlaceholderKey: a.credentialPlaceholderKey || '',
@@ -1462,6 +1464,12 @@ const captureCookie = async (provider, { customDirs = [], preferredBrowser = '' 
   const adapter = getAdapter(provider)
   if (!adapter) return { found: false, error: 'unknown_provider' }
   if (adapter.authKind === AUTH_API_KEY) return { found: false, error: 'api_key_provider' }
+  const cookieHosts = Array.isArray(adapter.cookieHosts) ? adapter.cookieHosts : []
+  const cookieNames = Array.isArray(adapter.cookieNames) ? adapter.cookieNames : []
+  // 没有声明扫描目标（或适配器明确要求手动粘贴）时不能退回「扫全部 Cookie」
+  if (adapter.manualCookieOnly || !cookieHosts.length || !cookieNames.length) {
+    return { found: false, error: 'manual_cookie' }
+  }
   const dirs = Array.isArray(customDirs) ? customDirs : []
   const preferred = typeof preferredBrowser === 'string' ? preferredBrowser : ''
 
@@ -1475,8 +1483,8 @@ const captureCookie = async (provider, { customDirs = [], preferredBrowser = '' 
     const after = freshCaptureCache(key)
     if (after) return after
     const raw = await runCaptureScan({
-      hosts: adapter.cookieHosts,
-      names: adapter.cookieNames,
+      hosts: cookieHosts,
+      names: cookieNames,
       customDirs: dirs,
       preferredBrowser: preferred,
     })
@@ -1484,7 +1492,7 @@ const captureCookie = async (provider, { customDirs = [], preferredBrowser = '' 
     if (!raw || raw.error) {
       return { found: false, error: 'scan_failed', keychainBlocked: '', browsers: [] }
     }
-    const hit = (raw.cookies || []).find((c) => adapter.cookieNames.includes(c.name))
+    const hit = (raw.cookies || []).find((c) => cookieNames.includes(c.name))
     if (!hit) {
       return {
         found: false,
@@ -1547,12 +1555,17 @@ const pickCookieDir = async () => {
   return { ok: true, dir: resolved, kind: info.kind, name: info.name, dbCount: info.dbCount }
 }
 
-// 打开系统默认浏览器让用户登录（登录完回来点「读取 Cookie」即可）
-const openLogin = (provider) => {
+// 打开系统默认浏览器让用户登录（登录完回来点「读取 Cookie」即可）。
+// extra 带上编辑弹窗里的非敏感选项：Alibaba 这类站点不同变体的登录页不同。
+const openLogin = (provider, extra) => {
   const adapter = getAdapter(provider)
   if (!adapter) return false
+  const url =
+    (typeof adapter.loginUrlFor === 'function' ? adapter.loginUrlFor(extra) : '') ||
+    adapter.loginUrl
+  if (!url) return false
   try {
-    window.utools.shellOpenExternal(adapter.loginUrl)
+    window.utools.shellOpenExternal(url)
     return true
   } catch (e) {
     console.error('[subscriptions] 打开登录页失败:', e)

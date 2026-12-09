@@ -205,6 +205,8 @@ const hasPlatformTokenField = computed(() => !!currentProvider.value?.optionalPl
 // 通用 extraFields（网页 Token / 区域 / AK-SK 等）：UI 按字段声明渲染
 const providerExtraFields = computed(() => currentProvider.value?.extraFields || []);
 const providerDiscoverable = computed(() => !!currentProvider.value?.discoverable);
+// 只能手动粘贴整条 Cookie（Alibaba 控制台）：不提供自动读取 / 选择目录
+const providerManualCookieOnly = computed(() => !!currentProvider.value?.manualCookieOnly);
 // 主凭证文案：默认「API Key」，个别服务（Volcengine）填的是 AccessKey ID
 const providerCredentialLabel = computed(() =>
   currentProvider.value?.credentialLabelKey
@@ -330,6 +332,15 @@ const readCookie = async () => {
         : "notfound";
     return;
   }
+  // 只能手动粘贴整条 Cookie 的服务：不发起浏览器扫描，也不显示「没找到登录态」
+  if (providerManualCookieOnly.value) {
+    captureState.value = manualCookie.value.trim()
+      ? "manual"
+      : editTarget.value
+        ? "stored"
+        : "notfound";
+    return;
+  }
   const seq = ++readSeq;
   const provider = form.value.provider;
   captureState.value = "reading";
@@ -402,13 +413,28 @@ const removeDir = (dir) => {
 };
 
 const openLogin = () => {
-  window.services.openSubscriptionLogin(form.value.provider);
+  window.services.openSubscriptionLogin(form.value.provider, form.value.extra || {});
 };
 
 const saving = ref(false);
 
 // 平台登录态是可选字段：留空表示沿用已存值
 const effectivePlatformToken = computed(() => (form.value.platformToken || "").trim());
+
+// 通用 extraFields 的提交值：编辑时与已保存的非敏感值完全相同就不提交，
+// 避免只改备注名也触发一次取数；Cookie 型（如 Alibaba 控制台版本）同样适用。
+const extraPayload = () => {
+  const extra = { ...(form.value.extra || {}) };
+  if (!Object.keys(extra).length) return undefined;
+  if (editTarget.value) {
+    const prev = editTarget.value.extraPublic || {};
+    const same = Object.keys(extra).every(
+      (key) => String(extra[key] ?? "") === String(prev[key] ?? ""),
+    );
+    if (same) return undefined;
+  }
+  return extra;
+};
 
 const submit = async () => {
   if (!consentEnabled.value) {
@@ -423,7 +449,7 @@ const submit = async () => {
     }
     saving.value = true;
     try {
-      const extra = Object.keys(form.value.extra || {}).length ? form.value.extra : undefined;
+      const extra = extraPayload();
       if (editTarget.value) {
         await window.services.updateSubscription({
           id: editTarget.value.id,
@@ -455,14 +481,16 @@ const submit = async () => {
   }
   // 手填了 Cookie 就一定走「写入登录态」的分支（编辑时也一样：用户就是要换登录态）
   const cookie = effectiveCookie.value;
+  const extra = extraPayload();
   if (editTarget.value && !cookie) {
-    // 只改备注名 / 手选目录，不动 Cookie
+    // 只改备注名 / 手选目录 / 控制台版本，不动 Cookie
     try {
       saving.value = true;
       await window.services.updateSubscription({
         id: editTarget.value.id,
         label: form.value.label,
         cookieDirs: formDirs.value,
+        extra,
       });
       MessagePlugin.success(t("commonApp.subscription.savedToast"));
       dialogVisible.value = false;
@@ -483,6 +511,7 @@ const submit = async () => {
         cookie,
         cookieSource: cookie === capturedCookie.value ? capturedBrowser.value : "",
         cookieDirs: formDirs.value,
+        extra,
       });
       MessagePlugin.success(t("commonApp.subscription.savedToast"));
     } else {
@@ -492,6 +521,7 @@ const submit = async () => {
         cookie,
         cookieSource: cookie === capturedCookie.value ? capturedBrowser.value : "",
         cookieDirs: formDirs.value,
+        extra,
       });
       MessagePlugin.success(t("commonApp.subscription.addedToast"));
     }
@@ -1291,23 +1321,25 @@ onUnmounted(() => {
             </div>
             <div v-else class="subs-login-line is-miss">
               <LinkIcon />
-              <span>{{ t('commonApp.subscription.cookieNotFound') }}</span>
+              <span>{{ providerManualCookieOnly
+                ? t('commonApp.subscription.manualCookieRequired')
+                : t('commonApp.subscription.cookieNotFound') }}</span>
             </div>
             <div v-if="captureState === 'notfound' && captureReason" class="subs-login-reason">
               {{ t(`commonApp.subscription.${captureReason}Hint`) }}
             </div>
             <div class="subs-login-actions">
-              <Button size="small" variant="outline" @click="readCookie">
+              <Button v-if="!providerManualCookieOnly" size="small" variant="outline" @click="readCookie">
                 {{ t('commonApp.subscription.readCookie') }}
               </Button>
               <Button size="small" variant="outline" @click="openLogin">
                 <template #icon><LoginIcon /></template> {{ t('commonApp.subscription.openLogin') }}
               </Button>
-              <Button size="small" variant="outline" @click="pickDir">
+              <Button v-if="!providerManualCookieOnly" size="small" variant="outline" @click="pickDir">
                 <template #icon><FolderAddIcon /></template> {{ t('commonApp.subscription.dirButton') }}
               </Button>
             </div>
-            <div class="subs-dirs">
+            <div v-if="!providerManualCookieOnly" class="subs-dirs">
               <div class="subs-dirs-head">
                 <span>{{ t('commonApp.subscription.dirTitle') }}</span>
                 <span class="subs-dirs-hint">{{ formDirs.length ? '' : t('commonApp.subscription.dirEmpty') }}</span>
@@ -1327,7 +1359,10 @@ onUnmounted(() => {
               </div>
               <div class="subs-dirs-hint is-block">{{ t('commonApp.subscription.dirHint') }}</div>
             </div>
-            <div class="subs-login-hint">{{ t('commonApp.subscription.loginHint') }}</div>
+            <div v-if="providerManualCookieOnly" class="subs-login-hint">
+              {{ t('commonApp.subscription.manualCookieOnlyHint') }}
+            </div>
+            <div v-else class="subs-login-hint">{{ t('commonApp.subscription.loginHint') }}</div>
             <div class="subs-manual">
               <div class="subs-dirs-head">
                 <span>{{ t('commonApp.subscription.manualTitle') }}</span>
@@ -1340,9 +1375,13 @@ onUnmounted(() => {
                 v-model="manualCookie"
                 type="textarea"
                 :autosize="{ minRows: 2, maxRows: 4 }"
-                :placeholder="t('commonApp.subscription.manualPlaceholder')"
+                :placeholder="providerManualCookieOnly
+                  ? t('commonApp.subscription.manualCookiePlaceholder')
+                  : t('commonApp.subscription.manualPlaceholder')"
               />
-              <div class="subs-dirs-hint is-block">{{ t('commonApp.subscription.manualHint') }}</div>
+              <div class="subs-dirs-hint is-block">{{ providerManualCookieOnly
+                ? t('commonApp.subscription.manualCookieHint')
+                : t('commonApp.subscription.manualHint') }}</div>
             </div>
           </div>
         </div>

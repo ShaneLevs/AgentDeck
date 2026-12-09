@@ -364,6 +364,10 @@
       "manualHowto": "前往该网站",
       "manualPlaceholder": "stTb6fr9Hq4kHz……（只粘值也行，会自动补上 __Secure-better-auth.session_token=）",
       "manualHint": "右键网页 → 检查 → 应用 → Cookie → 复制 __Secure-better-auth.session_token 的「值」。填了就不再读本机浏览器。",
+      "manualCookieRequired": "这个服务需要手动粘贴完整 Cookie",
+      "manualCookieOnlyHint": "这个服务不自动读取浏览器登录态：请先登录控制台，再按下面的说明复制完整 Cookie 头。",
+      "manualCookiePlaceholder": "login_aliyunid_ticket=…; login_aliyunid_csrf=…; sec_token=…",
+      "manualCookieHint": "在开发者工具「网络」面板里找任一发往控制台的请求，复制请求头里完整的 Cookie 值。个人版要复制额度请求（tokenplan/personal）里的 Cookie，不能只复制仪表盘页面的。",
       "manualReloginHint": "这条订阅用的是手动填的 Cookie：已帮你打开编辑窗口，重新粘贴一份即可。",
       "relogin": "重新读取登录态",
       "reloginToast": "登录态已更新",
@@ -406,6 +410,7 @@
         "no_plan": "API Key 有效，但这个账号没有对应的套餐订阅",
         "manual_only": "API Key 需要手动更新",
         "not_found": "本机浏览器里没有找到登录态，请先登录",
+        "manual_cookie": "这个服务需要手动粘贴完整 Cookie，不能自动读取",
         "network": "网络请求失败，请稍后重试",
         "http": "接口返回异常，请稍后重试",
         "empty": "接口没有返回可用数据",
@@ -483,7 +488,10 @@
         "baseUrl": "接口地址",
         "userId": "用户 ID（可选）",
         "platform": "平台",
-        "billingMode": "计费方式"
+        "billingMode": "计费方式",
+        "oasisToken": "Oasis-Token",
+        "oasisTokenPlaceholder": "粘贴 platform.stepfun.com 请求头里的 Oasis-Token",
+        "alibabaVariant": "控制台版本"
       }
     }
   }

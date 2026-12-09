@@ -21,6 +21,12 @@
 //   // 可选：凭证可自动从本机客户端读取（如 Cline 登录态），返回 { credential } 或 null
 //   discover: () => ({ credential: { ... }, extra: { ... }, source: 'Cline' }) | null,
 //
+//   // 可选：只接受手动粘贴整条 Cookie（如 Alibaba 控制台），UI 不显示自动读取 / 选择目录
+//   manualCookieOnly: true,
+//
+//   // 可选：不同变体的登录页不同时，按 extra 返回实际地址（Alibaba 四种控制台）
+//   loginUrlFor: (extra) => 'https://...',
+//
 //   // 必填：查询用量。credential 是主凭证字符串；extra 是 extraFields 的值对象。
 //   // 返回值必须是纯 JSON 可往返结构（桌面版走 HTTP JSON），不含函数 / Buffer / Date：
 //   // {
@@ -55,6 +61,8 @@ const ADAPTERS = [
   require('./minimax'),
   require('./ollama'),
   require('./volcengine'),
+  require('./stepfun'),
+  require('./alibaba'),
   require('./thirdparty'),
 ]
 

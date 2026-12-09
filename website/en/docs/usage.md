@@ -73,9 +73,11 @@ Session counts and token share per model. A single session can use several model
 | MiniMax | API key (Token Plan / pay-as-you-go) |
 | Ollama Cloud | API key |
 | Volcengine | AK/SK (Coding Plan quota) |
+| StepFun | Oasis-Token from the browser cookie (Coding Plan / Token Plan) |
+| Alibaba Cloud Bailian Token Plan | Console cookie (Team / Personal × mainland / international) |
 | Third-party APIs | New API account / key, Sub2API, or a custom balance endpoint |
 
-The Cline, Kimi, Z.ai / GLM, GLM Team, MiniMax, Ollama Cloud, Volcengine and third-party API quota readers reference [Javis603/token-monitor](https://github.com/Javis603/token-monitor) (MIT).
+The Cline, Kimi, Z.ai / GLM, GLM Team, MiniMax, Ollama Cloud, Volcengine, StepFun, Alibaba Cloud Bailian Token Plan and third-party API quota readers reference [Javis603/token-monitor](https://github.com/Javis603/token-monitor) (MIT).
 
 ### Getting the credential
 
@@ -86,6 +88,7 @@ For **cookie** services, AgentDeck scans local browser logins:
 - macOS asks for Keychain permission on first read; approve it.
 - If nothing is found, "Select directory" points at a browser profile directly.
 - You can also paste a cookie by hand from DevTools → Application → Cookies. Pasting the bare value works.
+- Alibaba Cloud Bailian Token Plan is not auto-scanned: its console cookie is a full header with several names. Copy any request's complete Cookie header from DevTools → Network and paste it. Personal plans must copy the cookie from the quota request, not just the dashboard page.
 
 For **API key** services, paste the key; refreshes call the vendor's official usage endpoint.
 

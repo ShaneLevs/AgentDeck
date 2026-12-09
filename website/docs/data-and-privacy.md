@@ -39,7 +39,7 @@ AgentDeck 是一个本地工具。配置、凭据和统计都留在你的机器�
 
 ### 浏览器 Cookie
 
-Cookie 型订阅（目前是 Open Design）会扫描本机浏览器的 Cookie 数据库，找到该订阅站点的会话 Cookie 后解密：
+Cookie 型订阅会扫描本机浏览器的 Cookie 数据库，找到该订阅站点的会话 Cookie 后解密（目前自动扫描的是 Open Design 与 StepFun）：
 
 - **Chromium 系**：Chrome、Edge、Brave、Chromium、Vivaldi、Arc、ego lite、Quark、QQ 浏览器等。不在内置清单里的 Chromium 系浏览器会被自动发现。
 - **Firefox**：读取 profile 里的 Cookie 库。
@@ -47,7 +47,7 @@ Cookie 型订阅（目前是 Open Design）会扫描本机浏览器的 Cookie �
 
 macOS 上解密需要系统钥匙串里的 Safe Storage 密钥，第一次会弹出授权框。不点允许，读取就会中止。
 
-只按订阅站点声明的主机名和 Cookie 名称查询，只解密命中的那一条，不读取其他网站的任何 Cookie。
+只按订阅站点声明的主机名和 Cookie 名称查询，只解密命中的 Cookie，不读取其他网站的任何 Cookie。Alibaba Cloud 百炼 Token Plan 的控制台 Cookie 包含多个名称、且个人版来自另一台额度主机，所以不自动扫描，由你在编辑弹窗里手动粘贴完整 Cookie 头。
 
 ### API Key
 

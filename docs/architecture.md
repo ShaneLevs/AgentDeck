@@ -777,9 +777,16 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
     currency?, labelKey?, description? }；key 走 UI 的 commonApp.subscription.window.<key>
     文案，特殊窗口用 labelKey 覆盖（MCP / 已含 / 余额 / 已用 / 视频 / 不限量等）。
     移植自 Javis603/token-monitor（MIT）的适配器：cline / kimi / zai / zai-team / minimax /
-    ollama / volcengine / thirdparty，只保留读取额度所需的请求与解析，凭证仍由本应用加密保存在本机。
+    ollama / volcengine / stepfun / alibaba / thirdparty，只保留读取额度所需的请求与解析，
+    凭证仍由本应用加密保存在本机。
     cline 额外支持读 ~/.cline/data/settings/providers.json 的登录态（WorkOS token）；
     volcengine 用 AK/SK 的 V4 HMAC-SHA256 签名；thirdparty 支持 New API 账号 / Key 与自定义余额端点。
+    stepfun 的 Oasis-Token 是 `access...refresh` 两段 JWT，access 约 30 分钟过期：401 或
+    body 层登录失败时用 PassportService/RefreshToken 换新后重试一次；Coding Plan 读
+    5 小时 / 每周窗口，Token Plan 读 credit buckets 加权或 subscription/topup 剩余比例。
+    alibaba 是四种控制台变体（cn/intl × 团队/个人），凭证为完整控制台 Cookie 头（不自动扫描）；
+    团队读 GetSubscriptionSummary（座位组续费日一致时才补重置时间），个人读
+    tokenplan/personal/api/v2/usage，额度主机是 bailian-cs / bailian-singapore-cs 而非仪表盘主机。
 
   deepseek（余额 + 按量计费）：与配额型是两种卡片形态，快照用 billing 区分（缺省 = 'quota'，
   老快照不受影响）。适配器 authKind='apiKey'，matchesBaseUrl 命中 api.deepseek.com（含

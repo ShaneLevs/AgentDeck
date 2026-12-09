@@ -364,6 +364,10 @@
       "manualHowto": "Open the site",
       "manualPlaceholder": "stTb6fr9Hq4kHz… (value only is fine — the name is added for you)",
       "manualHint": "Right-click the page → Inspect → Application → Cookies → copy the value of __Secure-better-auth.session_token. Once filled, browsers are not read.",
+      "manualCookieRequired": "This service needs the full cookie header pasted by hand",
+      "manualCookieOnlyHint": "This service does not read browser sessions automatically. Sign in to the console, then copy the complete Cookie header as described below.",
+      "manualCookiePlaceholder": "login_aliyunid_ticket=…; login_aliyunid_csrf=…; sec_token=…",
+      "manualCookieHint": "Open DevTools → Network, pick any request to the console, and copy its complete Cookie request header. Personal plans must copy the cookie from the quota request (tokenplan/personal), not just the dashboard page.",
       "manualReloginHint": "This subscription uses a pasted cookie: the edit dialog is open — paste a fresh one.",
       "relogin": "Refresh session",
       "reloginToast": "Session updated",
@@ -406,6 +410,7 @@
         "no_plan": "The API key is valid but this account has no matching subscription",
         "manual_only": "API keys must be updated manually",
         "not_found": "No session found in local browsers — sign in first",
+        "manual_cookie": "This service needs the full cookie header pasted by hand; it cannot be read automatically",
         "network": "Network request failed, retry later",
         "http": "The endpoint returned an error, retry later",
         "empty": "The endpoint returned no usable data",
@@ -483,7 +488,10 @@
         "baseUrl": "Endpoint URL",
         "userId": "User ID (optional)",
         "platform": "Platform",
-        "billingMode": "Billing mode"
+        "billingMode": "Billing mode",
+        "oasisToken": "Oasis-Token",
+        "oasisTokenPlaceholder": "Paste the Oasis-Token from a platform.stepfun.com request header",
+        "alibabaVariant": "Console variant"
       }
     }
   }
