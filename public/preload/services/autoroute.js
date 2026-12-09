@@ -39,7 +39,7 @@ const runtimeKey = () => (legacy.readGlobal("desktop") === true ? "desktop" : "u
 const getDocId = () => `agentdeck_autoroute_config_${db.getNativeId()}_${runtimeKey()}`;
 const getLegacyMachineDocId = () => `agentdeck_autoroute_config_${db.getNativeId()}`;
 
-const DEFAULT_CONFIG = { enabled: false, port: 17877, key: "", selection: [], mode: "direct", mappings: [], mappingSeeded: false, rewriteModel: true, takeover: {} };
+const DEFAULT_CONFIG = { enabled: false, port: 17877, key: "", selection: [], mode: "direct", mappings: [], rewriteModel: true, takeover: {} };
 // 网关「持续接管」记录的合法 agent id（下发与校验共用；dispatch.js 从这里取，避免反向 require 成环）。
 // 记录形如 { [app]: { fingerprint, at, state: 'ok' | 'error', error, models } }。
 const TAKEOVER_APP_IDS = [
@@ -51,8 +51,6 @@ const MAX_MODELS_PER_MAPPING = 3; // 一个映射名最多关联 3 个模型：�
 // 多模型调配策略：first 只用第一个；failover 按顺序失败切换；random 每次随机一个；round-robin 依次轮换
 const MAPPING_STRATEGIES = ["first", "failover", "random", "round-robin"];
 const DEFAULT_MAPPING_STRATEGY = "first";
-// 模型映射预置映射名：首次使用映射模式自动建好这三行（目标留空，由用户在页面上选或删除）
-const PRESET_ALIASES = ["flash", "plus", "pro"];
 const SOURCE_OF_API = { "anthropic-messages": "anthropic", "openai-completions": "chat", "openai-responses": "responses" };
 
 // 下发给 agent 的随机 key：所有消耗供应商额度的请求都必须携带它。
@@ -139,7 +137,6 @@ const sanitizeConfig = (config) => {
         strategy: MAPPING_STRATEGIES.includes(m.strategy) ? m.strategy : DEFAULT_MAPPING_STRATEGY,
       };
     });
-  config.mappingSeeded = config.mappingSeeded === true;
   // 映射模式把响应里的 model 改写成映射名（见 autoroute-convert/model-alias.js），默认开；
   // 只有显式关掉才停用，旧配置缺字段即视为开（用户要的正是「统计显示映射名」这个行为）
   config.rewriteModel = config.rewriteModel !== false;
@@ -217,25 +214,11 @@ const readAutoRouteConfig = () => {
     config.key = generateKey(); // 旧配置补随机 key
     needsPersist = true; // 必须写回：否则每次读取都会换 key，已下发的 Agent 会立刻鉴权失败
   }
-  // 模型映射首次初始化：用户从未碰过映射（mappingSeeded 未置位）且当前没有任何映射时，
-  // 预置 flash / plus / pro 三行（目标留空，由用户在页面选或删），并立刻落库，
-  // 保证用户把三行删空后不会被反复回填。
-  if (!config.mappingSeeded) {
-    config.mappingSeeded = true;
-    if (config.mappings.length === 0) {
-      config.mappings = PRESET_ALIASES.map((alias) => ({
-        alias,
-        models: [{ provider: "", modelId: "" }],
-        strategy: DEFAULT_MAPPING_STRATEGY,
-      }));
-    }
-    needsPersist = true;
-  }
   if (needsPersist) {
     try {
       persistConfig(config);
     } catch (e) {
-      /* 读取路径的补种/迁移失败不阻塞：本次返回的 config 已完成清洗，下次读取会再试 */
+      /* 读取路径的迁移失败不阻塞：本次返回的 config 已完成清洗，下次读取会再试 */
     }
   }
   return config;

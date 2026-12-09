@@ -45,7 +45,7 @@ Tick providers and models from the inventory and the gateway routes by model ID.
 
 Expose your own fixed model names, each mapped to any inventory model. `/v1/models` lists only the aliases.
 
-- Three rows are seeded by default — `flash`, `plus`, `pro`. Rename freely; on a duplicate the earlier row wins.
+- New rows start blank. If the mapping name is still empty when you pick a model, it fills with that model's name automatically (spaces become hyphens). Rename freely; on a duplicate the earlier row wins.
 - Up to ten mapping rows, up to three upstream models per row.
 - Drag a row's leading number to reorder rows. That order is also the order used when dispatching to agents.
 

@@ -333,9 +333,8 @@ const onModeChange = (val) => {
 
 const MAX_MAPPINGS = 10;
 
-// 映射名默认由 preload 预置好 flash / plus / pro 三行（见 autoroute.js readAutoRouteConfig），
-// 这里不再做成下拉选预设：映射名是可编辑的普通输入框，目标模型默认为空，用户自己选或删行
-const PRESET_ALIASES = ["flash", "plus", "pro"];
+// 映射名是可编辑的普通输入框，目标模型默认为空，用户自己选或删行；
+// 选模型时若映射名还是空的，自动用所选模型名填充（空格转短横线，见 mappingAliasFromModel）
 
 // 保存后保留本地行对象（不换成服务返回的新克隆）：行的 key 由对象身份决定，
 // 每次写库都换一批新对象会让整张表重渲染，拖动/输入过程中输入框会被重建掉（丢焦点、丢半截输入）
@@ -353,17 +352,23 @@ const removeMapping = (index) => {
   saveMappings(mappingRows.value.filter((_, i) => i !== index));
 };
 
-// 新增映射行：默认取一个尚未使用的预设名（flash / plus / pro），全被占用则留空自填
+// 所选模型 → 默认映射名：取模型显示名（无显示名时用模型 ID），空格转短横线；查不到模型时退回模型 ID 本身
+const mappingAliasFromModel = (providerName, modelId) => {
+  if (!modelId) return "";
+  const provider = providers.value.find((p) => p.name === providerName);
+  const model = ((provider && provider.models) || []).find((m) => m.id === modelId);
+  return String((model && (model.name || model.id)) || modelId).trim().replace(/\s+/g, "-");
+};
+
+// 新增映射行：映射名与目标都留空；先选模型时若映射名仍为空，会自动填入模型名（见 onMappingTargetChange）
 const addMapping = () => {
   const mappings = mappingRows.value;
   if (mappings.length >= MAX_MAPPINGS) {
     MessagePlugin.warning(t('commonApp.autoRoute.maxMappings', { max: MAX_MAPPINGS }));
     return;
   }
-  const used = new Set(mappings.map((m) => m.alias));
-  const preset = PRESET_ALIASES.find((alias) => !used.has(alias));
   saveMappings([...mappings, {
-    alias: preset || "",
+    alias: "",
     models: [{ provider: "", modelId: "" }],
     strategy: DEFAULT_MAPPING_STRATEGY,
   }]);
@@ -381,9 +386,17 @@ const updateMapping = (index, patch) => {
 
 const onMappingTargetChange = (index, modelIndex, val) => {
   const [provider = "", modelId = ""] = String(val || "").split("::");
-  updateMapping(index, (m) => ({
-    models: mappingTargets(m).map((target, i) => (i === modelIndex ? { provider, modelId } : { ...target })),
-  }));
+  updateMapping(index, (m) => {
+    const patch = {
+      models: mappingTargets(m).map((target, i) => (i === modelIndex ? { provider, modelId } : { ...target })),
+    };
+    // 映射名没填时用所选模型名自动填充（空格转短横线）；已填的名字（含用户手改过的）不覆盖
+    if (!String(m.alias || "").trim() && modelId) {
+      const alias = mappingAliasFromModel(provider, modelId);
+      if (alias) patch.alias = alias;
+    }
+    return patch;
+  });
 };
 
 const onMappingStrategyChange = (index, val) => {

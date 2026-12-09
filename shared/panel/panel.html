@@ -2360,15 +2360,21 @@
     }
   }
 
+  // 所选模型 → 默认映射名：取模型显示名（无显示名时用模型 ID），空格转短横线；查不到模型时退回模型 ID 本身
+  function mappingAliasFromModel(providerName, modelId) {
+    if (!modelId) return ''
+    const provider = routeOptions.find((p) => p.name === providerName)
+    const model = provider && (provider.models || []).find((m) => m.id === modelId)
+    return String((model && (model.name || model.id)) || modelId).trim().replace(/\s+/g, '-')
+  }
+
   function addMapping() {
     const mappings = Array.isArray(lastConfig.mappings) ? [...lastConfig.mappings] : []
     if (mappings.length >= 10) return
-    const used = new Set(mappings.map((m) => m.alias))
-    const preset = ['flash', 'plus', 'pro'].find((alias) => !used.has(alias))
     openTarget = mappings.length + ':0'
     targetSearchText = ''
     saveMappings([...mappings, {
-      alias: preset || '',
+      alias: '',
       models: [{ provider: '', modelId: '' }],
       strategy: 'first',
     }]).then((ok) => {
@@ -2437,10 +2443,16 @@
   async function pickTarget(index, slot, provider, modelId) {
     const mappings = (lastConfig.mappings || []).map((m, i) => {
       if (i !== index) return m
-      return {
+      const next = {
         ...m,
         models: mappingTargets(m).map((target, j) => (j === slot ? { provider, modelId } : target)),
       }
+      // 映射名没填时用所选模型名自动填充（空格转短横线）；已填的名字（含用户手改过的）不覆盖
+      if (!String(m.alias || '').trim() && modelId) {
+        const alias = mappingAliasFromModel(provider, modelId)
+        if (alias) next.alias = alias
+      }
+      return next
     })
     openTarget = ''
     targetSearchText = ''

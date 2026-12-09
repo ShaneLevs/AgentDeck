@@ -66,6 +66,7 @@ const LEGACY_MACHINE = 'agentdeck_autoroute_config_port-smoke'
 
   const utoolsConfig = autoroute.readAutoRouteConfig()
   ok(utoolsConfig.port === 19001, `uTools 首次读取继承旧机器档端口（${utoolsConfig.port}）`)
+  ok(utoolsConfig.mappings.length === 0, '不再预置 flash / plus / pro 映射行')
   ok(store.has('agentdeck_autoroute_config_port-smoke_utools'), 'uTools 写入自己的配置档')
 
   globalThis.__AGENTDECK_DESKTOP__ = true

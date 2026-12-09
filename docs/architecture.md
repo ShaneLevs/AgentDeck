@@ -126,7 +126,7 @@ Claude:
       dist/preload/shared/modelBrands。**模型图标的归属是模型自己的属性**：modelBrandFor(id) 不接收
       供应商，先查预设表、再查上面那张索引，同一个模型挂官方 / 中转 / 本地网关下结论一致；
       modelBrandFromName(name) 同一口径但只认预设表 exact / alias 与索引（统计页、图表、热力图浮层、
-      Claude 预览、托盘用量）。映射别名（flash / plus / pro）与未知名字不猜。认不出时不显示图标。
+      Claude 预览、托盘用量）。用户自填的映射别名与未知名字不猜。认不出时不显示图标。
       lab 声明了 modelLogo 时，模型行（brandOfPreset / brandOfModel）返回 modelLogo 的图形，
       brandOfProvider 仍返回自己的供应商图标——两套图标共用同一个 logos 字典，markKey 各自独立。
   通用 MCP → 云端为唯一主档存全量服务器（agentdeck_common_mcp）；本机启停名单存 agentdeck_mcp_local_state_<nativeId>（disabled 列表，不在名单 = 开启）。开启 = 把主档中已启用服务器镜像写入全部选中本地 JSON 文件（只替换 mcpServers 字段，保留其他顶层字段）；关闭/删除 = 从全部文件移除。存放位置按机器隔离存 agentdeck_mcp_local_targets_<nativeId>（未配置默认 ~/.mcp.json），可多选预置路径（~/.mcp.json、~/.config/mcp/mcp.json、~/.agents/mcp.json、~/.agents/mcp/mcp.json）或自定义（仅限 .json）。刷新/变更时先把本地文件中主档没有的服务器回收进主档（首次进入按「在文件中 → 开启，仅云端 → 关闭」初始化启停），同名冲突以云端主档为准，再统一写回全部位置
@@ -189,7 +189,7 @@ Claude:
     出站支持 anthropic-messages / openai-completions / openai-responses，google-generative-ai 明确 400
     同协议透传（仅重写 model），跨协议经 canonical 中间格式转换（autoroute-convert/，含流式 SSE 双向转换）
     model 直查按勾选顺序取第一个，兼容「供应商/模型ID」消歧；推理接口校验下发给 agent 的随机 key（Authorization Bearer / x-api-key），/health 与只读模型列表放行
-    模型映射（mapping 模式）：固定映射名 alias → 最多 3 个主数据模型，/v1/models 只返回映射名；首次初始化自动预置 flash / plus / pro 三行（目标留空，用户自选或删行；mappingSeeded 置位后删空不再回填）
+    模型映射（mapping 模式）：固定映射名 alias → 最多 3 个主数据模型，/v1/models 只返回映射名；不预置映射名，新增行一律留空，先选模型时若映射名仍为空则用所选模型显示名自动填充（空格转短横线），已填的名字不覆盖
       每个映射行的 strategy 决定多模型调配：first（默认）只用第一个；failover 按顺序尝试，前一个上游报错才切换下一个
       （只在响应头写出前可切换，流式一旦开始回传就无法改路由；切换成功后本次网关运行期间默认从成功的模型开始，网关重新启动后从第一个模型重新开始）
       random 每次请求随机选一个；round-robin 用进程内游标按顺序轮换
