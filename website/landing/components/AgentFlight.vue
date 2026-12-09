@@ -187,13 +187,7 @@ const asset = (path) => withBase('/' + path)
         :title="agent.name"
         aria-hidden="true"
       >
-        <img
-          data-flight-icon
-          :src="asset(agent.icon)"
-          alt=""
-          :class="{ 'is-round': agent.round }"
-          decoding="async"
-        />
+        <AgentIcon :src="asset(agent.icon)" />
       </div>
     </div>
   </Teleport>
@@ -223,11 +217,7 @@ const asset = (path) => withBase('/' + path)
   pointer-events: auto;
 }
 
-.ad-flight__item img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
+.ad-flight__item :deep(.agent-icon) {
   transition: transform 180ms ease-out;
 }
 
@@ -235,12 +225,8 @@ const asset = (path) => withBase('/' + path)
   z-index: 1;
 }
 
-.ad-flight__item:hover img {
+.ad-flight__item:hover :deep(.agent-icon) {
   transform: scale(1.14);
-}
-
-.ad-flight__item img.is-round {
-  border-radius: 23%;
 }
 
 @media (prefers-reduced-motion: reduce) {

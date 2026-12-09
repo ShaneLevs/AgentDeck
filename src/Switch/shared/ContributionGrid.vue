@@ -5,6 +5,7 @@ import { agentLabel, AGENT_META } from "../../composables/agentMeta";
 import { useUnitFormat } from "../../composables/useUnitFormat";
 import { modelTokensOf } from "../../composables/usageTokens";
 import BrandMark from "../../components/BrandMark.vue";
+import AgentIcon from "../../components/AgentIcon.vue";
 import { modelBrandFromName } from "../../utils/modelBrands";
 
 const { t, locale } = useI18n();
@@ -318,10 +319,10 @@ const monthLabels = computed(() => {
           <div v-for="group in hoverGroups" :key="group.agent" class="tip-group">
             <div class="tip-group-header">
               <span class="tip-agent-wrap">
-                <img
+                <AgentIcon
                   v-if="group.icon"
-                  class="tip-agent-icon"
                   :src="group.icon"
+                  :size="14"
                   :alt="group.label"
                 />
                 <span class="tip-agent">{{ group.label }}</span>
@@ -563,14 +564,6 @@ const monthLabels = computed(() => {
   align-items: center;
   gap: 6px;
   min-width: 0;
-}
-
-.tip-agent-icon {
-  width: 14px;
-  height: 14px;
-  border-radius: 3px;
-  flex: 0 0 auto;
-  object-fit: contain;
 }
 
 .tip-agent {

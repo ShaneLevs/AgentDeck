@@ -1,6 +1,7 @@
 <script setup>
 import { useAppContext } from "../composables/useAppContext";
 import { useAgentVisibility } from "../composables/useAgentVisibility";
+import AgentIcon from "./AgentIcon.vue";
 
 // 左侧快速切换栏：窗口较宽时由 index.vue 控制挂载，与内容组成 flex 行整体居中（sticky 随滚动贴住视口顶部），
 // 与顶部下拉共用 useAgentVisibility 的可见 agent 数据与排序，点击向上抛 select。
@@ -20,10 +21,9 @@ const ASSET_BASE = import.meta.env.BASE_URL;
       :class="{ 'agent-rail-item--active': opt.value === activeApp }"
       @click="emit('select', opt.value)"
     >
-      <img
+      <AgentIcon
         :src="opt.value === 'common' ? `${ASSET_BASE}logo.svg` : AGENT_META[opt.value].icon"
-        class="agent-rail-icon"
-        alt=""
+        :size="20"
       />
       <span class="agent-rail-name">{{ opt.label }}</span>
     </div>
@@ -79,12 +79,6 @@ const ASSET_BASE = import.meta.env.BASE_URL;
 /* 选中项 hover 不退回灰色 hover 底，只略微提亮，避免「一碰就失去选中感」 */
 .agent-rail-item--active:hover {
   background: var(--td-brand-color-light-hover);
-}
-.agent-rail-icon {
-  width: 20px;
-  height: 20px;
-  border-radius: 4px;
-  flex-shrink: 0;
 }
 .agent-rail-name {
   overflow: hidden;

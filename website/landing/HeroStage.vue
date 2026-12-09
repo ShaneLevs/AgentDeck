@@ -15,6 +15,7 @@ import { agents, landingContent } from './content.js'
 import { computeHeroLayout, COMPACT_BREAKPOINT } from './hero/layout.js'
 import { createHeroScene } from './hero/scene.js'
 import GlyphIcon from './components/GlyphIcon.vue'
+import AgentIcon from './components/AgentIcon.vue'
 
 const { isDark, lang } = useData()
 const content = computed(() => landingContent(lang.value))
@@ -40,7 +41,6 @@ const icons = computed(() =>
       id: meta.id,
       name: meta.name,
       src: meta.icon,
-      round: !!meta.round,
       x: icon.x,
       y: icon.y,
       size: icon.size,
@@ -193,11 +193,10 @@ const asset = (path) => withBase('/' + path)
           v-for="icon in icons"
           :key="icon.id"
           class="ad-hero__agent"
-          :class="{ 'is-round': icon.round }"
           :style="iconStyle(icon)"
           :title="icon.name"
         >
-          <img :src="asset(icon.src)" alt="" loading="eager" decoding="async" />
+          <AgentIcon :src="asset(icon.src)" />
         </div>
       </div>
 
@@ -313,17 +312,6 @@ const asset = (path) => withBase('/' + path)
 .ad-hero__agent:hover {
   --ad-scale: 1.14;
   z-index: 3;
-}
-
-.ad-hero__agent img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.ad-hero__agent.is-round img {
-  border-radius: 23%;
 }
 
 .ad-hero__lockup {

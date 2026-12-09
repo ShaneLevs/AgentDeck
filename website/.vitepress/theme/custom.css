@@ -157,7 +157,7 @@
 }
 
 /* 网格里只留底框，图标由浮层画在同一个位置；用 opacity 保住图片的 alt */
-.ad-landing.is-agent-flight .ad-agent__tile img {
+.ad-landing.is-agent-flight .ad-agent__tile .agent-icon__img {
   opacity: 0;
 }
 

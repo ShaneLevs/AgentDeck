@@ -6,6 +6,7 @@ import { GripVertical } from "@lucide/vue";
 import { useAppContext } from "../composables/useAppContext";
 import { useAgentVisibility } from "../composables/useAgentVisibility";
 import { summarizeInstallForms } from "../utils/agentInstallStatus";
+import AgentIcon from "./AgentIcon.vue";
 
 // 设置弹窗里的「Agent 显示」区块：勾选显示/隐藏 + 拖拽排序。
 // 样式自带（settings-* 基础类与 index.vue 内各自 scoped 一份，互不影响）。
@@ -131,7 +132,7 @@ onBeforeUnmount(stopDrag);
         >
           <GripVertical :size="16" />
         </span>
-        <img :src="AGENT_META[app].icon" class="agent-visibility-icon" alt="" />
+        <AgentIcon :src="AGENT_META[app].icon" :size="22" />
         <span class="agent-visibility-name">{{ AGENT_META[app].name }}</span>
         <span v-if="app === activeApp" class="agent-visibility-tag">{{ t('agents.visibility.current') }}</span>
         <span
@@ -210,11 +211,6 @@ onBeforeUnmount(stopDrag);
 }
 .agent-visibility-item.is-dragging .agent-visibility-drag {
   cursor: grabbing;
-}
-.agent-visibility-icon {
-  width: 22px;
-  height: 22px;
-  border-radius: var(--td-radius-default);
 }
 .agent-visibility-name {
   flex: 1;

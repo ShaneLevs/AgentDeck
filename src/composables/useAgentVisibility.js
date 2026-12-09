@@ -1,6 +1,7 @@
 import { h, ref, computed, watch } from "vue";
 import { i18n } from "../i18n";
 import { AGENT_ORDER, LEGACY_AGENT_ORDERS, AGENT_META, COMMON_APP_META, agentOptionsInOrder } from "./agentMeta";
+import AgentIcon from "../components/AgentIcon.vue";
 
 // Agent 显示管理：勾选/拖拽排序 → 按设备隔离持久化（uTools DB）+ 同步 uTools 启动指令。
 // 模块级单例，index.vue 设置弹窗（AgentVisibilitySettings）与切换器下拉共用。
@@ -128,7 +129,7 @@ const toggleAgentVisibility = (app, val) => {
 const dropdownOptionContent = (meta, name = meta.name) => (createElement) =>
   createElement("span", { class: "app-dropdown-option" }, [
     meta.icon
-      ? createElement("img", { class: "app-dropdown-option__icon", src: meta.icon, alt: "" })
+      ? createElement(AgentIcon, { src: meta.icon, size: 18 })
       : null,
     createElement("span", null, name),
   ]);

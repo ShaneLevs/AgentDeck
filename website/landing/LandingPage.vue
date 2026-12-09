@@ -12,6 +12,7 @@ import { useData, withBase } from 'vitepress'
 import HeroStage from './HeroStage.vue'
 import AgentFlight from './components/AgentFlight.vue'
 import GlyphIcon from './components/GlyphIcon.vue'
+import AgentIcon from './components/AgentIcon.vue'
 import { agents, landingContent } from './content.js'
 
 const { lang } = useData()
@@ -33,9 +34,7 @@ const asset = (path) => withBase('/' + path)
 
       <ul class="ad-agents" data-agent-grid>
         <li v-for="agent in agents" :key="agent.id" class="ad-agent">
-          <span class="ad-agent__tile" :class="{ 'is-round': agent.round }">
-            <img :src="asset(agent.icon)" :alt="agent.name" loading="lazy" decoding="async" />
-          </span>
+          <AgentIcon class="ad-agent__tile" :src="asset(agent.icon)" :alt="agent.name" />
           <span class="ad-agent__name">{{ agent.name }}</span>
         </li>
       </ul>
@@ -223,29 +222,14 @@ const asset = (path) => withBase('/' + path)
 }
 
 .ad-agent__tile {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   width: 100%;
   aspect-ratio: 1;
-  border-radius: 14px;
   border: 1px solid var(--ad-line);
-  background: var(--ad-surface);
   transition: border-color 140ms ease;
 }
 
 .ad-agent:hover .ad-agent__tile {
   border-color: var(--ad-line-strong);
-}
-
-.ad-agent__tile img {
-  width: 60%;
-  height: 60%;
-  object-fit: contain;
-}
-
-.ad-agent__tile.is-round img {
-  border-radius: 23%;
 }
 
 .ad-agent__name {

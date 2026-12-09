@@ -7,20 +7,20 @@
  */
 
 export const agents = [
-  { id: 'claude', name: 'Claude Code', icon: 'icons/icon-claude.svg', round: false },
-  { id: 'codex', name: 'Codex', icon: 'icons/icon-codex.svg', round: false },
-  { id: 'opencode', name: 'OpenCode', icon: 'icons/icon-opencode.svg', round: false },
-  { id: 'pi', name: 'Pi Agent', icon: 'icons/icon-pi.svg', round: false },
-  { id: 'grok', name: 'Grok Build', icon: 'icons/icon-grok.svg', round: false },
-  { id: 'kimi', name: 'Kimi Code', icon: 'icons/icon-kimi.svg', round: false },
-  { id: 'omp', name: 'omp', icon: 'icons/icon-omp.svg', round: false },
-  { id: 'cline', name: 'Cline', icon: 'icons/icon-cline.svg', round: false },
-  { id: 'commandcode', name: 'Command Code', icon: 'icons/icon-commandcode.svg', round: false },
-  { id: 'minimax', name: 'MiniMax Code', icon: 'icons/icon-minimax.svg', round: false },
-  { id: 'hermes', name: 'Hermes', icon: 'icons/icon-hermes.svg', round: false },
-  { id: 'dsh', name: 'DSH', icon: 'icons/icon-dsh.svg', round: false },
-  { id: 'qoder', name: 'Qoder', icon: 'icons/icon-qoder.svg', round: false },
-  { id: 'zcode', name: 'ZCode', icon: 'icons/icon-zcode.svg', round: false },
+  { id: 'claude', name: 'Claude Code', icon: 'icons/icon-claude.svg' },
+  { id: 'codex', name: 'Codex', icon: 'icons/icon-codex.svg' },
+  { id: 'opencode', name: 'OpenCode', icon: 'icons/icon-opencode.svg' },
+  { id: 'pi', name: 'Pi Agent', icon: 'icons/icon-pi.svg' },
+  { id: 'grok', name: 'Grok Build', icon: 'icons/icon-grok.svg' },
+  { id: 'kimi', name: 'Kimi Code', icon: 'icons/icon-kimi.svg' },
+  { id: 'omp', name: 'omp', icon: 'icons/icon-omp.svg' },
+  { id: 'cline', name: 'Cline', icon: 'icons/icon-cline.svg' },
+  { id: 'commandcode', name: 'Command Code', icon: 'icons/icon-commandcode.svg' },
+  { id: 'minimax', name: 'MiniMax Code', icon: 'icons/icon-minimax.svg' },
+  { id: 'hermes', name: 'Hermes', icon: 'icons/icon-hermes.svg' },
+  { id: 'dsh', name: 'DSH', icon: 'icons/icon-dsh.svg' },
+  { id: 'qoder', name: 'Qoder', icon: 'icons/icon-qoder.svg' },
+  { id: 'zcode', name: 'ZCode', icon: 'icons/icon-zcode.svg' },
 ]
 
 const REPO = 'https://github.com/ShaneLevs/AgentDeck'

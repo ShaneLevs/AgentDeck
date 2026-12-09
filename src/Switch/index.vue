@@ -57,6 +57,7 @@ import GeneralSettings from "../components/GeneralSettings.vue";
 import ClientSettings from "../components/ClientSettings.vue";
 import AboutSettings from "../components/AboutSettings.vue";
 import AgentSideRail from "../components/AgentSideRail.vue";
+import AgentIcon from "../components/AgentIcon.vue";
 import OverlayScrollbar from "../components/OverlayScrollbar.vue";
 import { useAppContext } from "../composables/useAppContext";
 import { useAutoRouteStatus } from "../composables/useAutoRouteStatus";
@@ -285,9 +286,16 @@ onUnmounted(() => {
       <div class="header" data-tauri-drag-region="deep">
         <div class="header-left">
           <img
-            :src="activeApp === 'common' ? `${ASSET_BASE}logo.svg` : AGENT_META[activeApp]?.icon"
+            v-if="activeApp === 'common'"
+            :src="`${ASSET_BASE}logo.svg`"
             alt="logo"
             class="logo"
+          />
+          <AgentIcon
+            v-else-if="AGENT_META[activeApp]"
+            :src="AGENT_META[activeApp].icon"
+            :size="32"
+            :alt="AGENT_META[activeApp].name"
           />
           <!-- 可点击元素内部禁掉拖拽区域，否则点击会被拖动吞掉。
                另外注释不能放进 Dropdown 的默认插槽：TDesign 取插槽第一个节点当触发器，
@@ -733,13 +741,6 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-}
-.app-dropdown-option__icon {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  object-fit: contain;
-  border-radius: 4px;
 }
 :root[theme-mode="dark"] .t-dropdown {
   background-color: var(--td-bg-color-container);

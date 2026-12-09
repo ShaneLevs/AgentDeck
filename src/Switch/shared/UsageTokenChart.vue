@@ -11,6 +11,7 @@ import { Empty } from "tdesign-vue-next";
 import { agentLabel, AGENT_META } from "../../composables/agentMeta";
 import { useUnitFormat } from "../../composables/useUnitFormat";
 import BrandMark from "../../components/BrandMark.vue";
+import AgentIcon from "../../components/AgentIcon.vue";
 import { modelBrandFromName } from "../../utils/modelBrands";
 
 const { t, locale } = useI18n();
@@ -420,10 +421,10 @@ watch(
         <div class="token-chart-legend-main">
           <div class="token-chart-legend-head">
             <span class="token-chart-legend-label">
-              <img
+              <AgentIcon
                 v-if="legendIconOf(row.key)"
-                class="token-chart-legend-icon"
                 :src="legendIconOf(row.key)"
+                :size="16"
                 :alt="row.label"
               />
               <BrandMark
@@ -594,14 +595,6 @@ watch(
   height: 10px;
   border-radius: 2px;
   flex-shrink: 0;
-}
-
-.token-chart-legend-icon {
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
-  flex-shrink: 0;
-  object-fit: contain;
 }
 
 /* 模型维度的品牌图标：不参与收缩，避免窄图例里被压扁 */
