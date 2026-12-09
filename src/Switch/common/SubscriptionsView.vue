@@ -205,6 +205,17 @@ const hasPlatformTokenField = computed(() => !!currentProvider.value?.optionalPl
 // 通用 extraFields（网页 Token / 区域 / AK-SK 等）：UI 按字段声明渲染
 const providerExtraFields = computed(() => currentProvider.value?.extraFields || []);
 const providerDiscoverable = computed(() => !!currentProvider.value?.discoverable);
+// 主凭证文案：默认「API Key」，个别服务（Volcengine）填的是 AccessKey ID
+const providerCredentialLabel = computed(() =>
+  currentProvider.value?.credentialLabelKey
+    ? t(currentProvider.value.credentialLabelKey)
+    : t("commonApp.subscription.apiKey"),
+);
+const providerCredentialPlaceholder = computed(() =>
+  currentProvider.value?.credentialPlaceholderKey
+    ? t(currentProvider.value.credentialPlaceholderKey)
+    : t("commonApp.subscription.apiKeyPlaceholder"),
+);
 // 编辑的是一条「通用配置自动关联」的订阅：Key 不在本机订阅档里，而在通用供应商主数据里
 const editFromCommon = computed(() => editTarget.value?.commonProvider || "");
 const effectiveApiKey = computed(() => (form.value.apiKey || "").trim());
@@ -1166,7 +1177,7 @@ onUnmounted(() => {
         </div>
 
         <div v-if="isApiKeyProvider" class="subs-form-item">
-          <label class="subs-form-label">{{ t('commonApp.subscription.apiKey') }}</label>
+          <label class="subs-form-label">{{ providerCredentialLabel }}</label>
           <div class="subs-login-box">
             <div v-if="editFromCommon && !effectiveApiKey" class="subs-login-line is-ok">
               <CheckCircleFilledIcon />
@@ -1188,7 +1199,7 @@ onUnmounted(() => {
               v-model="form.apiKey"
               type="password"
               autocomplete="off"
-              :placeholder="t('commonApp.subscription.apiKeyPlaceholder')"
+              :placeholder="providerCredentialPlaceholder"
             />
             <div class="subs-login-actions">
               <Button size="small" variant="outline" @click="openLogin">

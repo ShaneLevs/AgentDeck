@@ -209,6 +209,9 @@ module.exports = {
   label: 'Volcengine',
   loginUrl: 'https://console.volcengine.com/ark',
   authKind: 'apiKey',
+  // 主凭证输入框填的是 AccessKey ID（不是 API Key），用专属文案避免误解
+  credentialLabelKey: 'commonApp.subscription.field.accessKeyId',
+  credentialPlaceholderKey: 'commonApp.subscription.field.accessKeyId',
   // 主凭证输入框填 accessKeyId；这里补 secret 与 region（region 走文本，默认 cn-beijing）
   extraFields: [
     {

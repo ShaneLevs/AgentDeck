@@ -763,6 +763,9 @@ const getProviders = () =>
       : [],
     // 可自动从本机客户端读取凭证（如 Cline）：UI 可少一步「粘贴 Key」
     discoverable: typeof a.discover === 'function',
+    // 主凭证输入框的文案（例如 Volcengine 填的是 AccessKey ID，不是 API Key）
+    credentialLabelKey: a.credentialLabelKey || '',
+    credentialPlaceholderKey: a.credentialPlaceholderKey || '',
   }))
 
 // ==================== 存储 ====================
