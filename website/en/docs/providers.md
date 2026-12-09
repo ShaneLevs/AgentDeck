@@ -42,7 +42,7 @@ Each provider owns a model list. The model ID is required; everything else is op
 | Capability flags | Streaming, tool calls, JSON schema, web search |
 | Cost | Input and output price, display only |
 
-Leaving the model ID field matches a bundled preset and fills the rest. Presets ship with each release; `npm run models:update` regenerates them.
+Leaving the model ID field matches a preset and fills in the rest. Presets update automatically every day; if you're offline, open Settings → About to fetch the latest data manually.
 
 "Batch add" handles dozens of models at once: filter by ID or name, use the header checkbox to select a column, and apply context window or max output to ticked rows. Duplicate IDs are skipped automatically.
 

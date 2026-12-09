@@ -36,7 +36,7 @@ title: 快速开始
 2. 补上 API Key。留空也可以，之后再填。
 3. 确认 **API 类型**：OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Google Generative AI。
 
-供应商和模型是跨 agent 的共享主数据，配一次就能给多个 agent 用。每填完一个字段，失焦时会尝试匹配内置模型预设，自动补齐上下文窗口、价格和推理档位。
+供应商和模型是跨 agent 的共享主数据，配一次就能给多个 agent 用。每填完一个字段，失焦时会尝试匹配模型预设，自动补齐上下文窗口、价格和推理档位。
 
 ## 4. 添加模型
 
