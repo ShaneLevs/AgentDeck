@@ -189,7 +189,7 @@ const removeItem = (item) => {
 
 const dialogVisible = ref(false);
 const editTarget = ref(null); // null = 新增
-const form = ref({ provider: "open-design", label: "", apiKey: "", platformToken: "" });
+const form = ref({ provider: "open-design", label: "", apiKey: "", platformToken: "", extra: {} });
 const providers = ref([]);
 // 上一次自动填入的备注名：只有「空着」或「还是自动名」时才跟着服务商一起改，
 // 用户自己改过的名字不会被切服务商覆盖掉
@@ -202,6 +202,9 @@ const currentProvider = computed(
 const isApiKeyProvider = computed(() => currentProvider.value?.authKind === "apiKey");
 // 可选的第二条凭证（目前只有 DeepSeek 的 platform.deepseek.com 登录态）
 const hasPlatformTokenField = computed(() => !!currentProvider.value?.optionalPlatformToken);
+// 通用 extraFields（网页 Token / 区域 / AK-SK 等）：UI 按字段声明渲染
+const providerExtraFields = computed(() => currentProvider.value?.extraFields || []);
+const providerDiscoverable = computed(() => !!currentProvider.value?.discoverable);
 // 编辑的是一条「通用配置自动关联」的订阅：Key 不在本机订阅档里，而在通用供应商主数据里
 const editFromCommon = computed(() => editTarget.value?.commonProvider || "");
 const effectiveApiKey = computed(() => (form.value.apiKey || "").trim());
@@ -255,7 +258,13 @@ const openAdd = () => {
   }
   editTarget.value = null;
   const first = providers.value[0]?.id || "open-design";
-  form.value = { provider: first, label: autoLabelOf(first), apiKey: "", platformToken: "" };
+  const firstExtra = {};
+  for (const field of providers.value.find((p) => p.id === first)?.extraFields || []) {
+    if (field.type === "select" && Array.isArray(field.options) && field.options.length) {
+      firstExtra[field.key] = field.options[0].value;
+    }
+  }
+  form.value = { provider: first, label: autoLabelOf(first), apiKey: "", platformToken: "", extra: firstExtra };
   autoLabel.value = form.value.label;
   formDirs.value = [];
   invalidateRead();
@@ -275,7 +284,8 @@ const openEdit = (item) => {
     return;
   }
   editTarget.value = item;
-  form.value = { provider: item.provider, label: item.label || "", apiKey: "", platformToken: "" };
+  const seededExtra = { ...(item.extraPublic || {}) };
+  form.value = { provider: item.provider, label: item.label || "", apiKey: "", platformToken: "", extra: seededExtra };
   // 编辑时不动备注名：沿用用户既有的叫法
   autoLabel.value = "";
   formDirs.value = Array.isArray(item.cookieDirs) ? [...item.cookieDirs] : [];
@@ -402,12 +412,14 @@ const submit = async () => {
     }
     saving.value = true;
     try {
+      const extra = Object.keys(form.value.extra || {}).length ? form.value.extra : undefined;
       if (editTarget.value) {
         await window.services.updateSubscription({
           id: editTarget.value.id,
           label: form.value.label,
           apiKey: effectiveApiKey.value || undefined,
           platformToken: effectivePlatformToken.value || undefined,
+          extra,
         });
         MessagePlugin.success(t("commonApp.subscription.savedToast"));
       } else {
@@ -416,6 +428,7 @@ const submit = async () => {
           label: form.value.label,
           apiKey: effectiveApiKey.value,
           platformToken: effectivePlatformToken.value || undefined,
+          extra,
         });
         MessagePlugin.success(t("commonApp.subscription.addedToast"));
       }
@@ -488,16 +501,38 @@ const providerOptions = computed(() =>
 );
 
 const windowName = (key) => {
-  const known = ["session", "week", "month"];
+  const known = ["session", "day", "week", "month", "credits"];
   return known.includes(key)
     ? t(`commonApp.subscription.window.${key}`)
     : t("commonApp.subscription.window.generic", { key });
 };
 
+// 新增适配器可自带 labelKey（如 credits 的 included / balance / used），优先按 labelKey 取文案
+const windowLabel = (w) => {
+  if (w && w.labelKey) {
+    const text = t(`commonApp.subscription.window.${w.labelKey}`);
+    if (!text.startsWith("commonApp.subscription.window.")) return text;
+  }
+  return windowName(w && w.key);
+};
+
+// 数值型窗口（credits / 额度点数）：有 limit 或 used 才显示「已用 / 上限」
+const hasAmountValues = (w) =>
+  w && (w.limit !== null && w.limit !== undefined || w.used !== null && w.used !== undefined || w.remaining !== null && w.remaining !== undefined);
+
+const amountText = (w) => {
+  const fmt = (v) => (v === null || v === undefined ? "-" : Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 }));
+  const unit = w.currency && w.currency !== "CREDITS" ? ` ${w.currency}` : "";
+  if (w.limit !== null && w.limit !== undefined) return `${fmt(w.used ?? 0)} / ${fmt(w.limit)}${unit}`;
+  return w.remaining !== null && w.remaining !== undefined ? `${fmt(w.remaining)}${unit}` : "";
+};
+
 // 新建时保存按钮是否可用：Cookie 型要有登录态，API Key 型要有 Key
-// （平台登录态是可选字段，不参与判断）
+// （平台登录态是可选字段，不参与判断；可自动发现凭证的服务不强制填 Key）
 const canSave = computed(() =>
-  isApiKeyProvider.value ? !!effectiveApiKey.value : !!effectiveCookie.value,
+  isApiKeyProvider.value
+    ? !!effectiveApiKey.value || providerDiscoverable.value
+    : !!effectiveCookie.value,
 );
 
 // 没有平台登录态时，卡片上的「填写平台登录态」直接打开编辑弹窗定位到该字段
@@ -514,6 +549,14 @@ const onProviderChange = () => {
     form.value.label = autoLabelOf(form.value.provider);
     autoLabel.value = form.value.label;
   }
+  // select 类型的 extraFields 取第一个选项作为默认值（如区域默认 global）
+  const seeded = {};
+  for (const field of currentProvider.value?.extraFields || []) {
+    if (field.type === "select" && Array.isArray(field.options) && field.options.length) {
+      seeded[field.key] = field.options[0].value;
+    }
+  }
+  form.value.extra = seeded;
   readCookie();
 };
 
@@ -521,9 +564,17 @@ const onProviderChange = () => {
 // 所以阈值要反过来：剩余 ≤10% 危险，≤30% 警告。
 const remainingOf = (w) => {
   if (!w) return 0;
+  // 新增适配器可能直接给「剩余百分比」
+  if (Number.isFinite(Number(w.remainingPercent))) {
+    return Math.max(0, Math.min(100, Math.round(Number(w.remainingPercent))));
+  }
   // API Key 型供应商直接给「已用百分比」；credits 型仍按 used/limit 换算
   if (Number.isFinite(Number(w.percent))) {
     return Math.max(0, Math.min(100, Math.round(100 - Number(w.percent))));
+  }
+  // 数值型：remaining / limit
+  if (w.remaining !== undefined && w.remaining !== null && Number(w.limit) > 0) {
+    return Math.max(0, Math.min(100, Math.round((Number(w.remaining) / Number(w.limit)) * 100)));
   }
   if (!w.limitCredits) return 0;
   const used = Number(w.usedCredits) || 0;
@@ -1053,10 +1104,14 @@ onUnmounted(() => {
         <div v-else-if="item.snapshot?.windows?.length" class="subs-windows">
           <div v-for="w in item.snapshot.windows" :key="w.key" class="subs-window">
             <div class="subs-window-head">
-              <span class="subs-window-name">{{ windowName(w.key) }}</span>
-              <span class="subs-window-pct" :class="`is-${barTheme(remainingOf(w))}`">{{ t('commonApp.subscription.remainingShort', { percent: remainingOf(w) }) }}</span>
+              <span class="subs-window-name">{{ windowLabel(w) }}</span>
+              <span
+                v-if="w.percent !== null && w.percent !== undefined || w.remainingPercent !== null && w.remainingPercent !== undefined || remainingOf(w) > 0"
+                class="subs-window-pct"
+                :class="`is-${barTheme(remainingOf(w))}`"
+              >{{ t('commonApp.subscription.remainingShort', { percent: remainingOf(w) }) }}</span>
             </div>
-            <div class="subs-bar">
+            <div v-if="w.percent !== null && w.percent !== undefined || w.limit !== null && w.limit !== undefined || w.usedCredits !== null && w.usedCredits !== undefined" class="subs-bar">
               <div
                 class="subs-bar-inner"
                 :class="`is-${barTheme(remainingOf(w))}`"
@@ -1065,6 +1120,7 @@ onUnmounted(() => {
             </div>
             <div class="subs-window-foot">
               <span v-if="hasCreditValues(w)">{{ creditsText(w.usedCredits) }} / {{ creditsText(w.limitCredits) }} {{ t('commonApp.subscription.creditsUnit') }}</span>
+              <span v-else-if="hasAmountValues(w)">{{ amountText(w) }}</span>
               <span v-else></span>
               <span v-if="w.resetsAt">{{ resetText(w.resetsAt) }}</span>
             </div>
@@ -1142,7 +1198,30 @@ onUnmounted(() => {
             <div class="subs-login-hint">
               {{ editFromCommon ? t('commonApp.subscription.apiKeyTakeOver') : t('commonApp.subscription.apiKeyHint') }}
             </div>
+            <div v-if="providerDiscoverable" class="subs-login-hint">
+              {{ t('commonApp.subscription.discoverHint') }}
+            </div>
           </div>
+        </div>
+
+        <!-- 通用 extraFields：网页 Token / 区域 / AK-SK 等，按适配器声明渲染 -->
+        <div v-for="field in providerExtraFields" :key="field.key" class="subs-form-item">
+          <label class="subs-form-label">{{ t(field.labelKey) }}</label>
+          <Select
+            v-if="field.type === 'select'"
+            :model-value="form.extra[field.key] || ''"
+            :options="(field.options || []).map((o) => ({ label: o.label, value: o.value }))"
+            :style="{ width: '100%' }"
+            @update:model-value="(v) => (form.extra = { ...form.extra, [field.key]: v })"
+          />
+          <Input
+            v-else
+            :model-value="form.extra[field.key] || ''"
+            :type="field.secret ? 'password' : 'text'"
+            autocomplete="off"
+            :placeholder="editTarget && (editTarget.extraFilled || []).includes(field.key) ? t('commonApp.subscription.extraStored') : ''"
+            @update:model-value="(v) => (form.extra = { ...form.extra, [field.key]: v })"
+          />
         </div>
 
         <!-- 平台登录态（可选）：DeepSeek 的今日/月度用量只认网页登录态，与 API Key 分开存 -->

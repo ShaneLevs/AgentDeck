@@ -160,7 +160,17 @@
       "window": {
         "session": "5-hour",
         "week": "Weekly",
-        "month": "Monthly"
+        "month": "Monthly",
+        "day": "Today",
+        "credits": "Credits",
+        "mcp": "MCP quota",
+        "included": "Included",
+        "balance": "Balance",
+        "used": "Used this period",
+        "video": "Video quota",
+        "unlimited": "Unlimited",
+        "requests": "Requests",
+        "generic": "{key}"
       },
       "pickDirTitle": "Choose browser data folder",
       "pickDirConfirm": "Use this folder",

@@ -24,13 +24,17 @@
 - **MCP 管理** — 逐应用 MCP Server 配置 + 实时工具发现画布；查看工具时只按已保存的服务器名读取配置，网络连接经过公网地址校验，子进程仅继承必要环境变量；通用配置里的共享 MCP 按机器开关镜像写入本地 JSON 文件
 - **Skill 与插件管理** — 从 SkillHub / 魔搭社区安装 Skill，或粘贴 skills.sh 详情页链接 / `npx skills add` 命令一键安装到 `~/.agents/skills`，并用 skills 同级的 `.disabled` 停用目录启停；管理 Claude Marketplace 插件、OpenCode plugin 数组、Pi Extension
 - **使用统计** — Token 用量、模型分布、GitHub 风格贡献墙热力图；通用统计页另有按天/按周堆叠的 Token 柱状图，可按模型或 Agent 拆分看用量构成
-- **订阅用量** — 支持 Open Design（浏览器 Cookie）以及 OpenCode Go / Command Code（API Key），查询 5 小时／周／月额度并显示在订阅页和桌面版托盘；通用配置里已有对应的 OpenCode Go / Command Code 供应商时会自动关联，更换 Key 后即时生效
+- **订阅用量** — 支持 Open Design（浏览器 Cookie）、OpenCode Go / Command Code / DeepSeek（API Key），以及 Cline、Kimi、Z.ai / GLM、GLM Team、MiniMax、Ollama Cloud、Volcengine（火山方舟）、第三方 API（New API / 自定义余额接口）等 12 种服务的额度查询，涵盖 5 小时／每日／每周／月度窗口与 credits 余额，显示在订阅页和桌面版托盘；通用配置里已有对应供应商时会自动关联，更换 Key 后即时生效。Cline 可直接读取本机已登录的客户端凭证
 - **批量编辑 / 导入导出 / 外观** — 按供应商聚合一键改 URL+Key，支持导入导出配置字符串（字符串包含明文 API Key，请勿分享或上传）；外观支持跟随系统 / 固定浅色 / 固定深色，深色下可选动态背景特效
 - **中英双语** — 默认跟随系统语言，可在「设置 → 通用」中切换简体中文 / English
 
 ### 订阅用量隐私说明
 
-订阅用量功能仅在你启用并添加订阅后，读取本机浏览器（Chrome、Edge、Brave、ego lite、Quark 等 Chromium 系应用，以及 Firefox、Safari）的 Cookie，或使用你粘贴的 API Key。macOS 读取浏览器 Cookie 时会通过系统 Keychain 解密对应的 Safe Storage 密钥。Cookie 与 API Key 仅保存在本机并以 AES-256-CBC 加密（密钥文件 `~/.agentdeck/crypto.key`，仅本人可读写，不进入 uTools 同步），只会发送到对应服务的官方域名：`open-design.ai` / `amr-api.open-design.ai`、`opencode.ai`、`api.commandcode.ai`。这些凭据不会上传到 AgentDeck 服务器，也不会提供给任何模型供应商。通用配置的自动关联只记录供应商名，每次刷新实时读取那里的 Key，不复制凭证。用户可在「通用配置 → 订阅」删除订阅，或在设置中关闭订阅用量；关闭后不再读取浏览器 Cookie 或调用订阅用量接口。
+订阅用量功能仅在你启用并添加订阅后，读取本机浏览器（Chrome、Edge、Brave、ego lite、Quark 等 Chromium 系应用，以及 Firefox、Safari）的 Cookie，或使用你粘贴的 API Key（以及本机 Cline 客户端的登录态）。macOS 读取浏览器 Cookie 时会通过系统 Keychain 解密对应的 Safe Storage 密钥。Cookie、API Key 与其它凭证仅保存在本机并以 AES-256-CBC 加密（密钥文件 `~/.agentdeck/crypto.key`，仅本人可读写，不进入 uTools 同步），只会发送到对应服务的官方域名（如 `open-design.ai`、`opencode.ai`、`api.commandcode.ai`、`api.cline.bot`、`api.kimi.com`、`api.z.ai`、`api.minimax.io`、`ollama.com`、`open.volcengineapi.com` 等）。这些凭据不会上传到 AgentDeck 服务器，也不会提供给任何模型供应商。通用配置的自动关联只记录供应商名，每次刷新实时读取那里的 Key，不复制凭证。用户可在「通用配置 → 订阅」删除订阅，或在设置中关闭订阅用量；关闭后不再读取浏览器 Cookie 或调用订阅用量接口。
+
+### 致谢
+
+订阅用量中的 Cline、Kimi、Z.ai / GLM、GLM Team、MiniMax、Ollama Cloud、Volcengine（火山方舟）与第三方 API 额度读取，参考（部分移植）了 [Javis603/token-monitor](https://github.com/Javis603/token-monitor) 的实现（MIT License），仅保留读取额度所需的接口与解析规则，凭证仍由本应用加密保存在本机。
 
 ## 支持的应用
 

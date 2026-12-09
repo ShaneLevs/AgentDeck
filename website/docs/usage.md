@@ -56,7 +56,7 @@ GitHub 贡献墙风格的方格，每格代表一天的用量，颜色越深用�
 
 ## 订阅用量
 
-「通用配置 → 订阅」可以添加你自己的第三方订阅，查看 5 小时、周、月的额度。
+「通用配置 → 订阅」可以添加你自己的第三方订阅，查看 5 小时、每日、每周、月度额度或 credits 余额。
 
 ### 支持的服务
 
@@ -65,6 +65,18 @@ GitHub 贡献墙风格的方格，每格代表一天的用量，颜色越深用�
 | Open Design | 浏览器会话 Cookie |
 | OpenCode Go | API Key |
 | Command Code | API Key |
+| DeepSeek | API Key（可选补充平台登录态看今日/月度） |
+| Cline | API Key，或读取本机 Cline 客户端登录态 |
+| Kimi | Code API Key（可选补充网页 Token） |
+| Z.ai / GLM | API Key（可选区域：Global / BigModel CN） |
+| GLM Team | API Key + 组织 ID + 项目 ID |
+| MiniMax | API Key（Token Plan / 按量计费） |
+| Ollama Cloud | API Key |
+| Volcengine（火山方舟） | AK/SK（Coding Plan 额度） |
+| 第三方 API | New API 账号 / Key，Sub2API，或自定义余额端点 |
+
+Cline、Kimi、Z.ai / GLM、GLM Team、MiniMax、Ollama Cloud、Volcengine 与第三方 API 的额度读取参考了
+[Javis603/token-monitor](https://github.com/Javis603/token-monitor)（MIT）。
 
 ### 凭证怎么取
 

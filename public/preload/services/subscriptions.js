@@ -31,6 +31,9 @@ const legacy = require('./legacy')
 const { assertSafeUrl, safeLookup } = require('./net-guard')
 const { readCommonProviders } = require('./common')
 const deepseekSchedule = require('./deepseek-schedule')
+// 新增站点的适配器与公共底层（原有 4 家仍在本文件内定义，行为不变）
+const core = require('./providers/core')
+const { ADAPTERS: EXTRA_ADAPTERS } = require('./providers')
 
 const DOC_PREFIX = 'agentdeck_subscriptions_'
 
@@ -706,26 +709,41 @@ const commandCode = {
   },
 }
 
-const ADAPTERS = {
+const LEGACY_ADAPTERS = {
   [openDesign.id]: openDesign,
   [opencodeGo.id]: opencodeGo,
   [commandCode.id]: commandCode,
   [deepseek.id]: deepseek,
 }
 
+// 原有四家 + providers/index.js 里登记的新增站点。新增适配器的 fetchUsage 收
+// (credential, extra, ctx)，由 refreshOne 适配成 ctx 形状；原有四家签名不同，单独判断。
+const ADAPTERS = { ...LEGACY_ADAPTERS }
+for (const adapter of EXTRA_ADAPTERS) {
+  if (adapter && adapter.id) ADAPTERS[adapter.id] = adapter
+}
+
+// 新增适配器（来自 providers/）不定义 cookieHosts / platformToken，走统一的 ctx 调用
+const isExtraAdapter = (adapter) => !!adapter && !LEGACY_ADAPTERS[adapter.id]
+
 const getAdapter = (provider) => ADAPTERS[provider] || null
 
-// 站点展示名（品牌名，不翻译）。新增适配器时在这里补一条。
+// 站点展示名（品牌名，不翻译）。新增适配器自带 label 时优先用它的。
 const PROVIDER_LABELS = {
   'open-design': 'Open Design',
   'opencode-go': 'OpenCode Go',
   'command-code': 'Command Code',
   deepseek: 'DeepSeek',
 }
-const providerLabelOf = (provider) => PROVIDER_LABELS[provider] || provider || ''
+const providerLabelOf = (provider) => {
+  const adapter = ADAPTERS[provider]
+  if (adapter && adapter.label) return adapter.label
+  return PROVIDER_LABELS[provider] || provider || ''
+}
 
 // 供 UI 用：可用站点清单（不含 Cookie 域名等实现细节）
-// 适配器带 platformToken 时，编辑弹窗多一个可选的「平台登录态」输入框
+// 适配器带 platformToken 时，编辑弹窗多一个可选的「平台登录态」输入框；
+// 新增适配器带 extraFields 时，编辑弹窗按字段渲染（网页 Token / 区域等）。
 const getProviders = () =>
   Object.values(ADAPTERS).map((a) => ({
     id: a.id,
@@ -733,6 +751,18 @@ const getProviders = () =>
     loginUrl: a.loginUrl,
     authKind: a.authKind || AUTH_COOKIE,
     optionalPlatformToken: !!a.platformToken,
+    extraFields: Array.isArray(a.extraFields)
+      ? a.extraFields.map((f) => ({
+          key: f.key,
+          labelKey: f.labelKey,
+          type: f.type || 'password',
+          secret: f.secret !== false && f.type !== 'select',
+          optional: f.optional !== false,
+          options: Array.isArray(f.options) ? f.options : undefined,
+        }))
+      : [],
+    // 可自动从本机客户端读取凭证（如 Cline）：UI 可少一步「粘贴 Key」
+    discoverable: typeof a.discover === 'function',
   }))
 
 // ==================== 存储 ====================
@@ -770,6 +800,28 @@ const writeDoc = (items) => writeDocState({ items, dismissed: readDocState().dis
 
 // 对外结构：去掉 Cookie / API Key 原文（只留「有没有存」的标记），并补上站点元信息
 // peak 在这里按当前时钟重算：峰谷结论不进持久化快照，否则卡片会拿几十分钟前的结论说「峰价」
+// 新增适配器已存的 extraFields 键（网页 Token / 区域等）：只暴露键名，不暴露值
+const extraFilledKeys = (item, adapter) => {
+  const keys = []
+  for (const field of (adapter && adapter.extraFields) || []) {
+    const raw = item && item.extra && item.extra[field.key]
+    if (raw !== undefined && raw !== null && raw !== '') keys.push(field.key)
+  }
+  return keys
+}
+
+// 非敏感 extraFields（区域 / 平台等 select）回显给 UI；敏感字段只回「是否已存」
+const extraPublicValues = (item, adapter) => {
+  const out = {}
+  for (const field of (adapter && adapter.extraFields) || []) {
+    const raw = item && item.extra && item.extra[field.key]
+    if (raw === undefined || raw === null || raw === '') continue
+    const secret = field.secret !== false && field.type !== 'select'
+    if (!secret) out[field.key] = raw
+  }
+  return out
+}
+
 const publicItem = (item, now = Date.now()) => {
   const adapter = getAdapter(item.provider)
   const authKind = adapter?.authKind || AUTH_COOKIE
@@ -788,6 +840,10 @@ const publicItem = (item, now = Date.now()) => {
     hasCredential: !!stored || auto,
     // 平台登录态（DeepSeek 的 userToken）只说「有没有存」，原文不出 preload
     hasPlatformToken: !!item.platformToken,
+    // 新增适配器的第二类凭证（网页 Token / 区域等）也只暴露「是否已存」
+    extraFilled: extraFilledKeys(item, adapter),
+    // 非敏感 extraFields（区域 / 平台等）回给 UI，编辑时才能回显当前选择
+    extraPublic: extraPublicValues(item, adapter),
     credentialSource: item.credentialSource || (item.cookie ? 'browser' : ''),
     cookieSource: item.cookieSource || '',
     // 由通用配置自动关联的条目：记录来源供应商名，UI 据此提示「去通用配置改 Key」
@@ -1084,9 +1140,102 @@ const normalizeCookieInput = (raw, adapter) => {
 }
 // ==================== 查询用量 ====================
 
+// 新增适配器的 extraFields 值（网页 Token / 区域等），按 provider 加密存进 item.extra
+const extraOf = (item, adapter) => {
+  const out = {}
+  for (const field of (adapter && adapter.extraFields) || []) {
+    const raw = item && item.extra && item.extra[field.key]
+    if (raw === undefined || raw === null || raw === '') continue
+    out[field.key] = field.secret !== false && field.type !== 'select' ? decryptSecret(raw, ` ${field.key} `) : raw
+  }
+  return out
+}
+
+// 新增适配器的统一 ctx（全部来自 providers/core.js）
+const adapterCtx = () => ({
+  requestJson: core.requestJson,
+  requestJsonRaw: core.requestJsonRaw,
+  getJson: core.getJson,
+  num: core.num,
+  isNonEmptyString: core.isNonEmptyString,
+  parseUrl: core.parseUrl,
+  localTimeZone: core.localTimeZone,
+  percentOf: core.percentOf,
+  clampPercent: core.clampPercent,
+  millisToIso: core.millisToIso,
+  windowKeyOf: core.windowKeyOf,
+  window: core.window,
+  makeError: core.makeError,
+  ERR_UNAUTHORIZED: core.ERR_UNAUTHORIZED,
+  ERR_NETWORK: core.ERR_NETWORK,
+  ERR_HTTP: core.ERR_HTTP,
+  ERR_EMPTY: core.ERR_EMPTY,
+  ERR_NO_KEY: core.ERR_NO_KEY,
+  ERR_NO_PLAN: core.ERR_NO_PLAN,
+  ERR_RATE_LIMITED: core.ERR_RATE_LIMITED,
+  ERR_NOT_CONFIGURED: core.ERR_NOT_CONFIGURED,
+  ERR_TIMEOUT: core.ERR_TIMEOUT,
+})
+
+// discover 出错不应让整条订阅失败：当作没有发现凭证，走「需要填 Key」的提示
+const safeDiscover = (adapter, extra) => {
+  try {
+    return adapter.discover(extra) || null
+  } catch (e) {
+    console.warn('[subscriptions] 自动发现凭证失败:', e && e.message)
+    return null
+  }
+}
+
+// extraFields 的输入归一化：trim 空值、丢掉空串；UI 传的 extra 是明文
+const normalizeExtraInput = (extra, adapter) => {
+  const out = {}
+  for (const field of (adapter && adapter.extraFields) || []) {
+    const raw = extra && extra[field.key]
+    const value = typeof raw === 'string' ? raw.trim() : raw
+    if (value === undefined || value === null || value === '') continue
+    out[field.key] = value
+  }
+  return Object.keys(out).length ? out : null
+}
+// 已归一化的明文 extra 原样使用（写库前再加密）
+const decryptExtraPlain = (extraPlain) => ({ ...(extraPlain || {}) })
+// 落盘前把 secret 字段逐条加密，select 等非敏感字段原样保留
+const encryptExtraInput = (extraPlain, adapter) => {
+  const out = {}
+  for (const field of (adapter && adapter.extraFields) || []) {
+    const value = extraPlain && extraPlain[field.key]
+    if (value === undefined || value === null || value === '') continue
+    const secret = field.secret !== false && field.type !== 'select'
+    out[field.key] = secret ? crypto.encrypt(String(value)) : String(value)
+  }
+  return out
+}
+
 const refreshOne = async (item) => {
   const adapter = getAdapter(item.provider)
   if (!adapter) throw makeError(ERR_EMPTY, `unknown provider: ${item.provider}`)
+  // 新增适配器：credential = 主凭证字符串（API Key / Cookie），extra = extraFields 值
+  if (isExtraAdapter(adapter)) {
+    const extra = extraOf(item, adapter)
+    let credential
+    if (adapter.authKind === AUTH_API_KEY) {
+      credential =
+        item.credentialSource === SOURCE_COMMON ? commonProviderKeyOf(item.commonProvider) : secretOf(item)
+      if (!credential) {
+        // 可自动发现凭证（如本机 Cline 登录态）：没有手填凭证时试一次
+        const discovered = typeof adapter.discover === 'function' ? safeDiscover(adapter, extra) : null
+        if (!discovered) throw makeError(ERR_NO_KEY, 'api key required')
+        const snapshot = await adapter.fetchUsage(discovered.credential, { ...discovered.extra, ...extra }, adapterCtx())
+        return Array.isArray(snapshot) ? snapshot : { ...snapshot, fetchedAt: Date.now() }
+      }
+    } else {
+      credential = secretOf(item)
+      if (!credential) throw makeError(ERR_UNAUTHORIZED, 'no cookie')
+    }
+    const snapshot = await adapter.fetchUsage(credential, extra, adapterCtx())
+    return Array.isArray(snapshot) ? snapshot : { ...snapshot, fetchedAt: Date.now() }
+  }
   let credential
   if (adapter.authKind === AUTH_API_KEY) {
     // 自动条目每次刷新都回通用配置取 Key：用户在通用里换了 Key 立即生效
@@ -1099,7 +1248,7 @@ const refreshOne = async (item) => {
     if (!credential) throw makeError(ERR_UNAUTHORIZED, 'no cookie')
   }
   const snapshot = await adapter.fetchUsage(credential)
-  return { ...snapshot, fetchedAt: Date.now() }
+  return Array.isArray(snapshot) ? snapshot : { ...snapshot, fetchedAt: Date.now() }
 }
 
 /**
@@ -1423,10 +1572,12 @@ const addSubscription = async ({
   cookieDirs,
   apiKey,
   platformToken,
+  extra,
 } = {}) => {
   requireSubscriptionConsent()
   const adapter = getAdapter(provider)
   if (!adapter) throw makeError(ERR_EMPTY, 'unknown_provider')
+  const isExtra = isExtraAdapter(adapter)
 
   // 手动添加同服务的订阅时替换掉「通用配置自动关联」的那条：
   // 否则同一个服务会出现两张卡片，用户也分不清哪张才是自己填的 Key。
@@ -1435,21 +1586,35 @@ const addSubscription = async ({
   const items = autoItem ? existing.filter((i) => i !== autoItem) : existing
 
   if (adapter.authKind === AUTH_API_KEY) {
-    const key = String(apiKey || '').trim()
+    let key = String(apiKey || '').trim()
+    // 可自动发现凭证（如本机 Cline 登录态）：用户没填 Key 时试一次
+    let discovered = null
+    const extraValues = isExtra ? normalizeExtraInput(extra, adapter) : null
+    if (isExtra && !key && typeof adapter.discover === 'function') {
+      discovered = safeDiscover(adapter, extraValues ? decryptExtraPlain(extraValues, adapter) : {})
+      if (discovered) key = discovered.credential
+    }
     if (!key) throw makeError(ERR_NO_KEY, 'api key required')
     // 平台登录态先归一化再加密：整段 JSON 存下来只会让平台回 40003
     const platformSecret = adapter.platformToken && !isBlankPlatformToken(platformToken)
       ? normalizePlatformToken(platformToken)
       : ''
     // 先查一次：Key 无效就不该存进去，避免列表里多一条永远失败的记录
-    const credential = adapter.platformToken ? { key, platformToken: platformSecret } : key
-    const snapshot = await adapter.fetchUsage(credential)
+    let snapshot
+    if (isExtra) {
+      const extraPlain = { ...(discovered ? discovered.extra : {}), ...(extraValues ? decryptExtraPlain(extraValues, adapter) : {}) }
+      snapshot = await adapter.fetchUsage(key, extraPlain, adapterCtx())
+      if (Array.isArray(snapshot)) snapshot = snapshot[0] || {}
+    } else {
+      const credential = adapter.platformToken ? { key, platformToken: platformSecret } : key
+      snapshot = await adapter.fetchUsage(credential)
+    }
     const item = {
       id: newId(),
       provider,
       label: label || snapshot.account?.email || '',
       credential: crypto.encrypt(key),
-      credentialSource: 'manual',
+      credentialSource: discovered ? 'discovered' : 'manual',
       snapshot: { ...snapshot, fetchedAt: Date.now() },
       lastError: '',
       lastErrorAt: 0,
@@ -1457,6 +1622,7 @@ const addSubscription = async ({
       updatedAt: Date.now(),
     }
     if (platformSecret) item.platformToken = crypto.encrypt(platformSecret)
+    if (isExtra && extraValues) item.extra = encryptExtraInput(extraValues, adapter)
     items.push(item)
     writeDoc(items)
     return publicItem(item)
@@ -1482,34 +1648,94 @@ const addSubscription = async ({
   if (!source) source = SOURCE_MANUAL
 
   // 先查一次：Cookie 无效就不该存进去，避免列表里多一条永远显示「未登录」的记录
-  const snapshot = await adapter.fetchUsage(header)
+  const snapshot = isExtra
+    ? await adapter.fetchUsage(header, normalizeExtraInput(extra, adapter) ? decryptExtraPlain(normalizeExtraInput(extra, adapter), adapter) : {}, adapterCtx())
+    : await adapter.fetchUsage(header)
+  const snap = Array.isArray(snapshot) ? snapshot[0] || {} : snapshot
 
   const item = {
     id: newId(),
     provider,
-    label: label || snapshot.account?.email || '',
+    label: label || snap.account?.email || '',
     cookie: crypto.encrypt(header),
     cookieSource: source,
     cookieDirs: dirs,
-    workspaceId: snapshot.workspaceId || '',
-    snapshot: { ...snapshot, fetchedAt: Date.now() },
+    workspaceId: snap.workspaceId || '',
+    snapshot: { ...snap, fetchedAt: Date.now() },
     lastError: '',
     lastErrorAt: 0,
     cookieExpired: false,
     updatedAt: Date.now(),
+  }
+  if (isExtra) {
+    const extraValues = normalizeExtraInput(extra, adapter)
+    if (extraValues) item.extra = encryptExtraInput(extraValues, adapter)
   }
   items.push(item)
   writeDoc(items)
   return publicItem(item)
 }
 
-const updateSubscription = async ({ id, label, cookie, cookieSource, cookieDirs, apiKey, platformToken } = {}) => {
+const updateSubscription = async ({ id, label, cookie, cookieSource, cookieDirs, apiKey, platformToken, extra } = {}) => {
   const items = readDoc()
   const index = items.findIndex((i) => i.id === id)
   if (index < 0) throw new Error('not found')
   const item = { ...items[index] }
   if (typeof label === 'string') item.label = label
   if (cookieDirs !== undefined) item.cookieDirs = normalizeDirs(cookieDirs)
+
+  const extraAdapter = getAdapter(item.provider)
+  // 新增适配器：凭证 / extraFields 有变化才重新取数。留空表示沿用旧值。
+  if (isExtraAdapter(extraAdapter)) {
+    const nextKey = typeof apiKey === 'string' && apiKey.trim() ? apiKey.trim() : ''
+    const hasExtra = extra && typeof extra === 'object'
+    const extraPlain = hasExtra ? { ...extraOf(item, extraAdapter), ...normalizeExtraInput(extra, extraAdapter) } : extraOf(item, extraAdapter)
+    const fetched = nextKey || (cookie && cookie.trim()) || hasExtra
+    if (!fetched) {
+      items[index] = item
+      writeDoc(items)
+      return publicItem(item)
+    }
+    requireSubscriptionConsent()
+    if (extraAdapter.authKind === AUTH_API_KEY) {
+      const key = nextKey || (item.credential ? secretOf(item) : '')
+      let credential = key
+      if (!credential) {
+        const discovered = typeof extraAdapter.discover === 'function' ? safeDiscover(extraAdapter, extraPlain) : null
+        if (!discovered) throw makeError(ERR_NO_KEY, 'api key required')
+        credential = discovered.credential
+      }
+      if (nextKey) {
+        item.credential = crypto.encrypt(nextKey)
+        item.credentialSource = 'manual'
+        item.commonProvider = ''
+      }
+      const snapshot = await extraAdapter.fetchUsage(credential, extraPlain, adapterCtx())
+      const snap = Array.isArray(snapshot) ? snapshot[0] || {} : snapshot
+      item.snapshot = { ...snap, fetchedAt: Date.now() }
+    } else {
+      const header = cookie ? normalizeCookieInput(cookie, extraAdapter) : secretOf(item)
+      if (!header) throw makeError(ERR_UNAUTHORIZED, 'no cookie')
+      if (cookie) {
+        item.cookie = crypto.encrypt(header)
+        item.cookieSource = cookieSource || SOURCE_MANUAL
+      }
+      const snapshot = await extraAdapter.fetchUsage(header, extraPlain, adapterCtx())
+      const snap = Array.isArray(snapshot) ? snapshot[0] || {} : snapshot
+      item.snapshot = { ...snap, fetchedAt: Date.now() }
+    }
+    if (hasExtra) {
+      const encrypted = encryptExtraInput(extraPlain, extraAdapter)
+      item.extra = Object.keys(encrypted).length ? encrypted : undefined
+    }
+    item.lastError = ''
+    item.lastErrorAt = 0
+    item.cookieExpired = false
+    item.updatedAt = Date.now()
+    items[index] = item
+    writeDoc(items)
+    return publicItem(item)
+  }
 
   if (item.provider && getAdapter(item.provider)?.authKind === AUTH_API_KEY) {
     const adapter = getAdapter(item.provider)
@@ -1618,15 +1844,37 @@ const windowLabelOf = (key) => {
   return text.startsWith('service.subscription.') ? key : text
 }
 
+// 新增适配器自带 labelKey 时按 labelKey 取文案；没有就按 key 取
+const windowLabelOfWindow = (w) => {
+  if (w && w.labelKey) {
+    const text = t(`service.subscription.window.${w.labelKey}`)
+    if (!text.startsWith('service.subscription.')) return text
+  }
+  return windowLabelOf(w && w.key)
+}
+
 // 剩余百分比：托盘和卡片都按「还剩多少」说话，用户关心的是余额不是已消耗。
 // API Key 型供应商返回的是已用 percent；credits 型（open-design）仍按 used/limit 换算。
 const remainingPercentOf = (w) => {
+  // 新增适配器可以直接给 remainingPercent（部分站点只有 remaining 数值）
+  const explicitRemaining = num(w?.remainingPercent)
+  if (explicitRemaining !== null) return Math.max(0, Math.min(100, Math.round(explicitRemaining)))
   const percent = num(w?.percent)
   if (percent !== null) return Math.max(0, Math.min(100, Math.round(100 - percent)))
+  // 数值型窗口：remaining / limit
+  const remaining = num(w?.remaining)
+  const limit = num(w?.limit)
+  if (remaining !== null && limit !== null && limit > 0) {
+    return Math.max(0, Math.min(100, Math.round((remaining / limit) * 100)))
+  }
   const used = num(w?.usedCredits) || 0
-  const limit = num(w?.limitCredits) || 0
-  if (limit <= 0) return 0
-  return Math.max(0, Math.min(100, Math.round(((limit - used) / limit) * 100)))
+  const limitCredits = num(w?.limitCredits)
+  if (limitCredits && limitCredits > 0) {
+    return Math.max(0, Math.min(100, Math.round(((limitCredits - used) / limitCredits) * 100)))
+  }
+  // 纯余额（只有 remaining，没有上限 / 百分比）：圆环无法表达，返回 null 让调用方跳过
+  if (w && (used !== null && used !== undefined || remaining !== null)) return null
+  return 0
 }
 
 const formatReset = (iso) => {
@@ -1719,9 +1967,11 @@ const getSubscriptionsTray = () => {
           .filter((w) => w && w.key)
           .map((w) => ({
             key: w.key,
-            label: windowLabelOf(w.key),
+            label: windowLabelOfWindow(w),
             percent: remainingPercentOf(w),
           }))
+          // 纯余额窗口（没有上限/百分比）圆环画不出来，托盘只保留能画的可视窗口
+          .filter((w) => w.percent !== null && w.percent !== undefined)
       : []
     return {
       id: item.id,

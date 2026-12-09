@@ -386,26 +386,37 @@
       "creditsUnit": "credits",
       "window": {
         "session": "5-hour",
-        "week": "Weekly",
-        "month": "Monthly",
-        "generic": "{key}"
+        "week": "This week",
+        "month": "This month",
+        "generic": "{key}",
+        "day": "Today",
+        "credits": "Credits",
+        "mcp": "MCP quota",
+        "included": "Included",
+        "balance": "Balance",
+        "used": "Used this period",
+        "video": "Video quota",
+        "unlimited": "Unlimited",
+        "requests": "Requests"
       },
       "error": {
-        "invalid_cookie": "Malformed cookie: use the \"name=value\" form (e.g. __Secure-better-auth.session_token=xxx)",
-        "unauthorized": "Session or API key expired — update it and retry",
+        "invalid_cookie": "Malformed cookie: use \"name=value\" (e.g. __Secure-better-auth.session_token=xxx)",
+        "unauthorized": "The session or API key has expired — update it and retry",
         "no_key": "No API key entered yet",
-        "no_plan": "The API key is valid, but this account has no matching subscription plan",
-        "manual_only": "The API key must be updated manually",
+        "no_plan": "The API key is valid but this account has no matching subscription",
+        "manual_only": "API keys must be updated manually",
         "not_found": "No session found in local browsers — sign in first",
-        "network": "Network request failed, please retry later",
-        "http": "Unexpected API response, please retry later",
-        "empty": "The API returned no usable data",
+        "network": "Network request failed, retry later",
+        "http": "The endpoint returned an error, retry later",
+        "empty": "The endpoint returned no usable data",
         "platform_blocked": "The platform rejected this request (blocked) — retry later",
         "platform_token_missing": "No platform session yet — paste the userToken",
-        "platform_token_expired": "Platform session expired — paste a new userToken",
-        "invalid_platform_token": "Malformed platform session: paste the userToken value (a full {'{\"value\":\"…\"}'} blob also works)",
-        "timeout": "Reading the session timed out — try again later",
-        "scan_failed": "The background session scan failed — try again later"
+        "platform_token_expired": "The platform session expired — paste the userToken again",
+        "invalid_platform_token": "Malformed platform session: paste the userToken value (a {'{\"value\":\"…\"}'} wrapper is fine)",
+        "timeout": "Timed out — retry later",
+        "scan_failed": "The background process reading the session failed — retry later",
+        "rate_limited": "Too many requests — retry later",
+        "not_configured": "Not configured yet: enter a credential or sign in to the local client first"
       },
       "scanFailedHint": "The browser scan did not finish this time (timeout or background process error). Click \"Read again\" to retry.",
       "keychainHint": "An encrypted session was found but the decryption key was not available: click Allow in the macOS keychain dialog, then click \"Read again\".",
@@ -459,7 +470,21 @@
       "platformTokenHowto": "Open platform usage page",
       "balanceCurrencyNote": "Balance comes from DeepSeek's public endpoint and may be negative (overdrawn).",
       "monthTitle": "Daily spend {month}/{year}",
-      "monthlyUnavailable": "Monthly usage is unavailable right now — use refresh at the top right"
+      "monthlyUnavailable": "Monthly usage is unavailable right now — use refresh at the top right",
+      "discoverHint": "You can leave it blank: the saved credential of the local client is tried first.",
+      "extraStored": "Saved — leave blank to keep using it",
+      "field": {
+        "webToken": "Web token (optional)",
+        "region": "Region",
+        "accessKeyId": "AccessKey ID",
+        "secretAccessKey": "SecretAccessKey",
+        "organizationId": "Organization ID",
+        "projectId": "Project ID",
+        "baseUrl": "Endpoint URL",
+        "userId": "User ID (optional)",
+        "platform": "Platform",
+        "billingMode": "Billing mode"
+      }
     }
   }
 }

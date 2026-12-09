@@ -56,7 +56,7 @@ Session counts and token share per model. A single session can use several model
 
 ## Subscription quota
 
-**Shared config → Subscription** tracks third-party subscriptions you own, showing 5-hour, weekly and monthly windows.
+**Shared config → Subscription** tracks third-party subscriptions you own, showing 5-hour, daily, weekly and monthly windows or credit balances.
 
 ### Supported services
 
@@ -65,6 +65,17 @@ Session counts and token share per model. A single session can use several model
 | Open Design | Browser session cookie |
 | OpenCode Go | API key |
 | Command Code | API key |
+| DeepSeek | API key (optional platform session for today/monthly) |
+| Cline | API key, or the saved sign-in of the local Cline client |
+| Kimi | Code API key (optional web token) |
+| Z.ai / GLM | API key (optional region: Global / BigModel CN) |
+| GLM Team | API key + organization ID + project ID |
+| MiniMax | API key (Token Plan / pay-as-you-go) |
+| Ollama Cloud | API key |
+| Volcengine | AK/SK (Coding Plan quota) |
+| Third-party APIs | New API account / key, Sub2API, or a custom balance endpoint |
+
+The Cline, Kimi, Z.ai / GLM, GLM Team, MiniMax, Ollama Cloud, Volcengine and third-party API quota readers reference [Javis603/token-monitor](https://github.com/Javis603/token-monitor) (MIT).
 
 ### Getting the credential
 

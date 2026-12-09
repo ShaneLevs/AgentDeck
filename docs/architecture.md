@@ -741,6 +741,8 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
 适配器（public/preload/services/subscriptions.js 的 ADAPTERS）:
   { id, authKind, loginUrl, fetchUsage(credential) }
   authKind='cookie' 时 credential 是 Cookie 头；authKind='apiKey' 时 credential 是用户粘贴的 API Key。
+  原有四家（open-design / opencode-go / command-code / deepseek）仍定义在 subscriptions.js 内，
+  签名是 fetchUsage(credential)（deepseek 收 { key, platformToken }）。
   open-design：amr-api.open-design.ai，Cookie __Secure-better-auth.session_token（只发 Cookie + Accept，
       不需 UA/Origin/Referer）
       /api/auth/get-session            → 登录态校验（失效时返回 200 null）
@@ -762,6 +764,22 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
   新增站点：加一个 ADAPTERS 条目即可，UI/存储/托盘都不用改；API Key 型在 UI 里自动切换成手填输入框。
   快照 window 统一支持 percent（已用百分比）；credits 型继续用 usedCredits/limitCredits，
   remainingPercentOf 优先读 percent，托盘与卡片都显示剩余百分比。
+
+  新增站点（providers/ 目录，与原有四家并存）:
+    每个适配器一个文件 public/preload/services/providers/<id>.js，在 providers/index.js 登记。
+    契约：{ id, label, loginUrl, authKind, extraFields?, discover?, fetchUsage(credential, extra, ctx) }。
+    ctx 来自 providers/core.js（requestJson / requestJsonRaw / num / millisToIso / window /
+    makeError / ERR_* 等），适配器不 require subscriptions.js / crypto / db，不读写数据库与加密。
+    第二条凭证（网页 Token / 区域 / AK-SK / baseUrl 等）通过 extraFields 声明，edit 弹窗自动渲染，
+    值按 provider 加密存进 item.extra（select 等非敏感项明文）；对外只暴露 extraFilled 键名。
+    可自动发现本机凭证的适配器实现 discover(extra)，没有手填凭证时 refreshOne 会先试一次。
+    窗口统一形状 { key, percent?, remainingPercent?, resetsAt?, used?, limit?, remaining?,
+    currency?, labelKey?, description? }；key 走 UI 的 commonApp.subscription.window.<key>
+    文案，特殊窗口用 labelKey 覆盖（MCP / 已含 / 余额 / 已用 / 视频 / 不限量等）。
+    移植自 Javis603/token-monitor（MIT）的适配器：cline / kimi / zai / zai-team / minimax /
+    ollama / volcengine / thirdparty，只保留读取额度所需的请求与解析，凭证仍由本应用加密保存在本机。
+    cline 额外支持读 ~/.cline/data/settings/providers.json 的登录态（WorkOS token）；
+    volcengine 用 AK/SK 的 V4 HMAC-SHA256 签名；thirdparty 支持 New API 账号 / Key 与自定义余额端点。
 
   deepseek（余额 + 按量计费）：与配额型是两种卡片形态，快照用 billing 区分（缺省 = 'quota'，
   老快照不受影响）。适配器 authKind='apiKey'，matchesBaseUrl 命中 api.deepseek.com（含

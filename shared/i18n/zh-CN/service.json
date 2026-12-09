@@ -160,7 +160,17 @@
       "window": {
         "session": "5 小时",
         "week": "本周",
-        "month": "本月"
+        "month": "本月",
+        "day": "今天",
+        "credits": "额度",
+        "mcp": "MCP 额度",
+        "included": "套餐内含",
+        "balance": "余额",
+        "used": "本期已用",
+        "video": "视频额度",
+        "unlimited": "不限量",
+        "requests": "请求额度",
+        "generic": "{key}"
       },
       "pickDirTitle": "选择浏览器数据目录",
       "pickDirConfirm": "使用此目录",
