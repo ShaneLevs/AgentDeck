@@ -27,14 +27,18 @@ const {
   safeJsonParse,
 } = require("./canonical");
 const { safeParseArguments } = require("./source");
+const { StringDecoder } = require("string_decoder");
 
 // ==================== 上游 SSE 通用解析 ====================
 
 // 把 IncomingMessage 的字节流解析为 SSE 事件（逐行解析：\r\n 跨分片、注释保活、多 data 行都正确）
+// 分片边界落在多字节字符中间是常态：必须用同一个 StringDecoder 跨片解码，直接 chunk.toString("utf8")
+// 会把被切开的汉字 / emoji 解成 U+FFFD，并顺着流写进客户端会话与落盘文件。
 async function* sseEvents(res) {
   let buffer = "";
   let event = "";
   let dataLines = [];
+  const decoder = new StringDecoder("utf8");
   const take = () => {
     if (!dataLines.length) {
       event = "";
@@ -83,10 +87,15 @@ async function* sseEvents(res) {
     return { events, rest: text.slice(i) };
   };
   for await (const chunk of res) {
-    const { events, rest } = consume(buffer + chunk.toString("utf8"));
+    const { events, rest } = consume(buffer + decoder.write(chunk));
     buffer = rest;
     for (const ev of events) yield ev;
   }
+  // 冲刷解码器里的残留字节，再处理尾部残行（上游可能不发终止空行）
+  buffer += decoder.end();
+  const { events: tailEvents, rest: tailRest } = consume(buffer);
+  buffer = tailRest;
+  for (const ev of tailEvents) yield ev;
   const tail = take();
   if (tail) yield tail;
 }
