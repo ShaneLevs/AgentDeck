@@ -21,7 +21,7 @@ const ASSET_BASE = import.meta.env.BASE_URL;
       @click="emit('select', opt.value)"
     >
       <img
-        :src="opt.value === 'common' ? `${ASSET_BASE}gen.svg` : AGENT_META[opt.value].icon"
+        :src="opt.value === 'common' ? `${ASSET_BASE}logo.svg` : AGENT_META[opt.value].icon"
         class="agent-rail-icon"
         alt=""
       />

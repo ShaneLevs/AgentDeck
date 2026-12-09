@@ -65,6 +65,16 @@ const PROVIDER_PICKER_EXTRA = [
 // 供应商条目少于这个数量且不在白名单里时，图标不入包（目录仍保留，用于按名字识别品牌）。
 const PROVIDER_LOGO_MIN_MODELS = 8
 
+// 「模型作者图标」：lab 的供应商图标是给「这个 Key 从哪来」用的，模型行要的是作者的标。
+// Anthropic 的供应商图标是 Anthropic 的字标，而 Claude 模型应该用 Claude 自己的标；
+// 覆盖只作用于模型行（brandOfPreset / brandOfModel），providerBrand 仍返回供应商图标。
+// SVG 从 shared/modelBrands/modelLogos/<logo>.svg 读取，按 models.dev 的清洗规则压成单色。
+const MODEL_LOGO_OVERRIDES = {
+  anthropic: 'claude',
+}
+
+const MODEL_LOGOS_DIR = (logo) => path.join(ROOT, 'shared/modelBrands/modelLogos', `${logo}.svg`)
+
 // 系列短名：用户常直接输入「glm」「qwen-flash」这类系列名，取该系列最新的稳定版本。
 // 只列明确的系列名，避免把 gpt / claude 这类过宽的前缀固定到某一个模型。
 const FAMILY_ALIASES = [
@@ -721,12 +731,41 @@ const buildBrands = async ({ providers, labList, labNames, presetData, catalogFe
     return hit ? hit.logo : null
   }
 
+  const putLocalLogo = (key, file) => {
+    let raw
+    try {
+      raw = fs.readFileSync(file, 'utf8')
+    } catch (e) {
+      log(`跳过缺失的模型图标：${key}`)
+      return null
+    }
+    const clean = sanitizeSvg(raw)
+    if (!clean) return null
+    const namespaced = namespaceIds(clean, key)
+    const hash = crypto.createHash('sha1').update(namespaced.body).digest('hex')
+    if (logoByHash.has(hash)) return logoByHash.get(hash)
+    logos[key] = namespaced
+    logoByHash.set(hash, key)
+    return key
+  }
+
+  // 模型作者图标：只对声明了覆盖的 lab 生效，图形来自仓库内的
+  // shared/modelBrands/modelLogos/<logo>.svg（手工从厂商标清洗而来），不依赖 models.dev。
+  const modelLogos = {}
+  for (const [lab, logo] of Object.entries(MODEL_LOGO_OVERRIDES)) {
+    if (!labList.includes(lab)) continue
+    const key = putLocalLogo(logo, MODEL_LOGOS_DIR(logo))
+    if (key) modelLogos[lab] = key
+  }
+
   const labs = {}
   for (const lab of labList) {
     const name = labNames[lab] || prettify(lab)
     let logo = await putLogo(`lab-${lab}`, LAB_LOGO_URL(lab))
     if (!logo) logo = logoForLab(name, lab)
-    labs[lab] = { name, logo }
+    const entry = { name, logo }
+    if (modelLogos[lab]) entry.modelLogo = modelLogos[lab]
+    labs[lab] = entry
   }
 
   // 模型 → 品牌：图标只跟模型有关，因此归属在生成期一次算好，运行时不看供应商。

@@ -23,20 +23,20 @@ export const LEGACY_AGENT_ORDERS = [
 ];
 // 「通用配置」不是 agent，但会出现在切换器下拉里，展示元数据与 agent 放一起便于复用
 // 名称是唯一需要翻译的展示字段：这里只放 key，解析交给调用方（保持本文件纯数据、无副作用）
-export const COMMON_APP_META = { nameKey: "agents.common", icon: `${ASSET_BASE}gen.svg` };
+export const COMMON_APP_META = { nameKey: "agents.common", icon: `${ASSET_BASE}logo.svg` };
 export const AGENT_META = {
-  claude: { name: "Claude Code", icon: `${ASSET_BASE}icon-claude.png` },
-  opencode: { name: "OpenCode", icon: `${ASSET_BASE}icon-opencode.png` },
-  pi: { name: "Pi Agent", icon: `${ASSET_BASE}icon-pi.png` },
+  claude: { name: "Claude Code", icon: `${ASSET_BASE}icon-claude.svg` },
+  opencode: { name: "OpenCode", icon: `${ASSET_BASE}icon-opencode.svg` },
+  pi: { name: "Pi Agent", icon: `${ASSET_BASE}icon-pi.svg` },
   omp: { name: "omp", icon: `${ASSET_BASE}icon-omp.svg` },
   reasonix: { name: "Reasonix", icon: `${ASSET_BASE}icon-reasonix.png` },
-  codex: { name: "Codex", icon: `${ASSET_BASE}icon-codex.png` },
+  codex: { name: "Codex", icon: `${ASSET_BASE}icon-codex.svg` },
   kimi: { name: "Kimi Code", icon: `${ASSET_BASE}icon-kimi.svg` },
   minimax: { name: "MiniMax Code", icon: `${ASSET_BASE}icon-minimax.svg` },
-  qoder: { name: "Qoder", icon: `${ASSET_BASE}icon-qoder.png` },
-  zcode: { name: "ZCode", icon: `${ASSET_BASE}icon-zcode.png` },
-  hermes: { name: "Hermes", icon: `${ASSET_BASE}icon-hermes.png` },
-  dsh: { name: "DSH", icon: `${ASSET_BASE}icon-dsh.png` },
+  qoder: { name: "Qoder", icon: `${ASSET_BASE}icon-qoder.svg` },
+  zcode: { name: "ZCode", icon: `${ASSET_BASE}icon-zcode.svg` },
+  hermes: { name: "Hermes", icon: `${ASSET_BASE}icon-hermes.svg` },
+  dsh: { name: "DSH", icon: `${ASSET_BASE}icon-dsh.svg` },
   grok: { name: "Grok Build", icon: `${ASSET_BASE}icon-grok.svg` },
   cline: { name: "Cline", icon: `${ASSET_BASE}icon-cline.svg` },
   commandcode: { name: "Command Code", icon: `${ASSET_BASE}icon-commandcode.svg` },

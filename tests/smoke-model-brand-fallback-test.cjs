@@ -88,6 +88,21 @@ const check = (name, fn) => {
     }
   })
 
+  check('Claude 模型用 Claude 标，Anthropic 供应商仍用 Anthropic 标', () => {
+    const model = modelBrandFor('claude-sonnet-4-6')
+    assert.ok(model, 'claude-sonnet-4-6 没有解析出品牌')
+    assert.strictEqual(model.logo, 'claude', `Claude 模型图标应为 claude，实际 ${model.logo}`)
+    assert.ok(model.mark && model.mark.body, 'Claude 模型图标没有图形')
+
+    const provider = core.brandResolver.brandOfProvider('Anthropic', 'https://api.anthropic.com')
+    assert.ok(provider, 'Anthropic 供应商没有解析出品牌')
+    assert.strictEqual(provider.logo, 'anthropic', `Anthropic 供应商图标应为 anthropic，实际 ${provider.logo}`)
+    for (const provider of PROVIDERS) {
+      const brand = modelBrandFor('claude-sonnet-4-6', provider)
+      assert.strictEqual(brand.logo, 'claude', `Claude 模型图标随供应商变化：${provider && provider.name}`)
+    }
+  })
+
   check('预设未命中：索引里的模型同样与供应商无关（Agnes）', () => {
     assert.strictEqual(keyOf('agnes-3.0-flash'), 'agnes')
     for (const provider of PROVIDERS) {

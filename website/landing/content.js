@@ -7,10 +7,10 @@
  */
 
 export const agents = [
-  { id: 'claude', name: 'Claude Code', icon: 'icons/icon-claude.png', round: false },
-  { id: 'codex', name: 'Codex', icon: 'icons/icon-codex.png', round: false },
-  { id: 'opencode', name: 'OpenCode', icon: 'icons/icon-opencode.png', round: true },
-  { id: 'pi', name: 'Pi Agent', icon: 'icons/icon-pi.png', round: true },
+  { id: 'claude', name: 'Claude Code', icon: 'icons/icon-claude.svg', round: false },
+  { id: 'codex', name: 'Codex', icon: 'icons/icon-codex.svg', round: false },
+  { id: 'opencode', name: 'OpenCode', icon: 'icons/icon-opencode.svg', round: false },
+  { id: 'pi', name: 'Pi Agent', icon: 'icons/icon-pi.svg', round: false },
   { id: 'grok', name: 'Grok Build', icon: 'icons/icon-grok.svg', round: false },
   { id: 'kimi', name: 'Kimi Code', icon: 'icons/icon-kimi.svg', round: false },
   { id: 'omp', name: 'omp', icon: 'icons/icon-omp.svg', round: false },
@@ -18,10 +18,10 @@ export const agents = [
   { id: 'reasonix', name: 'Reasonix', icon: 'icons/icon-reasonix.png', round: false },
   { id: 'commandcode', name: 'Command Code', icon: 'icons/icon-commandcode.svg', round: false },
   { id: 'minimax', name: 'MiniMax Code', icon: 'icons/icon-minimax.svg', round: false },
-  { id: 'hermes', name: 'Hermes', icon: 'icons/icon-hermes.png', round: false },
-  { id: 'dsh', name: 'DSH', icon: 'icons/icon-dsh.png', round: false },
-  { id: 'qoder', name: 'Qoder', icon: 'icons/icon-qoder.png', round: false },
-  { id: 'zcode', name: 'ZCode', icon: 'icons/icon-zcode.png', round: false },
+  { id: 'hermes', name: 'Hermes', icon: 'icons/icon-hermes.svg', round: false },
+  { id: 'dsh', name: 'DSH', icon: 'icons/icon-dsh.svg', round: false },
+  { id: 'qoder', name: 'Qoder', icon: 'icons/icon-qoder.svg', round: false },
+  { id: 'zcode', name: 'ZCode', icon: 'icons/icon-zcode.svg', round: false },
 ]
 
 const REPO = 'https://github.com/ShaneLevs/AgentDeck'

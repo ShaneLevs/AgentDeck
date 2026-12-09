@@ -304,7 +304,7 @@ async function main() {
   ok(modelRows.length > 0, '用量里有模型行')
   ok(modelRows.every((row) => row.length === 3), '模型行是 [名字, tokens, markKey]')
   const knownRow = modelRows.find((row) => row[0] === 'claude-sonnet-4-6')
-  ok(!!knownRow && knownRow[2] === 'anthropic', `按名字命中时给出 logo id（实际 ${knownRow && knownRow[2]}）`)
+  ok(!!knownRow && knownRow[2] === 'claude', `按名字命中时给出 Claude 模型图标（实际 ${knownRow && knownRow[2]}）`)
   ok(
     modelRows.every((row) => row[2] === '' || Object.keys(tray.logos).includes(row[2])),
     '用量 logos 覆盖被引用的 markKey',

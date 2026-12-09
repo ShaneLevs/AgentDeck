@@ -79,13 +79,13 @@ function getFeatureDefinitions() {
     claudeConfig: {
       code: "claudeConfig",
       explain: EXPLAINS.claudeConfig,
-      icon: "icon-claude.png",
+      icon: "icon-claude.svg",
       cmds: CMDS.claudeConfig,
     },
     installClaudeSkill: {
       code: "installClaudeSkill",
       explain: EXPLAINS.installClaudeSkill,
-      icon: "icon-claude.png",
+      icon: "icon-claude.svg",
       cmds: [
         {
           type: "regex",
@@ -99,13 +99,13 @@ function getFeatureDefinitions() {
     opencodeConfig: {
       code: "opencodeConfig",
       explain: EXPLAINS.opencodeConfig,
-      icon: "icon-opencode.png",
+      icon: "icon-opencode.svg",
       cmds: CMDS.opencodeConfig,
     },
     installOpencodeSkill: {
       code: "installOpencodeSkill",
       explain: EXPLAINS.installOpencodeSkill,
-      icon: "icon-opencode.png",
+      icon: "icon-opencode.svg",
       cmds: [
         {
           type: "regex",
@@ -119,13 +119,13 @@ function getFeatureDefinitions() {
     piConfig: {
       code: "piConfig",
       explain: EXPLAINS.piConfig,
-      icon: "icon-pi.png",
+      icon: "icon-pi.svg",
       cmds: CMDS.piConfig,
     },
     installPiExtension: {
       code: "installPiExtension",
       explain: EXPLAINS.installPiExtension,
-      icon: "icon-pi.png",
+      icon: "icon-pi.svg",
       cmds: [
         {
           type: "regex",
@@ -151,7 +151,7 @@ function getFeatureDefinitions() {
     codexConfig: {
       code: "codexConfig",
       explain: EXPLAINS.codexConfig,
-      icon: "icon-codex.png",
+      icon: "icon-codex.svg",
       cmds: CMDS.codexConfig,
     },
     kimiConfig: {
@@ -169,25 +169,25 @@ function getFeatureDefinitions() {
     qoderConfig: {
       code: "qoderConfig",
       explain: EXPLAINS.qoderConfig,
-      icon: "icon-qoder.png",
+      icon: "icon-qoder.svg",
       cmds: CMDS.qoderConfig,
     },
     zcodeConfig: {
       code: "zcodeConfig",
       explain: EXPLAINS.zcodeConfig,
-      icon: "icon-zcode.png",
+      icon: "icon-zcode.svg",
       cmds: CMDS.zcodeConfig,
     },
     hermesConfig: {
       code: "hermesConfig",
       explain: EXPLAINS.hermesConfig,
-      icon: "icon-hermes.png",
+      icon: "icon-hermes.svg",
       cmds: CMDS.hermesConfig,
     },
     dshConfig: {
       code: "dshConfig",
       explain: EXPLAINS.dshConfig,
-      icon: "icon-dsh.png",
+      icon: "icon-dsh.svg",
       cmds: CMDS.dshConfig,
     },
     grokConfig: {
@@ -308,7 +308,7 @@ function syncQuickPanelFeature() {
       code: PANEL_FEATURE_CODE,
       description,
       explain: description,
-      icon: 'gen.svg',
+      icon: 'logo.svg',
       mainHide: true,
       cmds: locale === 'en-US' ? ['AgentDeck Panel', ...PANEL_FEATURE_CMDS] : PANEL_FEATURE_CMDS,
     })
@@ -337,7 +337,7 @@ function getSkillCategoryFeature() {
   return {
     code: SKILL_CATEGORY_FEATURE_CODE,
     explain: EXPLAINS.switchSkillScene,
-    icon: "gen.svg",
+    icon: "logo.svg",
     cmds,
   };
 }

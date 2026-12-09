@@ -55,6 +55,8 @@ const createBrandResolver = ({ logos = {}, labs = {}, providers = {}, aliases = 
   };
 
   // logo 是 models.dev 的图标 id：托盘 / 面板按它取一次 SVG，不必整包传过去。
+  // modelLogo 是可选的「模型作者图标」：只用于模型行（Claude 模型用 Claude 标，
+  // 而 anthropic 这个图标留给供应商 Anthropic）。两者共用同一套 logos 字典。
   const labBrand = (lab) => {
     const entry = lab && labs[lab];
     if (!entry) return null;
@@ -65,6 +67,15 @@ const createBrandResolver = ({ logos = {}, labs = {}, providers = {}, aliases = 
       logo: entry.logo || "",
       mark: markOf(entry.logo),
     };
+  };
+
+  // 模型作者品牌的图标：lab 声明了 modelLogo 且图形存在时替换掉 lab 的供应商图标。
+  const modelLabBrand = (lab) => {
+    const brand = labBrand(lab);
+    if (!brand) return null;
+    const override = (labs[lab] && labs[lab].modelLogo) || "";
+    const mark = markOf(override);
+    return mark ? { ...brand, logo: override, mark } : brand;
   };
 
   const providerBrand = (id) => {
@@ -97,7 +108,11 @@ const createBrandResolver = ({ logos = {}, labs = {}, providers = {}, aliases = 
   const brandOfModel = (modelId) => {
     const lower = String(modelId || "").trim().toLowerCase();
     if (!lower) return null;
-    const brand = resolveByKey(modelIds.get(lower));
+    const key = modelIds.get(lower);
+    if (!key) return null;
+    const brand = key.startsWith("lab:")
+      ? modelLabBrand(key.slice(4))
+      : providerBrand(key) || modelLabBrand(key);
     return brand && brand.mark ? brand : null;
   };
 
@@ -166,7 +181,10 @@ const createBrandResolver = ({ logos = {}, labs = {}, providers = {}, aliases = 
   };
 
   // 模型预设：lab 是模型作者，图标优先；lab 认不出时退回渠道供应商（如 OpenCode 免费模型）。
-  const brandOfPreset = (preset) => (preset ? labBrand(preset.lab) || providerBrand(preset.provider) : null);
+  // 模型作者有专属图标（modelLogo）时用它——Claude 模型用 Claude 标，而 anthropic 那个图标
+  // 只留给「供应商 = Anthropic」。
+  const brandOfPreset = (preset) =>
+    preset ? modelLabBrand(preset.lab) || providerBrand(preset.provider) : null;
 
   // 「添加供应商」候选：能直接给出 Base URL 与协议的条目，带图标的常用渠道排在前面。
   const pickerOptions = () =>

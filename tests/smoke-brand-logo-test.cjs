@@ -131,6 +131,15 @@ check('5. 每个 body 至少有一个可绘制图元', () => {
     )
     expect('modelBrandById(deepseek-v4-pro)', brandOf('deepseek-v4-pro'), 'DeepSeek')
     expect('modelBrandById(glm-5.3-flash)', brandOf('glm-5.3-flash'), 'Zhipu AI')
+
+    // Claude 模型用 Claude 标；Anthropic 供应商图标仍是 Anthropic（两者共用 logos 字典）。
+    const claude = brandOf('claude-sonnet-4-6')
+    assert.ok(claude && claude.mark, 'claude-sonnet-4-6 没有图标')
+    assert.strictEqual(claude.logo, 'claude', `Claude 模型图标应为 claude，实际 ${claude.logo}`)
+    const anthropicProvider = resolver.brandOfProvider('Anthropic', 'https://api.anthropic.com')
+    assert.strictEqual(anthropicProvider.logo, 'anthropic', 'Anthropic 供应商图标不应被模型图标替换')
+    assert.ok(logos.claude && logos.claude.body, 'logos 字典缺少 claude 图形')
+    assert.ok(logos.anthropic && logos.anthropic.body, 'logos 字典缺少 anthropic 图形')
   })
 
   let failed = 0

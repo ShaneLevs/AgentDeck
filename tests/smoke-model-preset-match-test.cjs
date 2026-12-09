@@ -157,6 +157,9 @@ const newestOf = (predicate) =>
   check('模型预设识别作者品牌', () => {
     const byId = new Map(data.models.map((m) => [m.id, m]))
     assert.strictEqual(brands.brandOfPreset(byId.get('claude-opus-5'))?.key, 'lab-anthropic')
+    // Claude 模型用 Claude 标；Anthropic 这个图标只留给供应商。
+    assert.strictEqual(brands.brandOfPreset(byId.get('claude-opus-5'))?.logo, 'claude')
+    assert.strictEqual(brands.brandOfProvider('Anthropic', 'https://api.anthropic.com')?.logo, 'anthropic')
     assert.strictEqual(brands.brandOfPreset(byId.get('gpt-5.4'))?.key, 'lab-openai')
     assert.strictEqual(brands.brandOfPreset(byId.get('glm-5.4'))?.key, 'lab-zhipuai')
     assert.ok(brands.brandOfPreset(byId.get('deepseek-v4-pro'))?.mark, 'deepseek 没有图标')

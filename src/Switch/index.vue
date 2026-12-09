@@ -288,7 +288,7 @@ onUnmounted(() => {
       <div class="header" data-tauri-drag-region="deep">
         <div class="header-left">
           <img
-            :src="activeApp === 'common' ? `${ASSET_BASE}gen.svg` : AGENT_META[activeApp]?.icon"
+            :src="activeApp === 'common' ? `${ASSET_BASE}logo.svg` : AGENT_META[activeApp]?.icon"
             alt="logo"
             class="logo"
           />

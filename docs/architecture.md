@@ -116,6 +116,10 @@ Claude:
       同文件里的 models 是生成期算好的「模型 ID → 品牌」索引，只收预设表没有的 ID：canonical
       lab 有图标就归 lab；否则所有上架它的渠道图标一致才收（如 Agnes 只有 agnes 一个渠道），
       渠道之间图标矛盾（聚合站 / 中转）就不收。
+      **lab 可以声明 modelLogo**：模型作者图标与供应商图标分开（Claude 模型用 claude 标，
+      anthropic 那个字标只留给「供应商 = Anthropic」）。图形来自仓库内的
+      shared/modelBrands/modelLogos/<logo>.svg（手工维护，不依赖 models.dev），脚本按同一套
+      清洗规则压成单色并写进 logos；覆盖表是 update-model-presets.mjs 的 MODEL_LOGO_OVERRIDES。
       判定规则同目录存放（brandMatch.cjs / modelPresetMatch.cjs / resolve.cjs，CommonJS）：
       渲染层经 src/utils/brandMatch.js、modelPresetMatch.js、modelBrands.js 重新导出，preload 与
       托盘面板经 public/preload/services/model-brands.js 读同一份，构建时复制到
@@ -123,6 +127,8 @@ Claude:
       供应商，先查预设表、再查上面那张索引，同一个模型挂官方 / 中转 / 本地网关下结论一致；
       modelBrandFromName(name) 同一口径但只认预设表 exact / alias 与索引（统计页、图表、热力图浮层、
       Claude 预览、托盘用量）。映射别名（flash / plus / pro）与未知名字不猜。认不出时不显示图标。
+      lab 声明了 modelLogo 时，模型行（brandOfPreset / brandOfModel）返回 modelLogo 的图形，
+      brandOfProvider 仍返回自己的供应商图标——两套图标共用同一个 logos 字典，markKey 各自独立。
   通用 MCP → 云端为唯一主档存全量服务器（agentdeck_common_mcp）；本机启停名单存 agentdeck_mcp_local_state_<nativeId>（disabled 列表，不在名单 = 开启）。开启 = 把主档中已启用服务器镜像写入全部选中本地 JSON 文件（只替换 mcpServers 字段，保留其他顶层字段）；关闭/删除 = 从全部文件移除。存放位置按机器隔离存 agentdeck_mcp_local_targets_<nativeId>（未配置默认 ~/.mcp.json），可多选预置路径（~/.mcp.json、~/.config/mcp/mcp.json、~/.agents/mcp.json、~/.agents/mcp/mcp.json）或自定义（仅限 .json）。刷新/变更时先把本地文件中主档没有的服务器回收进主档（首次进入按「在文件中 → 开启，仅云端 → 关闭」初始化启停），同名冲突以云端主档为准，再统一写回全部位置
   通用 Skill → 只读扫描 ~/.agents/skills（SKILL.md 元数据），启停 = 物理移动到 ~/.agents/.disabled/（skills 根目录同级）
     Skill 安装弹窗的 skills.sh 入口 →「通用配置 → Skill → 安装 Skill」输入框同时接受 skills.sh 技能详情页链接

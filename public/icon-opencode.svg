@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- OpenCode 标是纯黑正方形。透明底在暗色主题下会整块消失，
+       固定深色圆角底板并把窗框改成白色，保留内窗的半透明层次。 -->
+  <rect width="64" height="64" rx="12" fill="#111111" />
+  <g transform="translate(2 2) scale(2.5)" fill="#FFFFFF">
+    <path fill-rule="evenodd" d="M16 6H8v12h8V6zm4 16H4V2h16v20z"></path>
+  </g>
+</svg>
