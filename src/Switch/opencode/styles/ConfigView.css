@@ -22,13 +22,9 @@
   color: var(--td-text-color-secondary);
 }
 .oc-form-item .required { color: var(--td-error-color); }
-.oc-form-item--flex { flex: 1; }
-.oc-form-item--flex label { width: 80px; }
 
 .oc-form-item-vertical { display: flex; flex-direction: column; gap: 8px; }
 .oc-form-item-vertical label { font-size: 14px; color: var(--td-text-color-primary); }
-
-.oc-form-item-row { display: flex; gap: 16px; }
 
 /* Model Collapse */
 .oc-models-empty {
@@ -41,15 +37,6 @@
 
 .oc-model-form { display: flex; flex-direction: column; gap: 12px; }
 
-.oc-form-subsection { margin-top: 8px; }
-
-.oc-form-subsection-title {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--td-text-color-placeholder);
-  margin-bottom: 6px;
-}
-
 .oc-model-remove { margin-top: 8px; }
 
 /* Dialog Footer */
@@ -58,7 +45,20 @@
 
 /* Dark mode overrides */
 
-/* 添加模型弹窗（Pi 风格） */
+/* 添加 / 编辑模型弹窗（与通用配置模型弹窗一致的布局） */
+.oc-edit-form { display: flex; flex-direction: column; gap: 12px; }
+.oc-edit-provider-name { font-size: 14px; font-weight: 600; color: var(--td-text-color-primary); }
+.oc-form-row { display: flex; gap: 12px; }
+.oc-form-row .oc-form-item { flex: 1; }
+.oc-form-section-title {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--td-border-level-1-color);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+.oc-advanced-collapse { margin-top: 4px; }
 .oc-form-hint { font-size: 12px; color: var(--td-text-color-placeholder); margin-top: 4px; }
 .oc-fetch-error { color: var(--td-error-color); }
 .oc-fetch-retry {

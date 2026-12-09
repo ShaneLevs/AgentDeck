@@ -1,16 +1,20 @@
 <script setup>
 import { ref, computed, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { Dialog, Input, InputNumber, Select, Checkbox, AutoComplete } from "tdesign-vue-next";
+import {
+  Dialog, Input, InputNumber, Select, Checkbox, CheckboxGroup, AutoComplete, Space, Collapse, CollapsePanel,
+} from "tdesign-vue-next";
 import ModelLimitsFields from "../../../components/ModelLimitsFields.vue";
 import DynamicKvEditor from "../../../components/DynamicKvEditor.vue";
+import BrandMark from "../../../components/BrandMark.vue";
 import { useAutoFetchModels } from "../../../composables/useAutoFetchModels";
 import { useModelPresetAutofill } from "../../../composables/useModelPresetAutofill";
 import { filterModelOption } from "../../../utils/modelOptions";
+import { modelBrandById } from "../../../utils/modelBrands";
 
 // opencode 模型添加/编辑弹窗（二合一）：add 模式带 /models 自动拉取（选中条件回填），
-// edit 模式额外暴露 SDK Options 与额外字段编辑器。表单对象由父级构建传入（initialForm），
-// 确认时把表单副本交回父级执行 mutateProviderModels 写入。
+// 布局与「通用配置」模型弹窗保持一致：常显 输入模态 + 推理，其余收进「高级配置」折叠面板。
+// 表单对象由父级构建传入（initialForm），确认时把表单副本交回父级执行 mutateProviderModels 写入。
 // 样式沿用 opencode/styles/ConfigView.css 全局类（本组件仅在 opencode 配置页使用）。
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -56,8 +60,12 @@ const {
 } = useAutoFetchModels();
 
 const { matchedPreset, resetBaseline, apply: applyModelPreset } = useModelPresetAutofill();
+// 命中预设时显示模型品牌图标（图标来自 models.dev，离线内置）。
+const matchedBrand = computed(() => (matchedPreset.value ? modelBrandById(matchedPreset.value.id) : null));
 
 const form = ref({});
+// 高级配置展开状态
+const advancedOpen = ref(false);
 
 // 选中模型：条件回填（仅在拉取到值时覆盖，不清空用户已填内容）
 const onAutoModelSelect = (val) => {
@@ -92,6 +100,7 @@ watch(
   () => props.visible,
   (v) => {
     if (!v) return;
+    advancedOpen.value = false;
     form.value = { ...props.initialForm };
     resetBaseline(form.value);
     if (isAdd.value) {
@@ -111,17 +120,19 @@ const handleConfirm = () => {
   <Dialog
     v-model:visible="dialogVisible"
     :header="isAdd ? t('opencode.model.addTitle') : t('opencode.model.editTitle')"
-    width="520px"
+    width="620px"
     :confirm-btn="{ content: isAdd ? t('opencode.model.add') : t('common.save'), theme: 'primary' }"
     @confirm="handleConfirm"
   >
-    <div class="oc-form">
-      <div class="oc-form-item">
+    <div class="oc-edit-form">
+      <div v-if="isAdd" class="oc-form-item">
         <label>{{ t("opencode.model.provider") }}</label>
-        <div class="oc-provider-name">{{ providerName }}</div>
+        <div class="oc-edit-provider-name">{{ providerName }}</div>
       </div>
+
+      <!-- 模型 ID：添加模式用 AutoComplete（弹窗打开时已自动拉取模型列表），编辑模式可改名 -->
       <div class="oc-form-item">
-        <label>{{ t("opencode.model.id") }} <span class="required">*</span></label>
+        <label>{{ t("opencode.model.id") }} <span v-if="isAdd" class="required">*</span></label>
         <AutoComplete
           v-if="isAdd"
           v-model="form.id"
@@ -145,6 +156,7 @@ const handleConfirm = () => {
             {{ t("opencode.model.fetchedCount", { count: autoModels.length }) }}
           </div>
           <div v-if="matchedPreset" class="oc-form-hint common-preset-hint">
+            <BrandMark :brand="matchedBrand" :size="14" class="common-preset-mark" />
             {{ t("model.presetMatched", { name: matchedPreset.name }) }}
           </div>
         </template>
@@ -153,54 +165,60 @@ const handleConfirm = () => {
         <label>{{ t("opencode.model.displayName") }}</label>
         <Input v-model="form.name" :placeholder="t('opencode.model.displayNamePlaceholder')" />
       </div>
-      <ModelLimitsFields v-model:context="form.context" v-model:output="form.output" item-class="oc-form-item" />
+
+      <!-- 输入模态 + 推理常显，与通用配置模型弹窗一致 -->
       <div class="oc-form-item">
-        <Checkbox v-model="form.reasoning">{{ t("opencode.model.reasoning") }}</Checkbox>
+        <label>{{ t("model.inputType") }}</label>
+        <Space size="16px" align="center" wrap>
+          <CheckboxGroup v-model="form.modalitiesInput" class="oc-checkbox-group">
+            <Checkbox v-for="opt in modalityOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</Checkbox>
+          </CheckboxGroup>
+          <Checkbox v-model="form.reasoning" class="oc-reasoning-checkbox">{{ t("opencode.model.reasoning") }}</Checkbox>
+        </Space>
       </div>
-      <div class="oc-form-item-row">
-        <div class="oc-form-item oc-form-item--flex">
-          <label>{{ t("opencode.model.inputModalities") }}</label>
-          <Select v-model="form.modalitiesInput" multiple clearable :options="modalityOptions" :placeholder="t('opencode.model.defaultTextOnly')" />
-        </div>
-        <div class="oc-form-item oc-form-item--flex">
-          <label>{{ t("opencode.model.outputModalities") }}</label>
-          <Select v-model="form.modalitiesOutput" multiple clearable :options="modalityOptions" :placeholder="t('opencode.model.defaultTextOnly')" />
-        </div>
-      </div>
-      <div class="oc-form-item-row">
-        <div class="oc-form-item oc-form-item--flex">
-          <label>{{ t("opencode.model.effort") }}</label>
-          <Select v-model="form.effort" :options="EFFORT_OPTIONS" clearable :placeholder="t('opencode.model.notSet')" />
-        </div>
-        <div class="oc-form-item oc-form-item--flex">
-          <label>{{ t("opencode.model.thinkingType") }}</label>
-          <Select v-model="form.thinkingType" :options="thinkingTypeOptions" clearable :placeholder="t('opencode.model.notSet')" />
-        </div>
-      </div>
-      <div v-if="form.thinkingType === 'enabled'" class="oc-form-item">
-        <label>{{ t("opencode.model.thinkingBudget") }}</label>
-        <InputNumber v-model="form.thinkingBudget" :min="0" :step="1024" :placeholder="t('opencode.model.thinkingBudgetPlaceholder')" />
-      </div>
-      <template v-if="!isAdd">
-        <div class="oc-form-subsection">
-          <div class="oc-form-subsection-title">{{ t("opencode.model.sdkOptions") }}</div>
+
+      <ModelLimitsFields v-model:context="form.context" v-model:output="form.output" item-class="oc-form-item" />
+
+      <Collapse v-model="advancedOpen" class="oc-advanced-collapse">
+        <CollapsePanel value="1" :header="t('opencode.model.advanced')">
+          <div class="oc-form-item">
+            <label>{{ t("opencode.model.outputModalities") }}</label>
+            <Select v-model="form.modalitiesOutput" multiple clearable :options="modalityOptions" :placeholder="t('opencode.model.defaultTextOnly')" />
+          </div>
+
+          <div class="oc-form-section-title">{{ t("model.reasoningAdvanced") }}</div>
+          <div class="oc-form-row">
+            <div class="oc-form-item">
+              <label>{{ t("opencode.model.effort") }}</label>
+              <Select v-model="form.effort" :options="EFFORT_OPTIONS" clearable :placeholder="t('opencode.model.notSet')" />
+            </div>
+            <div class="oc-form-item">
+              <label>{{ t("opencode.model.thinkingType") }}</label>
+              <Select v-model="form.thinkingType" :options="thinkingTypeOptions" clearable :placeholder="t('opencode.model.notSet')" />
+            </div>
+          </div>
+          <div v-if="form.thinkingType === 'enabled'" class="oc-form-item">
+            <label>{{ t("opencode.model.thinkingBudget") }}</label>
+            <InputNumber v-model="form.thinkingBudget" :min="0" :step="1024" :placeholder="t('opencode.model.thinkingBudgetPlaceholder')" />
+          </div>
+
+          <div class="oc-form-section-title">{{ t("opencode.model.sdkOptions") }}</div>
           <DynamicKvEditor
             v-model="form.sdkOptions"
             :key-options="[]"
             :key-placeholder="t('opencode.model.optionName')"
             :value-placeholder="t('opencode.model.optionValue')"
           />
-        </div>
-        <div class="oc-form-subsection">
-          <div class="oc-form-subsection-title">{{ t("opencode.model.extraFields") }}</div>
+
+          <div class="oc-form-section-title">{{ t("opencode.model.extraFields") }}</div>
           <DynamicKvEditor
             v-model="form.extraFields"
             :key-options="[]"
             :key-placeholder="t('opencode.model.fieldName')"
             :value-placeholder="t('opencode.model.fieldValue')"
           />
-        </div>
-      </template>
+        </CollapsePanel>
+      </Collapse>
     </div>
   </Dialog>
 </template>
