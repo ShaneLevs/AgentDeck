@@ -1,5 +1,5 @@
 // 模型目录运行时状态：数据由 preload 从 models.dev 拉取生成后缓存到
-// ~/.agentdeck/cache/model-catalog/，渲染层启动时经 window.services 取整包。
+// ~/.agentdeck/cache/model-catalog/，渲染层启动及主窗口每次重新可见时经 window.services 取整包。
 // 不再静态 import JSON 进包：所有依赖目录的查询（modelBrands / modelPresets）
 // 都先读 catalogVersion，数据灌入后版本号 +1，computed 与模板渲染自动重算。
 import { ref } from "vue";
@@ -15,12 +15,20 @@ const state = {
 
 export const getCatalogState = () => state;
 
+let lastInstalledAt = 0;
+
+const currentCatalogData = () =>
+  state.presets && state.brands
+    ? { presets: state.presets, brands: state.brands, fetchedAt: state.fetchedAt, generatedAt: state.generatedAt }
+    : null;
+
 export const installModelCatalogData = (data) => {
   if (!data || !data.presets || !data.brands) return false;
   state.presets = data.presets;
   state.brands = data.brands;
   state.fetchedAt = data.fetchedAt || 0;
   state.generatedAt = data.generatedAt || "";
+  lastInstalledAt = Date.now();
   catalogVersion.value += 1;
   return true;
 };
@@ -37,8 +45,13 @@ let loading = null;
 const LOAD_RETRY_DELAYS_MS = [2000, 4000, 8000, 15000];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// 刚灌入过的数据不重复读盘：窗口聚焦/可见事件可能一秒内连发多次。
+const LOAD_THROTTLE_MS = 30000;
+
 export const loadModelCatalog = () => {
   if (loading) return loading;
+  const current = currentCatalogData();
+  if (current && Date.now() - lastInstalledAt < LOAD_THROTTLE_MS) return Promise.resolve(current);
   loading = (async () => {
     try {
       const svc = typeof window !== "undefined" ? window.services : null;
@@ -59,6 +72,29 @@ export const loadModelCatalog = () => {
     }
   })();
   return loading;
+};
+
+// 主窗口每次重新可见时同步（桌面版从托盘唤出、uTools 重新进入都走这里）：
+// 先把已落盘的缓存换上，再让 preload 按每日间隔检查 models.dev——
+// 真正拉到新数据（updated）才重新取整包灌入，界面随即刷新；没拉到或不需更新则不动。
+// 本身不等待拉取完成（可能要几秒到几十秒），图标好了自动补上。可见事件连发有节流。
+let lastShowCheckAt = 0;
+
+export const syncModelCatalogOnWindowShow = () => {
+  const now = Date.now();
+  if (now - lastShowCheckAt < LOAD_THROTTLE_MS) return;
+  lastShowCheckAt = now;
+  loadModelCatalog();
+  const svc = typeof window !== "undefined" ? window.services : null;
+  if (!svc || typeof svc.refreshModelCatalog !== "function") return;
+  svc
+    .refreshModelCatalog(false)
+    .then(async (status) => {
+      if (!status || !status.updated) return;
+      const data = await svc.getModelCatalogData();
+      if (data) installModelCatalogData(data);
+    })
+    .catch(() => {});
 };
 
 // 设置页手动拉取：强制 preload 从 models.dev 重新生成，再把新数据灌进渲染层。

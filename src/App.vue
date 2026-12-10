@@ -10,7 +10,7 @@ import Aurora from './components/Aurora.vue'
 import Galaxy from './components/Galaxy.vue'
 import { useAppearance } from './composables/useAppearance'
 import { useLocale } from './composables/useLocale'
-import { loadModelCatalog } from './utils/modelCatalogState'
+import { loadModelCatalog, syncModelCatalogOnWindowShow } from './utils/modelCatalogState'
 
 const route = ref('')
 const payload = ref('')
@@ -34,6 +34,13 @@ onMounted(() => {
     route.value = ''
     payload.value = ''
   })
+  // 主窗口每次重新可见时同步模型目录：桌面版从托盘/程序坞唤出、uTools 重新进入都触发；
+  // 先换已落盘的缓存，后台再按每日间隔检查 models.dev 有无新数据（见 modelCatalogState）
+  const syncCatalogOnShow = () => {
+    if (document.visibilityState !== 'hidden') syncModelCatalogOnWindowShow()
+  }
+  document.addEventListener('visibilitychange', syncCatalogOnShow)
+  window.addEventListener('focus', syncCatalogOnShow)
 })
 </script>
 

@@ -125,7 +125,8 @@ Claude:
       清洗规则压成单色并写进 logos；覆盖表是 catalogBuild.cjs 的 MODEL_LOGO_OVERRIDES。
       判定规则同目录存放（brandMatch.cjs / modelPresetMatch.cjs / resolve.cjs，CommonJS，
       构建时只把 *.cjs 与 modelLogos/ 复制到 dist/preload/shared/modelBrands，不带数据 JSON）：
-      渲染层经 src/utils/modelCatalogState.js 启动时取缓存整包灌入（版本 ref 驱动重算），
+      渲染层经 src/utils/modelCatalogState.js 启动时及主窗口每次重新可见时取缓存整包灌入（版本 ref 驱动重算；
+      可见时另触发 preload 按每日间隔检查更新，拉到新数据再灌入），
       preload 与托盘面板经 public/preload/services/model-brands.js 直读同一份缓存文件，
       缓存刷新后核心失效重建。**模型图标的归属是模型自己的属性**：modelBrandFor(id) 不接收
       供应商，先查预设表、再查上面那张索引，同一个模型挂官方 / 中转 / 本地网关下结论一致；
