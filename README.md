@@ -11,13 +11,13 @@
 
 多应用 AI 配置管理工具，同时提供 [uTools](https://u.tools/) 插件与独立桌面应用（macOS / Windows）两种形态。
 
-把十五个 AI 编程 CLI 的供应商、模型、MCP、Skill、插件与 Token 用量收进一个界面，一键切换供应商，不必再手改 TOML/YAML/JSON。
+把十四个 AI 编程 CLI 的供应商、模型、MCP、Skill、插件与 Token 用量收进一个界面，一键切换供应商，不必再手改 TOML/YAML/JSON。
 
 产品介绍、安装步骤与完整使用文档：**<https://shanelevs.github.io/AgentDeck/>**
 
 ## 功能特性
 
-- **统一应用切换** — 十五个 AI CLI + 跨 agent 的「通用配置」，各自独立配置，一键切换
+- **统一应用切换** — 十四个 AI CLI + 跨 agent 的「通用配置」，各自独立配置，一键切换
 - **API 配置管理** — 逐应用读取、保存、切换供应商配置，本工具不管理的字段原样保留（未知键往返不丢）
 - **供应商/模型主数据** — 共享的供应商与模型库（API Key AES-256-CBC 加密），支持 OpenAI Chat Completions / OpenAI Responses / Anthropic Messages / Google Generative AI 四类协议，一键下发到任意受支持的 agent
 - **本地网关** — 把选中的供应商/模型暴露在 `http://127.0.0.1:<port>`，对本机任意 agent 提供 Anthropic / OpenAI Chat / OpenAI Responses 三种协议，跨协议自动转换（含流式）；「模型映射」模式下用固定映射名（如 `pro` / `plus`）对外，每个映射名可配置最多 3 个上游模型，支持报错自动切换 / 随机调用 / 依次调用三种调配策略（报错自动切换为默认：前一个报错才用下一个，切换成功后本次网关运行期间默认使用成功的模型，网关重启后从第一个模型重新开始；在用模型的序号标绿，点击序号可手动切换，手动切换的模型报错时仍会继续向后自动切换；行内模型可拖动序号调整首选 / 降级 / 轮换顺序）；换上游只改映射，响应里的 model 也会改写成映射名（默认开，可关），所以各 agent 的使用统计显示的是映射名而不是上游真实模型名

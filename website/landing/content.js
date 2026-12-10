@@ -39,8 +39,8 @@ const zh = {
   },
   hero: {
     eyebrow: '本地配置管理器',
-    titleLines: ['一个窗口改完', '十四种 AI 编程 CLI'],
-    lead: 'Claude Code 把配置写在 settings.json，Codex 写在 config.toml，Cline 写在 providers.json。AgentDeck 直接改这些文件，重新启动 CLI 后生效。',
+    titleLines: ['一个窗口，', '改完十四种 AI 编程', 'CLI 的配置'],
+    lead: 'Claude Code 把配置写在 settings.json，Codex 写在 config.toml，Cline 写在 providers.json，格式和字段各不相同。AgentDeck 把它们收进一个窗口：Key 填一次，点一下切换，替你写进正确的文件，重启 CLI 后生效。',
     primary: { label: '下载桌面版', href: RELEASES, external: true },
     secondary: { label: '阅读文档', href: '/docs/' },
     facts: ['macOS · Windows · uTools', '数据留在本机'],
@@ -68,22 +68,22 @@ const zh = {
     agents: {
       eyebrow: '支持的应用',
       title: '十四个 CLI，一个配置入口',
-      lead: '每个应用保留自己的配置文件。支持 MCP、Skill、插件和统计的，在同一个窗口里一起管。',
+      lead: '每个应用保留自己的配置文件，AgentDeck 只改它认识的字段，其余原样写回。支持 MCP、Skill、插件和统计的，在同一个窗口里一起管。',
       legend: '供应商与模型',
-      legendNote: 'MCP · Skill · 插件 · 统计',
+      legendNote: '亮起的圆点 = 还支持 MCP · Skill · 插件 · 统计',
     },
     shapes: {
       eyebrow: '两种装法',
       title: '两种安装方式',
-      lead: '两个版本读同一个本机数据库。先装哪个都行，另一个会自动看到已有配置。',
+      lead: '两个版本读同一个本机数据库，装哪个都行，之后再装另一个，配置已经在那里。区别只在怎么打开它。',
     },
     gateway: {
       eyebrow: '本地网关',
       title: '所有 CLI 走同一个本机入口',
-      lead: '在 127.0.0.1:17877 起一个网关，把 Anthropic Messages、OpenAI Chat、Responses 三种协议互转，再按顺序下发给各个 CLI。关掉窗口也继续运行。',
+      lead: '在 127.0.0.1:17877 起一个网关，把 Anthropic Messages、OpenAI Chat、Responses 三种协议互转，再按顺序下发给各个 CLI。换上游只改网关，agent 侧的配置不用动；关掉窗口也继续运行。',
       bullets: [
         '只监听本机回环，健康检查之外的请求校验随机密钥',
-        '映射行的顺序就是下发顺序，改完自动重建托管配置',
+        '映射行的顺序就是下发顺序，改完自动重建托管配置（agent 侧配置由 AgentDeck 维护）',
         '手动编辑 agent 侧的 router 配置，会自动解除接管',
       ],
       steps: [
@@ -107,15 +107,15 @@ const zh = {
       lead: '配置和 Key 都存在这里，没有账号，也不中转模型请求。',
       path: '~/.agentdeck/',
       files: [
-        { name: 'config_claude_7f3a.json', meta: '配置' },
-        { name: 'config_codex_2b91.json', meta: '配置' },
+        { name: 'config_claude_7f3a.json', meta: 'Claude Code 配置' },
+        { name: 'config_codex_2b91.json', meta: 'Codex 配置' },
         { name: 'usage_cache_c40e.json', meta: '统计' },
         { name: 'crypto.key', meta: '加密密钥' },
       ],
       points: [
         {
           title: '数据文件',
-          desc: '配置、统计和订阅额度都写在数据目录里，直接能看、能备份。',
+          desc: '配置、统计和订阅额度都写成目录里的普通 JSON，能直接看，也能整份备份。',
         },
         {
           title: '加密密钥',
@@ -123,7 +123,7 @@ const zh = {
         },
         {
           title: '请求不中转',
-          desc: '模型请求由各 CLI 自己发出；订阅额度只连对应服务的官方域名。',
+          desc: '模型请求由各 CLI 自己发出，AgentDeck 不中转；订阅额度只连对应服务的官方域名。',
         },
       ],
       note: 'uTools 版和桌面版读同一个本机数据库。跨设备同步只传可移植的配置，凭据在同步前清空。',
@@ -194,8 +194,8 @@ const en = {
   },
   hero: {
     eyebrow: 'Local config manager',
-    titleLines: ['Fourteen AI coding CLIs,', 'one config window'],
-    lead: 'Claude Code keeps its settings in settings.json, Codex in config.toml, Cline in providers.json. AgentDeck edits those files; the next CLI start picks the change up.',
+    titleLines: ['One window to edit', 'the config of', 'fourteen AI CLIs'],
+    lead: 'Claude Code keeps its settings in settings.json, Codex in config.toml, Cline in providers.json — different formats, different fields. AgentDeck puts them in one window: enter a key once, click to switch, and it writes the right values into the right file. Restart the CLI to pick it up.',
     primary: { label: 'Download for desktop', href: RELEASES, external: true },
     secondary: { label: 'Read the docs', href: '/en/docs/' },
     facts: ['macOS · Windows · uTools', 'Data stays local'],
@@ -223,22 +223,22 @@ const en = {
     agents: {
       eyebrow: 'Supported apps',
       title: 'Fourteen CLIs, one place to edit them',
-      lead: 'Each app keeps its own config files. Where an app supports MCP, skills, plugins or usage, it is managed in the same window.',
+      lead: 'Each app keeps its own config files. AgentDeck only touches the fields it knows and writes the rest back untouched. Where an app supports MCP, skills, plugins or usage, it is managed in the same window.',
       legend: 'Providers and models',
-      legendNote: 'MCP · Skill · Plugin · Usage',
+      legendNote: 'A lit dot = it also supports MCP · Skill · Plugin · Usage',
     },
     shapes: {
       eyebrow: 'Two ways to install',
       title: 'Two ways to install',
-      lead: 'Both read the same local database. Install one first, add the other later, and the config is already there.',
+      lead: 'Both read the same local database. Install one first, add the other later, and the config is already there. The only difference is how you open it.',
     },
     gateway: {
       eyebrow: 'Local gateway',
       title: 'Every CLI through one local entry',
-      lead: 'A gateway on 127.0.0.1:17877 converts between Anthropic Messages, OpenAI Chat and Responses, then hands requests to each CLI in order. It keeps running when the window closes.',
+      lead: 'A gateway on 127.0.0.1:17877 converts between Anthropic Messages, OpenAI Chat and Responses, then hands requests to each CLI in order. Changing upstream means editing the gateway only; the agent config stays put, and the gateway keeps running when the window closes.',
       bullets: [
         'Binds to loopback only; requests carry a random key the app issues',
-        'Mapping rows run in order; saved changes rebuild managed config',
+        'Mapping rows run in order; saved changes rebuild managed config (the agent side is maintained by AgentDeck)',
         'Editing the router on the agent side releases the takeover',
       ],
       steps: [
@@ -262,15 +262,15 @@ const en = {
       lead: 'Config and keys live here. No account, and no relay for model requests.',
       path: '~/.agentdeck/',
       files: [
-        { name: 'config_claude_7f3a.json', meta: 'Config' },
-        { name: 'config_codex_2b91.json', meta: 'Config' },
+        { name: 'config_claude_7f3a.json', meta: 'Claude Code config' },
+        { name: 'config_codex_2b91.json', meta: 'Codex config' },
         { name: 'usage_cache_c40e.json', meta: 'Usage' },
         { name: 'crypto.key', meta: 'Encryption key' },
       ],
       points: [
         {
           title: 'Data files',
-          desc: 'Config, usage and quota live in the data folder, readable and easy to back up.',
+          desc: 'Config, usage and quota are plain JSON files in the folder: readable, and easy to back up as a whole.',
         },
         {
           title: 'Encrypted keys',
@@ -278,7 +278,7 @@ const en = {
         },
         {
           title: 'Requests are not relayed',
-          desc: 'Each CLI sends its own model requests. Quota checks go straight to the service.',
+          desc: 'Each CLI sends its own model requests; AgentDeck does not relay them. Quota checks go straight to the service.',
         },
       ],
       note: 'The uTools and desktop builds read one local database. Device sync carries portable config only, with credentials cleared first.',

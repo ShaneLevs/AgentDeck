@@ -11,13 +11,13 @@
 
 A multi-app AI configuration manager, shipped as both a [uTools](https://u.tools/) plugin and a standalone desktop app (macOS / Windows).
 
-It gives fifteen AI coding CLIs a single place to manage API providers, models, MCP servers, skills, plugins and token usage — and lets you switch between providers in one click instead of hand-editing TOML/YAML/JSON.
+It gives fourteen AI coding CLIs a single place to manage API providers, models, MCP servers, skills, plugins and token usage — and lets you switch between providers in one click instead of hand-editing TOML/YAML/JSON.
 
 Product page, install steps and the full documentation: **<https://shanelevs.github.io/AgentDeck/en/>**
 
 ## Features
 
-- **Unified app switcher** — fifteen AI CLIs plus a cross-agent "Common Config", each with independent, switchable API configurations
+- **Unified app switcher** — fourteen AI CLIs plus a cross-agent "Common Config", each with independent, switchable API configurations
 - **API config management** — read, save and switch provider configs per app, preserving every field the tool does not manage (unknown keys round-trip untouched)
 - **Provider/model master data** — a shared provider and model database (AES-256-CBC encrypted keys with a machine-local key file) supporting OpenAI Chat Completions, OpenAI Responses, Anthropic Messages and Google Generative AI; dispatch it into any supported agent with one click
 - **Local gateway** — expose selected providers/models at `http://127.0.0.1:<port>` and speak Anthropic, OpenAI Chat or OpenAI Responses to any local agent, with automatic cross-protocol conversion including streaming. Model mapping mode exposes fixed aliases (such as `pro` / `plus`); each alias can point to up to 3 upstream models with first-only, failover, random, or round-robin dispatch (a successful failover model stays the default for the rest of this gateway run and resets on gateway restart), and responses rewrite the model to the alias (on by default) so each agent's usage stats show the alias instead of the real upstream model name
