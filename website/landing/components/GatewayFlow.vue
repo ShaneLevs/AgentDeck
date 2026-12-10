@@ -1,7 +1,9 @@
 <script setup>
 /**
- * 本地网关的静态示意：左侧是三个 CLI，中间是网关节点，右侧是上游服务。
- * 连线上的小点是纯装饰（循环 3s），减少动态效果时停住。
+ * 本地网关的静态示意：左侧三个 CLI，中间网关，右侧上游服务。
+ *
+ * 版式是「排版式连线」而不是发光卡片：只有 1px 细线、mono 端口和一处强调色，
+ * 不使用投影、发光或虚线框——那类装饰会让整块看起来像自动生成的示意图。
  */
 import { withBase } from 'vitepress'
 import AgentIcon from './AgentIcon.vue'
@@ -15,208 +17,206 @@ const asset = (path) => withBase('/' + path)
 </script>
 
 <template>
-  <div class="flow" role="img" :aria-label="`${diagram.label}: ${diagram.clients.join(', ')} → ${diagram.node.name} → ${diagram.upstreams.join(', ')}`">
-    <p class="flow__label">{{ diagram.label }}</p>
+  <figure
+    class="flow"
+    role="img"
+    :aria-label="`${diagram.label}: ${diagram.clients.join(', ')} → ${diagram.node.name} → ${diagram.upstreams.join(', ')}`"
+  >
+    <figcaption class="flow__cap">
+      <span class="flow__label">{{ diagram.label }}</span>
+      <code class="flow__addr">{{ diagram.node.port }}</code>
+    </figcaption>
 
-    <div class="flow__grid">
-      <div class="flow__col flow__col--clients">
-        <div v-for="name in diagram.clients" :key="name" class="flow__chip">
+    <div class="flow__body">
+      <ul class="flow__list">
+        <li v-for="name in diagram.clients" :key="name">
           <AgentIcon
             v-if="icons[name]"
             class="flow__icon"
             :src="asset(icons[name])"
-            :size="20"
+            :size="18"
             :alt="name"
           />
           <span>{{ name }}</span>
-        </div>
+        </li>
+      </ul>
+
+      <span class="flow__link" aria-hidden="true" />
+
+      <div class="flow__hub">
+        <img
+          class="flow__logo"
+          :src="asset('icons/logo.svg')"
+          alt=""
+          width="24"
+          height="24"
+          loading="lazy"
+          decoding="async"
+        />
+        <span class="flow__name">{{ diagram.node.name }}</span>
+        <span class="flow__protocols">{{ diagram.protocols.join(' · ') }}</span>
       </div>
 
-      <div class="flow__pipes" aria-hidden="true">
-        <span v-for="n in diagram.clients.length" :key="'l' + n" class="flow__pipe"><i /></span>
-      </div>
+      <span class="flow__link" aria-hidden="true" />
 
-      <div class="flow__node">
-        <img class="flow__logo" :src="asset('icons/logo.svg')" alt="" width="34" height="34" loading="lazy" decoding="async" />
-        <span class="flow__node-name">{{ diagram.node.name }}</span>
-        <code class="flow__port">{{ diagram.node.port }}</code>
-        <span class="flow__protocols">
-          <span v-for="p in diagram.protocols" :key="p">{{ p }}</span>
-        </span>
-      </div>
-
-      <div class="flow__pipes" aria-hidden="true">
-        <span v-for="n in diagram.upstreams.length" :key="'r' + n" class="flow__pipe"><i /></span>
-      </div>
-
-      <div class="flow__col flow__col--upstreams">
-        <div v-for="name in diagram.upstreams" :key="name" class="flow__chip flow__chip--up">
-          <span>{{ name }}</span>
-        </div>
-      </div>
+      <ul class="flow__list flow__list--out">
+        <li v-for="name in diagram.upstreams" :key="name">{{ name }}</li>
+      </ul>
     </div>
-  </div>
+  </figure>
 </template>
 
 <style scoped>
 .flow {
-  --flow-line: rgba(255, 255, 255, 0.24);
+  --flow-line: var(--band-line);
+  --flow-line-2: var(--band-line-2);
+  --flow-ink: var(--band-ink);
+  --flow-ink-2: var(--band-ink-2);
+  --flow-ink-3: var(--band-ink-3);
+  --flow-accent: var(--band-accent);
   width: 100%;
+  margin: 0;
+}
+
+.flow__cap {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--flow-line);
 }
 
 .flow__label {
-  margin: 0 0 20px;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.02em;
-  color: rgba(255, 255, 255, 0.52);
+  letter-spacing: 0.01em;
+  color: var(--flow-ink-3);
 }
 
-.flow__grid {
+.flow__addr {
+  font-family: var(--ad-font-mono);
+  font-size: 12px;
+  color: var(--flow-ink-2);
+}
+
+.flow__body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 56px auto 56px minmax(0, 1fr);
+  grid-template-columns: auto 48px auto 48px auto;
   align-items: center;
+  justify-content: space-between;
   gap: 0;
-  width: 100%;
+  padding: 4px 0;
 }
 
-.flow__col {
+.flow__list {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.flow__chip {
+.flow__list li {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 11px 14px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.07);
-  color: #f2f4f8;
-  font-size: 14px;
-  font-weight: 500;
+  padding: 10px 0;
   white-space: nowrap;
+  border-bottom: 1px solid var(--flow-line);
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--flow-ink);
 }
 
-.flow__chip--up {
+.flow__list li:last-child {
+  border-bottom: 0;
+}
+
+.flow__list--out li {
   justify-content: flex-end;
-  background: transparent;
-  border-style: dashed;
-  color: #c4c8d1;
+  color: var(--flow-ink-2);
 }
 
 .flow__icon {
   flex: none;
-  border-radius: 6px;
-  overflow: hidden;
+  border-radius: 5px;
 }
 
-.flow__pipes {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  justify-content: space-around;
-  height: 100%;
-}
-
-.flow__pipe {
+/* 连线：一条 1px 细线 + 端点箭头，不做发光或虚线 */
+.flow__link {
   position: relative;
-  display: block;
   height: 1px;
-  margin: 25px 0;
-  background: var(--flow-line);
-  overflow: hidden;
+  background: var(--flow-line-2);
 }
 
-.flow__pipe i {
+.flow__link::after {
+  content: '';
   position: absolute;
-  top: -1.5px;
-  left: 0;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: #7aa7ff;
-  box-shadow: 0 0 8px 1px rgba(122, 167, 255, 0.7);
-  animation: flowPulse 3s linear infinite;
+  top: -3px;
+  right: 0;
+  width: 7px;
+  height: 7px;
+  border-top: 1px solid var(--flow-line-2);
+  border-right: 1px solid var(--flow-line-2);
+  transform: rotate(45deg);
 }
 
-.flow__pipe:nth-child(2) i { animation-delay: 1s; }
-.flow__pipe:nth-child(3) i { animation-delay: 2s; }
-
-@keyframes flowPulse {
-  from { transform: translateX(-6px); }
-  to { transform: translateX(60px); }
-}
-
-.flow__node {
+.flow__hub {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 7px;
-  padding: 24px 26px;
-  border-radius: 14px;
-  background: rgba(122, 167, 255, 0.12);
-  border: 1px solid rgba(122, 167, 255, 0.36);
-  box-shadow: 0 0 60px -18px rgba(122, 167, 255, 0.55);
+  gap: 6px;
+  padding: 0 8px;
   text-align: center;
-  white-space: nowrap;
 }
 
 .flow__logo {
   display: block;
-  width: 34px;
-  height: 34px;
+  width: 24px;
+  height: 24px;
 }
 
-.flow__node-name {
+.flow__name {
   font-size: 15px;
   font-weight: 600;
-  color: #f5f7fb;
-}
-
-.flow__port {
-  font-family: var(--ad-font-mono);
-  font-size: 11.5px;
-  color: #a8bde2;
+  letter-spacing: -0.01em;
+  color: var(--flow-ink);
 }
 
 .flow__protocols {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
-  margin-top: 8px;
-  max-width: 230px;
-}
-.flow__protocols span {
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  font-size: 10.5px;
-  color: #b9c6de;
+  max-width: 240px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--flow-ink-3);
 }
 
 @media (max-width: 860px) {
-  .flow__grid {
+  .flow__body {
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-    justify-items: center;
+    justify-items: stretch;
+    gap: 0;
   }
-  .flow__col {
-    flex-direction: row;
-    flex-wrap: wrap;
+  .flow__list li {
     justify-content: center;
-    gap: 8px;
   }
-  .flow__pipes { display: none; }
-  .flow__node { order: -1; }
-  .flow__label { text-align: center; }
-  .flow__chip--up { background: rgba(255, 255, 255, 0.07); border-style: solid; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .flow__pipe i { animation: none; left: 50%; transform: translateX(-50%); }
+  .flow__list--out li {
+    justify-content: center;
+  }
+  .flow__link {
+    width: 1px;
+    height: 28px;
+    justify-self: center;
+    background: var(--flow-line-2);
+  }
+  .flow__link::after {
+    top: auto;
+    bottom: 0;
+    right: -3px;
+    transform: rotate(135deg);
+  }
+  .flow__hub {
+    padding: 16px 0;
+  }
 }
 </style>

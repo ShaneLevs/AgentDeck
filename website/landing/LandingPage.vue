@@ -98,7 +98,12 @@ const connectorIcons = { 'Claude Code': 'icons/icon-claude.svg', Codex: 'icons/i
               :href="docsHref"
               :aria-label="`${agent.name}: ${capNames(agent)}`"
             >
-              <AgentIcon class="ad-agent__icon" :src="asset(agent.icon)" :alt="agent.name" />
+              <AgentIcon
+                class="ad-agent__icon"
+                :src="asset(agent.icon)"
+                :scale="agent.scale || 1"
+                :alt="agent.name"
+              />
               <span class="ad-agent__name">{{ agent.name }}</span>
               <span class="ad-agent__caps" aria-hidden="true">
                 <i v-for="k in caps" :key="k" :class="{ 'is-on': agent[k] }" />
@@ -516,13 +521,21 @@ const connectorIcons = { 'Claude Code': 'icons/icon-claude.svg', Codex: 'icons/i
   background: var(--ad-surface-2);
 }
 .ad-sec--dark {
-  background: var(--ad-dark);
-  color: var(--ad-dark-ink);
+  --band-ink: #f4f5f7;
+  --band-ink-2: rgba(244, 245, 247, 0.7);
+  --band-ink-3: rgba(244, 245, 247, 0.46);
+  --band-line: rgba(255, 255, 255, 0.1);
+  --band-line-2: rgba(255, 255, 255, 0.22);
+  --band-accent: #8fa9ff;
+  background: var(--ad-band);
+  color: var(--band-ink);
 }
 
 .ad-agents {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
+  /* 名字在窄栏会折成两行：行高统一，卡片才不会被内容撑成高低不齐 */
+  grid-auto-rows: 1fr;
   gap: 16px;
   margin: 0;
   padding: 0;
@@ -532,8 +545,9 @@ const connectorIcons = { 'Claude Code': 'icons/icon-claude.svg', Codex: 'icons/i
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 18px 12px 16px;
+  gap: 12px;
+  height: 100%;
+  padding: 20px 10px 16px;
   border: 1px solid var(--ad-line);
   border-radius: 12px;
   background: var(--ad-surface);
@@ -547,9 +561,9 @@ const connectorIcons = { 'Claude Code': 'icons/icon-claude.svg', Codex: 'icons/i
   box-shadow: 0 10px 24px -18px rgba(20, 21, 26, 0.4);
 }
 .ad-agent__icon {
-  width: 46px;
-  height: 46px;
-  border-radius: 11px;
+  --agent-icon-size: 64px;
+  flex: none;
+  border-radius: 12px;
   border: 1px solid var(--ad-line);
   transition: transform 180ms ease;
 }
@@ -810,17 +824,21 @@ const connectorIcons = { 'Claude Code': 'icons/icon-claude.svg', Codex: 'icons/i
   gap: 24px;
 }
 .ad-gateway .ad-eyebrow {
-  color: rgba(255, 255, 255, 0.62);
+  color: var(--band-ink-3);
+}
+.ad-gateway .ad-eyebrow::before {
+  background: var(--band-accent);
 }
 .ad-gateway .ad-head__title {
-  color: #f5f7fb;
+  color: var(--band-ink);
 }
 .ad-gateway__lead {
   max-width: 520px;
   margin: 16px 0 0;
   font-size: 16.5px;
   line-height: 1.65;
-  color: rgba(255, 255, 255, 0.72);
+  color: var(--band-ink-2);
+  text-wrap: pretty;
 }
 .ad-gateway__list {
   display: grid;
@@ -834,7 +852,8 @@ const connectorIcons = { 'Claude Code': 'icons/icon-claude.svg', Codex: 'icons/i
   padding-left: 0;
   font-size: 14.5px;
   line-height: 1.55;
-  color: rgba(255, 255, 255, 0.78);
+  color: var(--band-ink-2);
+  text-wrap: pretty;
 }
 .ad-gateway__list li::before {
   content: '';
@@ -844,7 +863,7 @@ const connectorIcons = { 'Claude Code': 'icons/icon-claude.svg', Codex: 'icons/i
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #5ab9fc;
+  background: var(--band-accent);
 }
 
 .ad-life {
@@ -857,34 +876,34 @@ const connectorIcons = { 'Claude Code': 'icons/icon-claude.svg', Codex: 'icons/i
 }
 .ad-life__item {
   padding-top: 18px;
-  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  border-top: 1px solid var(--band-line);
 }
 .ad-life__n {
   display: block;
   font-family: var(--ad-font-mono);
   font-size: 12px;
-  color: #7aa7ff;
+  color: var(--band-accent);
 }
 .ad-life__title {
   margin: 8px 0 0;
   font-size: 16px;
   font-weight: 600;
-  color: #f5f7fb;
+  color: var(--band-ink);
 }
 .ad-life__desc {
   margin: 4px 0 0;
   font-size: 13.5px;
   line-height: 1.55;
-  color: rgba(255, 255, 255, 0.66);
+  color: var(--band-ink-3);
 }
 .ad-gateway__more {
   margin: 0;
 }
 .ad-gateway__more a {
-  color: #9fc4ff;
+  color: var(--band-accent);
 }
 .ad-gateway__more a:hover {
-  border-bottom-color: #9fc4ff;
+  border-bottom-color: var(--band-accent);
 }
 
 /* ---------- 数据与隐私 ---------- */
@@ -1203,6 +1222,9 @@ const connectorIcons = { 'Claude Code': 'icons/icon-claude.svg', Codex: 'icons/i
 }
 
 @media (max-width: 600px) {
+  .ad-agent__icon {
+    --agent-icon-size: 56px;
+  }
   .ad-life {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -4,7 +4,7 @@
  * 颜色：中性灰做界面，单一强调色 #1a5ce0 只用于按钮、链接与焦点；
  * 只有 logo 保留整条彩虹色。实测对比度（WCAG AA）：
  * 正文 #14151a / #ffffff 16.9:1，#4a4b52 8.7:1，次要文字 #6e6e73 5.1:1，
- * 强调色 5.75:1；暗色依次为 15.4 / 8.8 / 5.3 / 3.0。
+ * 强调色 5.75:1；暗色依次为 15.8 / 9.1 / 5.3 / 8.6。
  *
  * 只覆盖 VitePress 变量与落地页自己的 --ad-* 令牌，不写死组件结构。
  */
@@ -21,6 +21,8 @@
   --ad-accent: #1a5ce0;
   --ad-dark: #121318;
   --ad-dark-ink: #f5f7fb;
+  /* 本地网关那一段固定深底：不跟主题切换，单独一组令牌，避免半透明色散落在各处 */
+  --ad-band: #16171c;
   --ad-gut: clamp(20px, 5vw, 80px);
   --ad-font-display: 'Epilogue', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue',
     'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
@@ -47,30 +49,31 @@
 }
 
 .dark {
-  --ad-text-1: #f4f4f2;
-  --ad-text-2: #b9b9c0;
-  --ad-text-3: #8e8e93;
-  --ad-surface: #1b1b1f;
-  --ad-surface-2: #141418;
-  --ad-line: #2e2e34;
-  --ad-line-strong: #4a4a52;
-  --ad-accent: #7aa7ff;
+  --ad-text-1: #f3f4f6;
+  --ad-text-2: #b9bbc4;
+  --ad-text-3: #8b8d97;
+  --ad-surface: #1f2028;
+  --ad-surface-2: #14151a;
+  --ad-line: #2e3038;
+  --ad-line-strong: #464852;
+  --ad-accent: #9cb4ff;
   --ad-dark: #0b0c0f;
   --ad-dark-ink: #f5f7fb;
+  --ad-band: #15161a;
 
-  --vp-c-brand-1: #7aa7ff;
-  --vp-c-brand-2: #9cbcff;
-  --vp-c-brand-3: #5b8cff;
-  --vp-c-brand-soft: rgba(122, 167, 255, 0.14);
+  --vp-c-brand-1: #9cb4ff;
+  --vp-c-brand-2: #b7c8ff;
+  --vp-c-brand-3: #7b9bff;
+  --vp-c-brand-soft: rgba(156, 180, 255, 0.14);
 
-  --vp-c-bg: #1b1b1f;
-  --vp-c-bg-alt: #0f0f12;
-  --vp-c-bg-soft: #202027;
+  --vp-c-bg: #191a20;
+  --vp-c-bg-alt: #131419;
+  --vp-c-bg-soft: #202128;
 
-  --vp-c-text-1: #f4f4f2;
-  --vp-c-text-2: #b9b9c0;
-  --vp-c-text-3: #8e8e93;
-  --vp-c-divider: #2e2e34;
+  --vp-c-text-1: #f3f4f6;
+  --vp-c-text-2: #b9bbc4;
+  --vp-c-text-3: #8b8d97;
+  --vp-c-divider: #2e3038;
 }
 
 /* 导航栏 logo 与标题对齐 */
@@ -227,7 +230,7 @@ body:has(.ad-landing) .VPContent {
 }
 
 .dark .ad-btn--primary:hover {
-  background: #9cbcff;
+  background: #b7c8ff;
 }
 
 @media (prefers-reduced-motion: reduce) {

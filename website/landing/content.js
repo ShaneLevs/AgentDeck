@@ -6,21 +6,26 @@
  * 图标路径不带 base，由调用方用 withBase 拼接。
  */
 
+/**
+ * `scale` 是光学尺寸补偿：各 SVG 的 viewBox 与内边距不一致（Kimi 是 140×95 的宽图，
+ * Command Code 几乎满版），直接按 80% 填充会显得大小不一。数值按「墨迹最长边 ≈ 图标框
+ * 62%」归一化得出（icon-*.svg 逐张测量 alpha 包围盒），组件只负责套用。
+ */
 export const agents = [
-  { id: 'claude', name: 'Claude Code', icon: 'icons/icon-claude.svg', mcp: true, skill: true, plugin: true, usage: true },
-  { id: 'pi', name: 'Pi Agent', icon: 'icons/icon-pi.svg', mcp: true, skill: true, plugin: true, usage: true },
-  { id: 'opencode', name: 'OpenCode', icon: 'icons/icon-opencode.svg', mcp: true, skill: true, plugin: true, usage: true },
-  { id: 'codex', name: 'Codex', icon: 'icons/icon-codex.svg', mcp: false, skill: false, plugin: false, usage: true },
-  { id: 'dsh', name: 'DSH', icon: 'icons/icon-dsh.svg', mcp: false, skill: false, plugin: false, usage: true },
-  { id: 'grok', name: 'Grok Build', icon: 'icons/icon-grok.svg', mcp: true, skill: true, plugin: false, usage: true },
-  { id: 'cline', name: 'Cline', icon: 'icons/icon-cline.svg', mcp: true, skill: true, plugin: false, usage: true },
-  { id: 'commandcode', name: 'Command Code', icon: 'icons/icon-commandcode.svg', mcp: true, skill: true, plugin: false, usage: true },
-  { id: 'omp', name: 'omp', icon: 'icons/icon-omp.svg', mcp: false, skill: false, plugin: false, usage: true },
-  { id: 'kimi', name: 'Kimi Code', icon: 'icons/icon-kimi.svg', mcp: false, skill: false, plugin: false, usage: true },
-  { id: 'minimax', name: 'MiniMax Code', icon: 'icons/icon-minimax.svg', mcp: false, skill: false, plugin: false, usage: true },
-  { id: 'qoder', name: 'Qoder', icon: 'icons/icon-qoder.svg', mcp: false, skill: false, plugin: false, usage: false },
-  { id: 'zcode', name: 'ZCode', icon: 'icons/icon-zcode.svg', mcp: false, skill: false, plugin: false, usage: true },
-  { id: 'hermes', name: 'Hermes', icon: 'icons/icon-hermes.svg', mcp: false, skill: false, plugin: false, usage: false },
+  { id: 'claude', name: 'Claude Code', icon: 'icons/icon-claude.svg', scale: 0.96, mcp: true, skill: true, plugin: true, usage: true },
+  { id: 'pi', name: 'Pi Agent', icon: 'icons/icon-pi.svg', scale: 1, mcp: true, skill: true, plugin: true, usage: true },
+  { id: 'opencode', name: 'OpenCode', icon: 'icons/icon-opencode.svg', scale: 0.99, mcp: true, skill: true, plugin: true, usage: true },
+  { id: 'codex', name: 'Codex', icon: 'icons/icon-codex.svg', scale: 1.03, mcp: false, skill: false, plugin: false, usage: true },
+  { id: 'dsh', name: 'DSH', icon: 'icons/icon-dsh.svg', scale: 0.91, mcp: false, skill: false, plugin: false, usage: true },
+  { id: 'grok', name: 'Grok Build', icon: 'icons/icon-grok.svg', scale: 0.78, mcp: true, skill: true, plugin: false, usage: true },
+  { id: 'cline', name: 'Cline', icon: 'icons/icon-cline.svg', scale: 0.97, mcp: true, skill: true, plugin: false, usage: true },
+  { id: 'commandcode', name: 'Command Code', icon: 'icons/icon-commandcode.svg', scale: 0.78, mcp: true, skill: true, plugin: false, usage: true },
+  { id: 'omp', name: 'omp', icon: 'icons/icon-omp.svg', scale: 1.24, mcp: false, skill: false, plugin: false, usage: true },
+  { id: 'kimi', name: 'Kimi Code', icon: 'icons/icon-kimi.svg', scale: 0.84, mcp: false, skill: false, plugin: false, usage: true },
+  { id: 'minimax', name: 'MiniMax Code', icon: 'icons/icon-minimax.svg', scale: 0.78, mcp: false, skill: false, plugin: false, usage: true },
+  { id: 'qoder', name: 'Qoder', icon: 'icons/icon-qoder.svg', scale: 0.91, mcp: false, skill: false, plugin: false, usage: false },
+  { id: 'zcode', name: 'ZCode', icon: 'icons/icon-zcode.svg', scale: 0.92, mcp: false, skill: false, plugin: false, usage: true },
+  { id: 'hermes', name: 'Hermes', icon: 'icons/icon-hermes.svg', scale: 0.91, mcp: false, skill: false, plugin: false, usage: false },
 ]
 
 export const capabilityKeys = ['config', 'mcp', 'skill', 'plugin', 'usage']
