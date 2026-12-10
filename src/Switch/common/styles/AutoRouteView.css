@@ -89,7 +89,7 @@
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
-/* 当前在用模型（仅「只使用第一个」「报错自动切换」两个策略）：与全局绿勾选态同色
+/* 当前在用模型（failover 默认策略）：与全局绿勾选态同色
    （主题把 --td-brand-color 改成了灰阶，这里直接用 success 绿） */
 .autoroute-mapping-model-index.is-active {
   background: var(--td-success-color);
@@ -103,6 +103,9 @@
   touch-action: none;
   outline: none;
 }
+/* failover 下点序号手动切换在用模型；拖动仍然可用，标题里同时说明两种操作 */
+.autoroute-mapping-model-index.is-switchable,
+.autoroute-mapping-model-index.is-switchable:active { cursor: pointer; }
 .autoroute-mapping-model-index.is-sortable:hover { filter: brightness(0.94); }
 .autoroute-mapping-model-index.is-sortable:active { cursor: grabbing; }
 .autoroute-mapping-model-index.is-sortable:focus-visible { box-shadow: 0 0 0 2px var(--td-success-color-3); }

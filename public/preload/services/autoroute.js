@@ -48,9 +48,10 @@ const TAKEOVER_APP_IDS = [
 ];
 const MAX_MAPPINGS = 10; // 模型映射上限：固定模型名写给 agent，换上游只需在此改映射
 const MAX_MODELS_PER_MAPPING = 3; // 一个映射名最多关联 3 个模型：主用 + 最多两个备选/轮换
-// 多模型调配策略：first 只用第一个；failover 按顺序失败切换；random 每次随机一个；round-robin 依次轮换
-const MAPPING_STRATEGIES = ["first", "failover", "random", "round-robin"];
-const DEFAULT_MAPPING_STRATEGY = "first";
+// 多模型调配策略：failover 按顺序失败切换（默认）；random 每次随机一个；round-robin 依次轮换。
+// 多模型映射不再提供「只使用第一个」：只用一个模型时直接把行内目标留一个即可，多模型一律允许报错切换。
+const MAPPING_STRATEGIES = ["failover", "random", "round-robin"];
+const DEFAULT_MAPPING_STRATEGY = "failover";
 const SOURCE_OF_API = { "anthropic-messages": "anthropic", "openai-completions": "chat", "openai-responses": "responses" };
 
 // 下发给 agent 的随机 key：所有消耗供应商额度的请求都必须携带它。
@@ -201,10 +202,13 @@ const readAutoRouteConfig = () => {
   } catch (e) {
     /* ignore */
   }
-  // 旧映射行（无 models 数组、只有顶层 provider + modelId）迁移一次并落库
+  // 旧映射行（无 models 数组、只有顶层 provider + modelId）迁移一次并落库；
+  // 「只使用第一个」已从多模型策略里移除，旧值统一迁移成 failover 并写回。
   const rawMappings = Array.isArray(data.mappings) ? data.mappings : [];
-  if (rawMappings.some((m) => m && typeof m === "object" && !Array.isArray(m.models)
-    && (typeof m.provider === "string" || typeof m.modelId === "string"))) {
+  if (rawMappings.some((m) => m && typeof m === "object" && (
+    (!Array.isArray(m.models) && (typeof m.provider === "string" || typeof m.modelId === "string"))
+    || m.strategy === "first"
+  ))) {
     needsPersist = true;
   }
   const config = sanitizeConfig({ ...DEFAULT_CONFIG, ...data });
@@ -432,9 +436,9 @@ const getAutoRouteStatus = () => ({
   // 历史统计（按本地日期聚合）：today 今日、month 本月、total 累积、since 最早一天。
   // 网关页与托盘共用「本次 / 今日 / 本月 / 累积」四个口径。
   history: getHistorySummary(),
-  // 映射多模型的「当前在用」：只有 first（恒为第 1 个，页面自行推算）与 failover 有意义，
-  // random / round-robin 每次请求都换，不做标注。这里只暴露 failover 记住的切换结果（进程内、
-  // 网关重启即清空）；Map 必须转成数组，桌面版要过 /rpc 的 JSON 往返。
+  // 映射多模型的「当前在用」：failover（默认策略）会记住自动切换或用户手动点选的结果；
+  // random / round-robin 每次请求都换，不做标注。这里暴露进程内的当前模型（网关重启即清空）；
+  // Map 必须转成数组，桌面版要过 /rpc 的 JSON 往返。
   mappingActive: [...mappingFailoverActive].map(([alias, active]) => ({ alias, provider: active.provider, modelId: active.modelId })),
 });
 
@@ -513,10 +517,10 @@ const resolveRoute = (enabled, requested, config, mappingList) => {
   return null;
 };
 
-// 映射行的多模型调配：first 只用第一个；failover 从当前默认模型开始按顺序尝试；
-// random 每次随机选一个；round-robin 用进程内游标依次轮换（网关重启后从头开始）。
-// failover 成功切到后面的模型后，本次网关运行期间记住它：后续请求从该模型开始，
-// 直到网关重新启动（进程级状态，不落库）。游标/当前模型都按映射名保存。
+// 映射行的多模型调配：failover 从当前默认模型开始按顺序尝试；random 每次随机选一个；
+// round-robin 用进程内游标依次轮换（网关重启后从头开始）。
+// failover 是默认策略：自动切换成功或用户手动点选后，本次网关运行期间记住当前模型，
+// 后续请求从该模型开始，直到网关重新启动（进程级状态，不落库）。游标/当前模型都按映射名保存。
 const mappingRoundRobinCursors = new Map();
 const mappingFailoverActive = new Map(); // alias -> { provider, modelId }
 const resetMappingStrategyState = () => {
@@ -526,11 +530,35 @@ const resetMappingStrategyState = () => {
 const rememberFailoverActive = (alias, provider, model) => {
   if (alias && provider && model) mappingFailoverActive.set(alias, { provider: provider.name, modelId: model.id });
 };
+// 手动切换：把用户点选的模型设为该映射的当前在用模型。下一次请求从它开始，
+// 它报错时 selectMappingCandidates 仍会按行内顺序继续向后尝试（与自动切换同一条降级链）。
+const setMappingActive = (alias, providerName, modelId) => {
+  if (!serverState.server) throw new Error(t("serviceAgent.autoroute.mappingNotRunning"));
+  const config = readAutoRouteConfig();
+  if (config.mode !== "mapping") throw new Error(t("serviceAgent.autoroute.mappingNotRunning"));
+  const mapping = resolveAutoRouteMappings(config).find((item) => item.alias === alias);
+  if (!mapping) throw new Error(t("serviceAgent.autoroute.mappingNotFound", { alias }));
+  if (mapping.strategy !== "failover") {
+    throw new Error(t("serviceAgent.autoroute.mappingStrategyInvalid"));
+  }
+  const target = mapping.models.find(({ provider, model }) => provider.name === providerName && model.id === modelId);
+  if (!target) throw new Error(t("serviceAgent.autoroute.mappingTargetInvalid"));
+  mappingFailoverActive.set(alias, { provider: providerName, modelId });
+  return getAutoRouteStatus();
+};
 const selectMappingCandidates = (mapping) => {
   const models = mapping.models || [];
   if (!models.length) return [];
   switch (mapping.strategy) {
-    case "failover": {
+    case "random":
+      return [models[Math.floor(Math.random() * models.length)]];
+    case "round-robin": {
+      const cursor = mappingRoundRobinCursors.get(mapping.alias) || 0;
+      mappingRoundRobinCursors.set(mapping.alias, (cursor + 1) % models.length);
+      return [models[cursor % models.length]];
+    }
+    case "failover":
+    default: {
       const active = mappingFailoverActive.get(mapping.alias);
       if (!active) return models;
       const index = models.findIndex(({ provider, model }) =>
@@ -543,15 +571,6 @@ const selectMappingCandidates = (mapping) => {
       // 当前模型排到首位，其余按原顺序接在后面（失败时仍可继续向后切换）
       return [...models.slice(index), ...models.slice(0, index)];
     }
-    case "random":
-      return [models[Math.floor(Math.random() * models.length)]];
-    case "round-robin": {
-      const cursor = mappingRoundRobinCursors.get(mapping.alias) || 0;
-      mappingRoundRobinCursors.set(mapping.alias, (cursor + 1) % models.length);
-      return [models[cursor % models.length]];
-    }
-    default:
-      return [models[0]];
   }
 };
 
@@ -1391,6 +1410,7 @@ module.exports = {
   stopAutoRoute,
   startAutoRouteIfEnabled,
   setAutoRouteEnabled,
+  setAutoRouteMappingActive: setMappingActive,
   getAutoRouteStatus,
   TAKEOVER_APP_IDS,
 };

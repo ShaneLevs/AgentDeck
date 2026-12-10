@@ -471,6 +471,8 @@ window.services = {
   startAutoRoute: autoroute.startAutoRoute,
   stopAutoRoute: autoroute.stopAutoRoute,
   setAutoRouteEnabled: autoroute.setAutoRouteEnabled,
+  // 手动切换某映射当前在用的模型（仅 failover）：下次请求从该模型开始，报错仍继续向后自动切换
+  setAutoRouteMappingActive: autoroute.setAutoRouteMappingActive,
   getAutoRouteStatus: autoroute.getAutoRouteStatus,
   dispatchAutoRoute: dispatch.dispatchAutoRoute,
   // 立即执行排队中的托管同步（写配置后只排队，页面需要结果 / 下发前要清空队列）

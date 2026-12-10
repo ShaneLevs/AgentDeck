@@ -16,7 +16,7 @@ import BrandMark from "../../components/BrandMark.vue";
 import { modelBrandFromName } from "../../utils/modelBrands";
 import { usePageRefresh } from "../../composables/usePageRefresh";
 import { useUnitFormat } from "../../composables/useUnitFormat";
-import { modelTokensOf } from "../../composables/usageTokens";
+import { modelNameKey, modelTokensOf, normalizeUsageModelsForDisplay } from "../../composables/usageTokens";
 import "./styles/UsagePage.css";
 
 const { t } = useI18n();
@@ -103,10 +103,12 @@ const filteredData = computed(() => {
     inputTokens += day.inputTokens != null ? day.inputTokens : dayTotal - dayOut;
     if (day.models) {
       for (const [modelName, modelData] of Object.entries(day.models)) {
-        if (!modelMap.has(modelName)) {
-          modelMap.set(modelName, { name: modelName, tokens: 0, inputTokens: 0, outputTokens: 0 });
+        // 模型名按大小写不敏感分组（contributions 已在 applyResult 归一，这里再兜一层口径）
+        const key = modelNameKey(modelName);
+        if (!modelMap.has(key)) {
+          modelMap.set(key, { name: String(modelName).trim(), tokens: 0, inputTokens: 0, outputTokens: 0 });
         }
-        const m = modelMap.get(modelName);
+        const m = modelMap.get(key);
         const t = modelTokensOf(modelData, dayTotal);
         m.tokens += t.tokens;
         m.inputTokens += t.input;
@@ -151,6 +153,7 @@ const chartDays = computed(() =>
     const models = {};
     for (const [name, m] of Object.entries(day.models || {})) {
       const { tokens } = modelTokensOf(m, day.tokens || 0);
+      // contributions 已在 applyResult 按大小写不敏感归一，同名不会再以变体分开出现
       if (tokens) models[name] = tokens;
     }
     const agents = {};
@@ -167,10 +170,16 @@ const hasAnyData = computed(() =>
 );
 
 const applyResult = (r) => {
-  usageData.value = {
-    summary: r?.summary || { totalTokens: 0, inputTokens: 0, outputTokens: 0 },
+  // 展示层归一模型名大小写：后台按原始名分开计数（muse-ember-1.1 / Muse-Ember-1.1 两条），
+  // 页面按同名合并展示（模型分布 / 柱状图 / 热力图浮层共用归一后的数据），落库不变。
+  const normalized = normalizeUsageModelsForDisplay({
     modelStats: r?.modelStats || [],
     contributions: r?.contributions || [],
+  });
+  usageData.value = {
+    summary: r?.summary || { totalTokens: 0, inputTokens: 0, outputTokens: 0 },
+    modelStats: normalized.modelStats,
+    contributions: normalized.contributions,
   };
 };
 

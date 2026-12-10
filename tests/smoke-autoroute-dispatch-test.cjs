@@ -554,8 +554,8 @@ window.utools.db.put({
     selection: [],
     mappings: [
       { alias: 'pro', models: [{ provider: 'gw-upstream', modelId: 'm-c' }, { provider: 'gw-upstream', modelId: 'm-a' }], strategy: 'failover' },
-      { alias: 'plus', models: [{ provider: 'gw-upstream', modelId: 'm-b' }], strategy: 'first' },
-      { alias: 'flash', models: [{ provider: 'gw-upstream', modelId: 'm-a' }], strategy: 'first' },
+      { alias: 'plus', models: [{ provider: 'gw-upstream', modelId: 'm-b' }], strategy: 'failover' },
+      { alias: 'flash', models: [{ provider: 'gw-upstream', modelId: 'm-a' }], strategy: 'failover' },
     ],
     mappingSeeded: true,
   },
@@ -581,8 +581,8 @@ window.utools.db.put({
   data: {
     ...window.utools.db.get('agentdeck_autoroute_config_test-native_utools').data,
     mappings: [
-      { alias: 'plus', models: [{ provider: 'gw-upstream', modelId: 'm-b' }], strategy: 'first' },
-      { alias: 'flash', models: [{ provider: 'gw-upstream', modelId: 'm-a' }], strategy: 'first' },
+      { alias: 'plus', models: [{ provider: 'gw-upstream', modelId: 'm-b' }], strategy: 'failover' },
+      { alias: 'flash', models: [{ provider: 'gw-upstream', modelId: 'm-a' }], strategy: 'failover' },
       { alias: 'pro', models: [{ provider: 'gw-upstream', modelId: 'm-c' }, { provider: 'gw-upstream', modelId: 'm-a' }], strategy: 'round-robin' },
     ],
   },
@@ -594,7 +594,7 @@ eq(pi.readPiModels().providers.router.models.map((m) => m.id), ['plus', 'flash',
 const autoroute = require('../public/preload/services/autoroute')
 autoroute.writeAutoRouteConfig({
   mappings: [
-    { alias: 'a', models: [{ provider: 'gw-upstream', modelId: 'm-a' }], strategy: 'first', __rowId: 7 },
+    { alias: 'a', models: [{ provider: 'gw-upstream', modelId: 'm-a' }], strategy: 'failover', __rowId: 7 },
     { alias: 'b', models: [{ provider: 'gw-upstream', modelId: 'm-b' }], strategy: 'failover', __rowId: 8 },
   ],
 })

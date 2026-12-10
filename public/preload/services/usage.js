@@ -329,18 +329,49 @@ const readAgentUsageFromHistory = (agent) => {
 const readCommonUsageForTray = (days = 60) => {
   const range = Math.max(1, Math.min(365, Number(days) || 60))
   const { contributions } = readAllAgentUsage()
-  const brands = []
-  const rows = contributions.slice(-range).map((day) => {
-    const models = []
+  const sliced = contributions.slice(-range)
+  const trayTokensOf = (m) =>
+    (m.inputTokens || 0) + (m.outputTokens || 0) +
+    (m.cacheReadTokens || 0) + (m.cacheCreationTokens || 0)
+  // 展示层按大小写不敏感合并模型名（与统计页同口径；落库仍按原始名分开存）：
+  // 先在窗口内按小写键累计各写法的用量，取用量最大的写法作展示名，逐日求和。
+  // 面板按精确名对窗口总量排名，不先统一名就会把 muse-… / Muse-… 算成两个分类。
+  const groups = new Map()
+  for (const day of sliced) {
     for (const [name, m] of Object.entries(day.models || {})) {
-      const tokens =
-        (m.inputTokens || 0) + (m.outputTokens || 0) +
-        (m.cacheReadTokens || 0) + (m.cacheCreationTokens || 0)
+      const tokens = trayTokensOf(m)
+      if (!tokens) continue
+      const variant = String(name || '').trim()
+      const key = variant.toLowerCase()
+      if (!groups.has(key)) groups.set(key, new Map())
+      const variants = groups.get(key)
+      variants.set(variant, (variants.get(variant) || 0) + tokens)
+    }
+  }
+  const canon = new Map()
+  for (const [key, variants] of groups) {
+    let best = ''
+    let bestTokens = -1
+    for (const [variant, tokens] of variants) {
+      if (tokens > bestTokens) { bestTokens = tokens; best = variant }
+    }
+    canon.set(key, best)
+  }
+  const brands = []
+  const rows = sliced.map((day) => {
+    const merged = new Map()
+    for (const [name, m] of Object.entries(day.models || {})) {
+      const tokens = trayTokensOf(m)
       if (tokens > 0) {
-        const brand = modelBrands.modelBrandFromName(name)
-        if (brand) brands.push(brand)
-        models.push([name, tokens, modelBrands.markKeyOf(brand)])
+        const canonical = canon.get(String(name || '').trim().toLowerCase()) || name
+        merged.set(canonical, (merged.get(canonical) || 0) + tokens)
       }
+    }
+    const models = []
+    for (const [name, tokens] of merged) {
+      const brand = modelBrands.modelBrandFromName(name)
+      if (brand) brands.push(brand)
+      models.push([name, tokens, modelBrands.markKeyOf(brand)])
     }
     const agents = []
     for (const [id, group] of Object.entries(day.agentModels || {})) {

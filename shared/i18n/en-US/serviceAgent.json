@@ -160,7 +160,11 @@
       "invalidUpstreamResponse": "Upstream returned an unparseable response",
       "internalError": "Gateway internal error: {message}",
       "internalErrorShort": "Gateway internal error",
-      "portInUse": "Port {port} is already in use; choose another port"
+      "portInUse": "Port {port} is already in use; choose another port",
+      "mappingNotRunning": "The gateway is not running in mapping mode; cannot switch the active model",
+      "mappingNotFound": "Mapping {alias} does not exist; cannot switch the active model",
+      "mappingStrategyInvalid": "Only the Fail over strategy supports manually switching the active model",
+      "mappingTargetInvalid": "The selected model is not part of this mapping; cannot switch the active model"
     },
     "grok": {
       "unsupportedApiBackend": "Unsupported API backend {backend} (available: {options})",

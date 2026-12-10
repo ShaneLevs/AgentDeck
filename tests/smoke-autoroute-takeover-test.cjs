@@ -180,13 +180,13 @@ writeConfig({
   mode: 'mapping',
   mappings: [
     { alias: 'pro', models: [{ provider: 'gw-upstream', modelId: 'm-c' }], strategy: 'failover' },
-    { alias: 'flash', models: [{ provider: 'gw-upstream', modelId: 'm-a' }], strategy: 'first' },
+    { alias: 'flash', models: [{ provider: 'gw-upstream', modelId: 'm-a' }], strategy: 'failover' },
   ],
 })
 eq(pi.readPiModels().providers.router.models.map((m) => m.id), ['pro', 'flash'], 'pi：映射名与顺序随网关映射行自动同步')
 writeConfig({
   mappings: [
-    { alias: 'flash', models: [{ provider: 'gw-upstream', modelId: 'm-a' }], strategy: 'first' },
+    { alias: 'flash', models: [{ provider: 'gw-upstream', modelId: 'm-a' }], strategy: 'failover' },
     { alias: 'pro', models: [{ provider: 'gw-upstream', modelId: 'm-c' }], strategy: 'failover' },
   ],
 })
@@ -367,7 +367,7 @@ ok(managedBeforeDebounce >= 1, `当前有 ${managedBeforeDebounce} 个托管中�
 for (const alias of ['p', 'px', 'prox']) {
   SVC.writeAutoRouteConfig({
     mode: 'mapping',
-    mappings: [{ alias, models: [{ provider: 'gw-upstream', modelId: 'm-c' }], strategy: 'first' }],
+    mappings: [{ alias, models: [{ provider: 'gw-upstream', modelId: 'm-c' }], strategy: 'failover' }],
   })
 }
 // 写配置立即落库、返回值语义不变
@@ -388,7 +388,7 @@ const runsBefore = dispatch.getAutoRouteSyncRuns()
 for (const alias of ['a', 'ab', 'abc', 'abcd']) {
   SVC.writeAutoRouteConfig({
     mode: 'mapping',
-    mappings: [{ alias, models: [{ provider: 'gw-upstream', modelId: 'm-c' }], strategy: 'first' }],
+    mappings: [{ alias, models: [{ provider: 'gw-upstream', modelId: 'm-c' }], strategy: 'failover' }],
   })
 }
 eq(dispatch.getAutoRouteSyncRuns(), runsBefore, '4 次连写期间没有发生重建')
@@ -401,7 +401,7 @@ eq(pi.readPiModels().providers.router.models.map((m) => m.id), ['abcd'], '合并
 console.log('10b. 下发前先 flush 排队中的同步')
 SVC.writeAutoRouteConfig({
   mode: 'mapping',
-  mappings: [{ alias: 'queued', models: [{ provider: 'gw-upstream', modelId: 'm-a' }], strategy: 'first' }],
+  mappings: [{ alias: 'queued', models: [{ provider: 'gw-upstream', modelId: 'm-a' }], strategy: 'failover' }],
 })
 ok(pi.readPiModels().providers.router.models.map((m) => m.id).join() !== 'queued', '下发前 agent 仍是被排队前的状态')
 const dispatchAfterQueue = SVC.dispatchAutoRoute([{ app: 'pi' }])

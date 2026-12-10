@@ -863,12 +863,14 @@
     font-size: 9.5px;
     font-variant-numeric: tabular-nums;
   }
-  /* 当前在用模型（仅「只使用第一个」「报错自动切换」）：与托盘里的绿点同色 */
+  /* 当前在用模型（failover 默认策略）：与托盘里的绿点同色 */
   .mapping-model-index.is-active {
     background: var(--good);
     color: #fff;
     font-weight: 600;
   }
+  .mapping-model-index.is-switchable { cursor: pointer; }
+  .mapping-model-index.is-switchable:hover { filter: brightness(0.94); }
   .mapping-target {
     display: flex;
     align-items: center;
@@ -2146,16 +2148,15 @@
     }).join('')
   }
 
-  const MAPPING_STRATEGIES = ['first', 'failover', 'random', 'round-robin']
+  const MAPPING_STRATEGIES = ['failover', 'random', 'round-robin']
   const mappingTargets = (mapping) => {
     if (Array.isArray(mapping.models) && mapping.models.length) return mapping.models
     // 兼容旧结构：正常读配置时 preload 已迁移成 models 数组
     if (mapping.provider || mapping.modelId) return [{ provider: mapping.provider || '', modelId: mapping.modelId || '' }]
     return [{ provider: '', modelId: '' }]
   }
-  const mappingStrategy = (mapping) => (MAPPING_STRATEGIES.includes(mapping.strategy) ? mapping.strategy : 'first')
+  const mappingStrategy = (mapping) => (MAPPING_STRATEGIES.includes(mapping.strategy) ? mapping.strategy : 'failover')
   const STRATEGY_LABEL_KEYS = {
-    first: 'strategyFirst',
     failover: 'strategyFailover',
     random: 'strategyRandom',
     'round-robin': 'strategyRoundRobin',
@@ -2269,7 +2270,7 @@
         const openKey = index + ':' + slot
         let html = (
           '<div class="mapping-model-row" data-index="' + index + '" data-slot="' + slot + '">' +
-            '<span class="mapping-model-index">' + (slot + 1) + '</span>' +
+            '<span class="mapping-model-index" data-switch-model="' + index + '" data-switch-slot="' + slot + '">' + (slot + 1) + '</span>' +
             '<button class="mapping-target' + (label ? ' has-value' : '') + '" type="button"' +
               ' data-target="' + index + '" data-slot="' + slot + '"' +
               (label ? ' title="' + esc(target.provider + ' / ' + target.modelId) + '"' : '') + '>' +
@@ -2309,17 +2310,16 @@
     syncMappingActive()
   }
 
-  // 当前在用模型：只有「只使用第一个」与「报错自动切换」有稳定事实（first 恒为第 1 个，
-  // failover 读网关进程记住的切换结果，网关未运行不标）。random / round-robin 每次请求都换。
+  // 当前在用模型：failover（默认策略）读取网关进程记住的自动/手动切换结果，
+  // 没有记录时按第 1 个算；网关未运行不标。random / round-robin 每次请求都换，不标。
   // 只改类名、不重渲染：轮询时重建整张表会打断正在输入的映射名与展开的目标选择面板。
   function activeSlotOf(mapping) {
     if (!lastStatus || !lastStatus.running) return -1
-    const strategy = mappingStrategy(mapping)
-    if (strategy !== 'first' && strategy !== 'failover') return -1
+    if (mappingStrategy(mapping) !== 'failover') return -1
     const targets = mappingTargets(mapping)
     let slot = 0
     const list = Array.isArray(lastStatus.mappingActive) ? lastStatus.mappingActive : []
-    const active = strategy === 'failover' && mapping.alias
+    const active = mapping.alias
       ? list.find((item) => item && item.alias === mapping.alias)
       : null
     if (active) {
@@ -2338,12 +2338,34 @@
     mappingList.querySelectorAll('.mapping-model-row').forEach((row) => {
       const mapping = mappings[Number(row.dataset.index)]
       const active = mapping ? activeSlotOf(mapping) === Number(row.dataset.slot) : false
+      const switchable = !!(mapping && mapping.alias && lastStatus && lastStatus.running && mappingStrategy(mapping) === 'failover')
       const badge = row.querySelector('.mapping-model-index')
       if (!badge) return
       badge.classList.toggle('is-active', active)
+      badge.classList.toggle('is-switchable', switchable)
       if (active) badge.title = t('modelInUse')
+      else if (switchable) badge.title = t('switchModelHint')
       else badge.removeAttribute('title')
     })
+  }
+
+  // 点击模型序号手动切换当前在用模型（仅 failover）：下次请求从它开始，
+  // 它报错时网关仍会按行内顺序继续向后自动切换。
+  async function switchActiveModel(index, slot) {
+    const mapping = (lastConfig.mappings || [])[index]
+    if (!mapping || !mapping.alias || !lastStatus || !lastStatus.running) return
+    if (mappingStrategy(mapping) !== 'failover') return
+    const target = mappingTargets(mapping)[slot]
+    if (!target || !target.provider || !target.modelId) return
+    if (activeSlotOf(mapping) === slot) return
+    try {
+      const status = await rpc('setAutoRouteMappingActive', [mapping.alias, target.provider, target.modelId])
+      if (status) lastStatus = status
+      syncMappingActive()
+    } catch (error) {
+      diag('tray-mapping-active', error)
+      toast(t('switchModelFailed'))
+    }
   }
 
   async function saveMappings(mappings, options) {
@@ -2376,7 +2398,7 @@
     saveMappings([...mappings, {
       alias: '',
       models: [{ provider: '', modelId: '' }],
-      strategy: 'first',
+      strategy: 'failover',
     }]).then((ok) => {
       if (ok) focusTargetSearch()
     })
@@ -2419,7 +2441,7 @@
   }
 
   async function changeStrategy(index, value) {
-    const strategy = MAPPING_STRATEGIES.includes(value) ? value : 'first'
+    const strategy = MAPPING_STRATEGIES.includes(value) ? value : 'failover'
     const mappings = (lastConfig.mappings || []).map((m, i) => (
       i === index ? { ...m, strategy } : m
     ))
@@ -3424,6 +3446,11 @@
 
   mappingList.addEventListener('click', (event) => {
     const target = event.target
+    const switchIndex = target.closest ? target.closest('[data-switch-model]') : null
+    if (switchIndex) {
+      switchActiveModel(Number(switchIndex.dataset.switchModel), Number(switchIndex.dataset.switchSlot))
+      return
+    }
     const del = target.closest ? target.closest('[data-del]') : null
     if (del) {
       removeMapping(Number(del.dataset.del))

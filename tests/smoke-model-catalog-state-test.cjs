@@ -85,6 +85,38 @@ const flush = async () => {
     assert.ok(state.catalogVersion.value > versionBefore, '版本号应递增以触发重算')
   })
 
+  // 从来没有缓存（首次安装 / 缓存被清）：打开时立即强制拉取，不等每日定时检查。
+  // 用带查询串的 URL 再导入一份全新模块实例，避免复用上面的节流与已灌入状态。
+  const missingForce = []
+  let missingGets = 0
+  global.window = {
+    services: {
+      getModelCatalogData: async () => {
+        missingGets += 1
+        return missingGets === 1 ? null : newer
+      },
+      refreshModelCatalog: async (force) => {
+        missingForce.push(force)
+        return { ok: true, updated: true }
+      },
+    },
+  }
+  const missingState = await import(
+    `${pathToFileURL(path.join(ROOT, 'src/utils/modelCatalogState.js')).href}?missing=1`
+  )
+  const realSetTimeout = global.setTimeout
+  global.setTimeout = (fn) => realSetTimeout(fn, 0)
+  try {
+    await missingState.loadModelCatalog()
+  } finally {
+    global.setTimeout = realSetTimeout
+  }
+  check('缺少数据：打开时立即强制拉取并灌入', () => {
+    assert.deepStrictEqual(missingForce, [true], '应以 force=true 立即拉取一次')
+    assert.strictEqual(missingGets, 2, `getModelCatalogData 被调 ${missingGets} 次`)
+    assert.strictEqual(missingState.getCatalogState().fetchedAt, 222)
+  })
+
   const failed = results.filter(([s]) => s === 'FAIL')
   for (const [s, name] of results) console.log(`${s === 'PASS' ? '✓' : '✗'} ${name}`)
   if (failed.length) process.exit(1)

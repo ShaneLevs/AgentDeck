@@ -113,7 +113,7 @@ Claude:
       无 canonical 的专有 ID 单独成条。整表不进仓库：models:update 只供维护者检查生成结果、写到
       .cache/models-dev/output/（--offline 用 .cache/models.dev 缓存），测试用 tests/fixtures/model-catalog.json
       的蒸馏样本。表单失焦按
-      src/utils/modelPresetMatch.js 的规则匹配后自动填充；设置页「关于」可手动拉取最新数据并显示上次更新时间
+      src/utils/modelPresetMatch.js 的规则匹配后自动填充；设置页「通用」可手动拉取最新数据并显示上次更新时间
     品牌图标 → 同一缓存包的 brands（同一 catalogBuild 生成）：models.dev 的 lab / provider
       单色 SVG，过滤掉脚本、位图、硬编码颜色与占位图，按 id 加前缀避免多个内联 SVG 的 defs 撞车。
       同文件里的 models 是生成期算好的「模型 ID → 品牌」索引，只收预设表没有的 ID：canonical
@@ -126,7 +126,8 @@ Claude:
       判定规则同目录存放（brandMatch.cjs / modelPresetMatch.cjs / resolve.cjs，CommonJS，
       构建时只把 *.cjs 与 modelLogos/ 复制到 dist/preload/shared/modelBrands，不带数据 JSON）：
       渲染层经 src/utils/modelCatalogState.js 启动时及主窗口每次重新可见时取缓存整包灌入（版本 ref 驱动重算；
-      可见时另触发 preload 按每日间隔检查更新，拉到新数据再灌入），
+      可见时另触发 preload 按每日间隔检查更新，拉到新数据再灌入；打开时发现从未拉到过则立即强制拉取一次，
+      不等每日检查；设置页「通用」打开时同样会静默补拉），
       preload 与托盘面板经 public/preload/services/model-brands.js 直读同一份缓存文件，
       缓存刷新后核心失效重建。**模型图标的归属是模型自己的属性**：modelBrandFor(id) 不接收
       供应商，先查预设表、再查上面那张索引，同一个模型挂官方 / 中转 / 本地网关下结论一致；
@@ -188,6 +189,12 @@ Claude:
     （与通用统计页同一采集入口）再 readCommonUsageForTray 重画，网关页签不触发采集
     每日贡献另带 agentModels = { <agent>: { tokens, models } }：热力图 tooltip 据此按 agent 分组（模型并集仍供模型分布卡片用）
     通用统计页的 Token 柱状图是同一份数据的纯前端派生（src/Switch/shared/UsageTokenChart.vue）：按天/按周分桶叠放（跨度 ≤ 30 天按天，> 30 天按周），可切「模型 / Agent」维度；分类取区间总量前 6 名、其余并入「其他」；悬浮某一天的某个分类时其余分类与其余天同步置灰，tooltip 只显示该分类当天用量；价格 / 速度 / 请求数等未落库口径不展示
+    模型名展示按大小写不敏感合并（**只改展示，不改落库与后端聚合口径**）：上游会以 muse-ember-1.1 / Muse-Ember-1.1
+      两种写法上报同一模型，落库文档与 readAllAgentUsage 的 modelStats 仍按原始名分开计数；
+      统计页在 applyResult 调 usageTokens.normalizeUsageModelsForDisplay 归一次（modelStats + 逐日 models +
+      通用页 agentModels.models），展示名取全区间用量最大的写法（平局取先出现），会话数等数值字段一并求和；
+      日期区间重算、Token 柱状图、热力图浮层因此拿到同一套名字。托盘走 preload readCommonUsageForTray，
+      在窗口内按同一规则合并后再下发（面板按精确名排名，不先统一会拆成两个分类）。
     DSH / ZCode / Grok / Cline / Command Code / Kimi 反向把该文档当历史档：源数据（会话日志 / 用量库 / 结算文件）被清理后回放历史
   本地网关 → 本地模型服务（http://127.0.0.1:<port>，默认 17877）：
     入站 POST /v1/messages（Anthropic）/ /v1/chat/completions（OpenAI Chat）/ /v1/responses（OpenAI Responses）+ GET /v1/models、GET /v1/codex/models（Codex 目录形状，1 MiB 上限，与 /v1/models 同一套模型 ID）
@@ -195,15 +202,19 @@ Claude:
     同协议透传（仅重写 model），跨协议经 canonical 中间格式转换（autoroute-convert/，含流式 SSE 双向转换）
     model 直查按勾选顺序取第一个，兼容「供应商/模型ID」消歧；推理接口校验下发给 agent 的随机 key（Authorization Bearer / x-api-key），/health 与只读模型列表放行
     模型映射（mapping 模式）：固定映射名 alias → 最多 3 个主数据模型，/v1/models 只返回映射名；不预置映射名，新增行一律留空，先选模型时若映射名仍为空则用所选模型显示名自动填充（空格转短横线），已填的名字不覆盖
-      每个映射行的 strategy 决定多模型调配：first（默认）只用第一个；failover 按顺序尝试，前一个上游报错才切换下一个
+      每个映射行的 strategy 决定多模型调配：failover（默认）按顺序尝试，前一个上游报错才切换下一个
       （只在响应头写出前可切换，流式一旦开始回传就无法改路由；切换成功后本次网关运行期间默认从成功的模型开始，网关重新启动后从第一个模型重新开始）
       random 每次请求随机选一个；round-robin 用进程内游标按顺序轮换
       （网关重启后从第一个重新开始，游标按映射名保存）。日志行记录最终实际模型，发生切换时带 switches 次数
+       多模型映射不再提供 first（「只使用第一个」）；旧配置里的 first 在读取时迁移为 failover 并写回。
       数组顺序就是调配顺序：网关页可拖动行首序号重排映射行（下发顺序），也可拖动模型序号重排行内模型
-      （即 first 的首选 / failover 的降级链 / round-robin 的轮换顺序）；两者都在松手时落库，
+      （即 failover 的降级链 / round-robin 的轮换顺序）；两者都在松手时落库，
       行内只允许本行内重排（跨行搬运会牵扯 alias / strategy 语义）。托盘弹窗只能增删改，不支持拖动排序
-      「当前在用」标记：getAutoRouteStatus 额外返回 mappingActive（failover 记住的切换结果，进程内、网关重启即清空）；
-      页面只对 first（恒为第 1 个）与 failover 把在用模型的序号标绿，random / round-robin 每次请求都换所以不标
+      「当前在用」标记：getAutoRouteStatus 额外返回 mappingActive（failover 记住的自动切换 / 手动切换结果，进程内、网关重启即清空）；
+      页面只对 failover 把在用模型的序号标绿，random / round-robin 每次请求都换所以不标。
+       failover 下点击模型序号通过 setAutoRouteMappingActive(alias, provider, modelId) 手动切换当前在用模型
+       （服务校验网关运行中、映射存在且策略为 failover、目标属于该映射）；手动切换的模型报错时
+       selectMappingCandidates 仍从它开始按行内顺序继续向后自动切换，托盘弹窗走同一服务方法
       **映射行顺序 = 下发顺序**：mappings 数组顺序即顺序，resolveAutoRouteModels 按序展开（一个映射名对应多个模型时，
       agent 侧仍只下发一次该映射名，元数据取第一个有效模型），dispatchAutoRoute 按序逐个写 agent，
       因此网关页映射区的行首序号是拖拽手柄（悬停变手柄图标，上下拖动重排；↑/↓ 键等价），松手即落库；

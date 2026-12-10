@@ -1,6 +1,6 @@
 // 网关映射多模型调配策略冒烟测试：node tests/smoke-autoroute-mapping-strategy-test.cjs（仓库根目录运行）
-// 覆盖：旧单模型映射迁移、每行最多 3 个模型、first / failover / random / round-robin 四种策略、
-//       /v1/models 同名只返回一次、请求日志记录最终供应商与模型。
+// 覆盖：旧单模型映射与旧 first 策略迁移、每行最多 3 个模型、failover / random / round-robin 三种策略、
+//       手动点击切换在用模型、/v1/models 同名只返回一次、请求日志记录最终供应商与模型。
 const http = require('node:http')
 const net = require('node:net')
 
@@ -157,7 +157,7 @@ const setConfig = (mappings, mode = 'mapping') => {
   let cfg = autoroute.readAutoRouteConfig()
   ok(Array.isArray(cfg.mappings[0].models), '旧行读入后带 models 数组')
   ok(cfg.mappings[0].models.length === 1 && cfg.mappings[0].models[0].modelId === 'good-a', '旧行目标迁移为第一个模型')
-  ok(cfg.mappings[0].strategy === 'first', '旧行策略默认 first')
+  ok(cfg.mappings[0].strategy === 'failover', '旧行策略默认 failover')
 
   // ---------- 2. 每行最多三个模型 ----------
   console.log('每行最多三个模型')
@@ -172,17 +172,19 @@ const setConfig = (mappings, mode = 'mapping') => {
   await autoroute.startAutoRoute()
 
   try {
-    // ---------- 3. first：只用第一个，失败不切换 ----------
-    console.log('first 策略')
+    // ---------- 3. 旧 first 策略迁移为 failover：第一个失败后自动切换 ----------
+    console.log('旧 first 策略迁移')
     setConfig([{ alias: 'first-only', models: [{ provider: 'mock', modelId: 'bad-1' }, { provider: 'mock', modelId: 'good-a' }], strategy: 'first' }])
+    cfg = autoroute.readAutoRouteConfig()
+    ok(cfg.mappings[0].strategy === 'failover', '旧 first 策略读入后迁移为 failover')
     hits.length = 0
     const noAuth = await post(port, request('first-only'), '')
     ok(noAuth.status === 401, `无 key 请求返回 401（实际 ${noAuth.status}）`)
     const wrongAuth = await post(port, request('first-only'), 'Bearer wrong-key')
     ok(wrongAuth.status === 401, `错误 key 请求返回 401（实际 ${wrongAuth.status}）`)
     const r1 = await post(port, request('first-only'))
-    ok(r1.status === 400, `第一个模型报错时直接失败（实际 ${r1.status}）`)
-    ok(JSON.stringify(hits) === JSON.stringify(['bad-1']), `只调用第一个模型（实际 ${JSON.stringify(hits)}）`)
+    ok(r1.status === 200, `迁移后第一个模型报错时自动切换成功（实际 ${r1.status}）`)
+    ok(JSON.stringify(hits) === JSON.stringify(['bad-1', 'good-a']), `按顺序尝试到成功（实际 ${JSON.stringify(hits)}）`)
 
     // ---------- 4. failover：第一个失败自动用下一个 ----------
     console.log('failover 策略')
@@ -209,7 +211,7 @@ const setConfig = (mappings, mode = 'mapping') => {
     ok(JSON.stringify(hits) === JSON.stringify(['good-a']), `后续请求直接从成功模型开始（实际 ${JSON.stringify(hits)}）`)
     const activeAfterSwitch = autoroute.getAutoRouteStatus().mappingActive || []
     ok(activeAfterSwitch.some((item) => item.alias === 'failover-sticky' && item.provider === 'mock' && item.modelId === 'good-a'), `状态里暴露当前在用模型（实际 ${JSON.stringify(activeAfterSwitch)}）`)
-    ok(!activeAfterSwitch.some((item) => item.alias === 'first-only'), 'first 策略不记在用状态（恒为第一个）')
+    ok(activeAfterSwitch.some((item) => item.alias === 'first-only' && item.provider === 'mock' && item.modelId === 'good-a'), '迁移后的策略同样记录在用模型')
     ok(activeAfterSwitch.every((item) => item.alias && item.provider && item.modelId && Object.keys(item).length === 3), '在用状态只含 alias / provider / modelId（可 JSON 往返）')
 
     await autoroute.stopAutoRoute()
@@ -226,6 +228,33 @@ const setConfig = (mappings, mode = 'mapping') => {
     const r2b = await post(port, request('failover-all-bad'))
     ok(r2b.status === 400, `全部失败时返回错误（实际 ${r2b.status}）`)
     ok(JSON.stringify(hits) === JSON.stringify(['bad-1', 'bad-2']), `全部候选都尝试过（实际 ${JSON.stringify(hits)}）`)
+
+    // ---------- 4c. 手动切换在用模型：点序号切换，报错后仍自动向后切换 ----------
+    console.log('手动切换在用模型')
+    setConfig([{ alias: 'manual', models: [{ provider: 'mock', modelId: 'good-a' }, { provider: 'mock', modelId: 'bad-1' }, { provider: 'mock', modelId: 'good-c' }], strategy: 'failover' }])
+    hits.length = 0
+    const r2f = await post(port, request('manual'))
+    ok(r2f.status === 200 && JSON.stringify(hits) === JSON.stringify(['good-a']), `未手动切换时从第一个开始（实际 ${JSON.stringify(hits)}）`)
+    let manualStatus = autoroute.setAutoRouteMappingActive('manual', 'mock', 'good-c')
+    ok(manualStatus.mappingActive.some((item) => item.alias === 'manual' && item.modelId === 'good-c'), '手动切换后状态暴露当前模型')
+    hits.length = 0
+    const r2g = await post(port, request('manual'))
+    ok(r2g.status === 200 && JSON.stringify(hits) === JSON.stringify(['good-c']), `下一次请求从手动模型开始（实际 ${JSON.stringify(hits)}）`)
+    autoroute.setAutoRouteMappingActive('manual', 'mock', 'bad-1')
+    hits.length = 0
+    const r2h = await post(port, request('manual'))
+    ok(r2h.status === 200, `手动模型报错后自动切换成功（实际 ${r2h.status}）`)
+    ok(JSON.stringify(hits) === JSON.stringify(['bad-1', 'good-c']), `手动模型报错后继续向后自动切换（实际 ${JSON.stringify(hits)}）`)
+    const activeManual = autoroute.getAutoRouteStatus().mappingActive.find((item) => item.alias === 'manual')
+    ok(activeManual && activeManual.modelId === 'good-c', `自动切换成功后更新在用模型（实际 ${activeManual && activeManual.modelId}）`)
+    setConfig([{ alias: 'manual-random', models: [{ provider: 'mock', modelId: 'good-a' }, { provider: 'mock', modelId: 'good-b' }], strategy: 'random' }])
+    let rejected = false
+    try {
+      autoroute.setAutoRouteMappingActive('manual-random', 'mock', 'good-a')
+    } catch (e) {
+      rejected = true
+    }
+    ok(rejected, 'random 策略拒绝手动切换在用模型')
 
     // ---------- 5. random：每次随机挑一个 ----------
     console.log('random 策略')

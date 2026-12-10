@@ -167,12 +167,11 @@ const isMappingMode = computed(() => config.value.mode === "mapping");
 const mappingRows = computed(() => config.value.mappings || []);
 // 一个映射名最多关联 3 个模型；旧配置读入时由 preload 迁移成 models 数组
 const MAX_MODELS_PER_MAPPING = 3;
-const MAPPING_STRATEGIES = ["first", "failover", "random", "round-robin"];
-const DEFAULT_MAPPING_STRATEGY = "first";
+const MAPPING_STRATEGIES = ["failover", "random", "round-robin"];
+const DEFAULT_MAPPING_STRATEGY = "failover";
 const mappingTargets = (m) => (Array.isArray(m.models) && m.models.length ? m.models : [{ provider: "", modelId: "" }]);
 const mappingStrategy = (m) => (MAPPING_STRATEGIES.includes(m.strategy) ? m.strategy : DEFAULT_MAPPING_STRATEGY);
 const strategyOptions = computed(() => [
-  { label: t('commonApp.autoRoute.strategyFirst'), value: "first" },
   { label: t('commonApp.autoRoute.strategyFailover'), value: "failover" },
   { label: t('commonApp.autoRoute.strategyRandom'), value: "random" },
   { label: t('commonApp.autoRoute.strategyRoundRobin'), value: "round-robin" },
@@ -183,9 +182,8 @@ const readyMappings = computed(() =>
 );
 // 没有任何一行配置第二个模型时沿用原来的紧凑单模型界面，不显示策略与多模型提示
 const hasMultiModelMappings = computed(() => mappingRows.value.some((m) => mappingTargets(m).length > 1));
-// 「当前在用」标记：只有「只使用第一个」「报错自动切换」两个策略有稳定事实。
-// first 恒为第 1 个；failover 读取网关进程记住的切换结果（getAutoRouteStatus.mappingActive，
-// 网关重启/停止即失效，所以只在 running 时标）。random / round-robin 每次请求都换，不标。
+// 「当前在用」标记：failover（默认策略）有稳定事实，读取网关进程记住的自动切换 / 手动切换结果；
+// 没有记住时按第 1 个算。random / round-robin 每次请求都换，不标。
 const failoverActive = computed(() => {
   const map = new Map();
   const list = (status.value && status.value.mappingActive) || [];
@@ -198,10 +196,9 @@ const failoverActive = computed(() => {
 // 收 targets 而不是内部再取 mappingTargets：行内拖动期间渲染的是草稿顺序，标记得跟着草稿走
 const activeModelSlot = (targets, mapping) => {
   if (!status.value.running) return -1;
-  const strategy = mappingStrategy(mapping);
-  if (strategy !== "first" && strategy !== "failover") return -1;
+  if (mappingStrategy(mapping) !== "failover") return -1;
   let index = 0;
-  const active = strategy === "failover" && mapping.alias ? failoverActive.value.get(mapping.alias) : null;
+  const active = mapping.alias ? failoverActive.value.get(mapping.alias) : null;
   if (active) {
     const found = targets.findIndex((target) => target.provider && target.modelId && `${target.provider}::${target.modelId}` === active);
     // 用户刚改掉/删掉被记住的模型时不留标记，等下一次切换
@@ -210,6 +207,19 @@ const activeModelSlot = (targets, mapping) => {
   }
   const target = targets[index];
   return target && target.provider && target.modelId ? index : -1;
+};
+// failover 且网关运行、映射名已填时，点序号可手动切换；其余情况只说明拖动排序
+const canSwitchModel = (mapping) =>
+  !!mapping.alias && status.value.running && mappingStrategy(mapping) === "failover";
+// 模型序号悬停说明
+const modelIndexHint = (targets, mapping, modelIndex) => {
+  if (targets.length <= 1) return undefined;
+  if (canSwitchModel(mapping)) {
+    return activeModelSlot(targets, mapping) === modelIndex
+      ? t('commonApp.autoRoute.modelInUseSortable')
+      : t('commonApp.autoRoute.switchModelHint');
+  }
+  return t('commonApp.autoRoute.dragModelHint');
 };
 const modelCount = computed(() => (isMappingMode.value ? readyMappings.value : config.value.selection.length));
 const baseUrl = computed(() => (status.value.running ? status.value.baseUrl : `http://127.0.0.1:${config.value.port}`));
@@ -564,11 +574,18 @@ const detachModelDrag = () => {
   return moved ? draft : null;
 };
 
-const onModelPointerUp = () => {
-  // 只有真正拖动过才落库：单击序号不应触发一次写库
+const onModelPointerUp = (event) => {
+  // 只有真正拖动过才落库：单击序号不排序，而是切换当前在用模型（failover 策略）。
+  // pointercancel 代表手势被系统接管，不当作点击。
+  const press = modelPress;
   const draft = detachModelDrag();
-  if (!draft) return;
-  saveMappings(mappingRows.value.map((m, i) => (i === draft.row ? { ...m, models: draft.models } : m)));
+  if (draft) {
+    saveMappings(mappingRows.value.map((m, i) => (i === draft.row ? { ...m, models: draft.models } : m)));
+    return;
+  }
+  if (press && (!event || event.type !== "pointercancel")) {
+    switchActiveModel(press.rowIndex, press.modelIndex);
+  }
 };
 
 const onModelPointerMove = (event) => {
@@ -594,6 +611,23 @@ const onModelPointerMove = (event) => {
   dragModelIndex.value = target;
 };
 
+// 手动切换当前在用模型（仅 failover + 网关运行中）：把点选的模型交给网关进程记住，
+// 下一次请求从它开始；它报错时网关仍按行内顺序继续向后自动切换。
+const switchActiveModel = (rowIndex, modelIndex) => {
+  const mapping = mappingRows.value[rowIndex];
+  if (!mapping || !canSwitchModel(mapping)) return;
+  const targets = rowTargets(mapping, rowIndex);
+  const target = targets[modelIndex];
+  if (!target || !target.provider || !target.modelId) return;
+  if (activeModelSlot(targets, mapping) === modelIndex) return;
+  try {
+    status.value = window.services.setAutoRouteMappingActive(mapping.alias, target.provider, target.modelId);
+  } catch (e) {
+    MessagePlugin.error(t('commonApp.autoRoute.switchModelFailed', { message: e.message }));
+    refreshStatus();
+  }
+};
+
 const startModelDrag = (event, rowIndex, modelIndex) => {
   if (event.button !== 0) return;
   // 单模型行没有可调整的顺序，直接放过（不拦事件，保留默认行为）
@@ -606,8 +640,13 @@ const startModelDrag = (event, rowIndex, modelIndex) => {
   window.addEventListener("pointercancel", onModelPointerUp);
 };
 
-// 键盘等价：模型序号可聚焦，↑/↓ 在本行内移动一位
+// 键盘等价：模型序号可聚焦，↑/↓ 在本行内移动一位；Enter / 空格手动切换为当前在用模型
 const onModelIndexKeydown = (event, rowIndex, modelIndex, total) => {
+  if (event.key === "Enter" || event.key === " ") {
+    event.preventDefault();
+    switchActiveModel(rowIndex, modelIndex);
+    return;
+  }
   const delta = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
   if (!delta) return;
   const target = modelIndex + delta;
@@ -1100,13 +1139,12 @@ onUnmounted(() => {
                   :class="{
                     'is-active': activeModelSlot(rowTargets(m, i), m) === mi,
                     'is-sortable': rowTargets(m, i).length > 1,
+                    'is-switchable': canSwitchModel(m),
                   }"
                   :role="rowTargets(m, i).length > 1 ? 'button' : undefined"
                   :tabindex="rowTargets(m, i).length > 1 ? 0 : undefined"
-                  :title="activeModelSlot(rowTargets(m, i), m) === mi
-                    ? (rowTargets(m, i).length > 1 ? t('commonApp.autoRoute.modelInUseSortable') : t('commonApp.autoRoute.modelInUse'))
-                    : (rowTargets(m, i).length > 1 ? t('commonApp.autoRoute.dragModelHint') : undefined)"
-                  :aria-label="rowTargets(m, i).length > 1 ? t('commonApp.autoRoute.dragModelHint') : undefined"
+                  :title="modelIndexHint(rowTargets(m, i), m, mi)"
+                  :aria-label="modelIndexHint(rowTargets(m, i), m, mi)"
                   @pointerdown="startModelDrag($event, i, mi)"
                   @keydown="onModelIndexKeydown($event, i, mi, rowTargets(m, i).length)"
                 >{{ mi + 1 }}</span>

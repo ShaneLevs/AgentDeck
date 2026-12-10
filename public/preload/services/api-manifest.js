@@ -540,6 +540,7 @@ module.exports = {
     "startAutoRoute",
     "stopAutoRoute",
     "setAutoRouteEnabled",
+    "setAutoRouteMappingActive",
     "getAutoRouteStatus",
     "dispatchAutoRoute",
     "flushAutoRouteSync",

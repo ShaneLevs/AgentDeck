@@ -33,6 +33,7 @@ const SERVICE_METHODS = new Set([
   'getAutoRouteStatus',
   'readAutoRouteConfig',
   'writeAutoRouteConfig',
+  'setAutoRouteMappingActive',
   'getGatewayRouteOptions',
   'getSkillCategories',
   'setActiveSkillCategories',

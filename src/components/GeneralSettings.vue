@@ -1,13 +1,14 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Select, Option, RadioGroup, RadioButton, Switch, MessagePlugin, Dialog, Button } from 'tdesign-vue-next'
 import { useLocale } from '../composables/useLocale'
 import { useAppearance } from '../composables/useAppearance'
 import { useUnitFormat } from '../composables/useUnitFormat'
+import { catalogVersion, pullLatestModelCatalog } from '../utils/modelCatalogState'
 
-// 设置弹窗「通用」页签：语言 + 主题模式 + 统计单位 + 订阅 Cookie 授权 + 深色背景特效
-const { t } = useI18n()
+// 设置弹窗「通用」页签：语言 + 主题模式 + 统计单位 + 模型数据 + 订阅 Cookie 授权 + 深色背景特效
+const { t, locale } = useI18n()
 const { preference, setPreference } = useLocale()
 const { themeMode, setThemeMode, backgroundEffect, setBackgroundEffect } = useAppearance()
 const { unitMode, setUnitMode } = useUnitFormat()
@@ -76,8 +77,66 @@ const toggleSubscriptionConsent = (value) => {
   acceptSubscriptionConsent()
 }
 
+// 模型数据：上次成功拉取时间 + 手动立即拉取（模型预设与品牌图标来自 models.dev）
+const catalogFetchedAt = ref(0)
+const catalogBusy = ref(false)
+
+const formatCatalogTime = (ts) =>
+  new Intl.DateTimeFormat(locale.value === 'en-US' ? 'en-US' : 'zh-CN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(ts))
+
+const catalogStatusText = () => {
+  if (catalogBusy.value) return t('settings.modelCatalog.updating')
+  return catalogFetchedAt.value
+    ? t('settings.modelCatalog.lastUpdated', { time: formatCatalogTime(catalogFetchedAt.value) })
+    : t('settings.modelCatalog.neverUpdated')
+}
+
+const loadCatalogStatus = async () => {
+  try {
+    const status = await window.services?.getModelCatalogStatus?.()
+    catalogFetchedAt.value = (status && status.fetchedAt) || 0
+  } catch (e) {
+    catalogFetchedAt.value = 0
+  }
+}
+
+// 打开设置时若从未拉到过模型数据，静默补拉一次（不弹成功提示，避免自动行为打扰）。
+const ensureCatalog = async () => {
+  if (catalogBusy.value || catalogFetchedAt.value) return
+  catalogBusy.value = true
+  try {
+    const status = await pullLatestModelCatalog()
+    catalogFetchedAt.value = (status && status.fetchedAt) || catalogFetchedAt.value
+  } catch (e) {
+    // 失败保持「尚未更新」，启动时的强制拉取和手动按钮仍可重试
+  } finally {
+    catalogBusy.value = false
+  }
+}
+
+const handleCatalogRefresh = async () => {
+  if (catalogBusy.value) return
+  catalogBusy.value = true
+  try {
+    const status = await pullLatestModelCatalog()
+    catalogFetchedAt.value = (status && status.fetchedAt) || catalogFetchedAt.value
+    MessagePlugin.success(t('settings.modelCatalog.updated'))
+  } catch (e) {
+    MessagePlugin.error(t('settings.modelCatalog.failed'))
+  } finally {
+    catalogBusy.value = false
+  }
+}
+
+// 启动/后台拉取完成后同步上次更新时间（catalogVersion 在灌入新数据时递增）。
+watch(catalogVersion, loadCatalogStatus)
+
 onMounted(() => {
   loadSubscriptionConsent()
+  loadCatalogStatus().then(ensureCatalog)
   window.addEventListener('agentdeck:subscription-consent-changed', loadSubscriptionConsent)
   window.addEventListener('focus', loadSubscriptionConsent)
 })
@@ -188,6 +247,26 @@ const backgroundOptions = computed(() => [
 
     <div class="settings-row">
       <div class="settings-label">
+        <div class="settings-title">{{ t('settings.modelCatalog.title') }}</div>
+        <div class="settings-desc">{{ t('settings.modelCatalog.desc') }}</div>
+      </div>
+      <div class="settings-catalog">
+        <div class="settings-catalog__status">{{ catalogStatusText() }}</div>
+        <Button
+          variant="outline"
+          size="small"
+          :loading="catalogBusy"
+          @click="handleCatalogRefresh"
+        >
+          {{ t('settings.modelCatalog.refresh') }}
+        </Button>
+      </div>
+    </div>
+
+    <div class="settings-divider" />
+
+    <div class="settings-row">
+      <div class="settings-label">
         <div class="settings-title">{{ t('settings.subscriptionConsent.title') }}</div>
         <div class="settings-desc">{{ t('settings.subscriptionConsent.desc') }}</div>
       </div>
@@ -277,6 +356,19 @@ const backgroundOptions = computed(() => [
 }
 .settings-unit-radio {
   flex-shrink: 0;
+}
+.settings-catalog {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.settings-catalog__status {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--td-text-color-secondary);
+  text-align: right;
 }
 .settings-divider {
   height: 1px;

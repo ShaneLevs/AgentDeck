@@ -160,7 +160,11 @@
       "invalidUpstreamResponse": "上游返回了无法解析的响应",
       "internalError": "网关内部错误: {message}",
       "internalErrorShort": "网关内部错误",
-      "portInUse": "端口 {port} 已被占用，请更换端口"
+      "portInUse": "端口 {port} 已被占用，请更换端口",
+      "mappingNotRunning": "网关未在映射模式下运行，无法切换在用模型",
+      "mappingNotFound": "映射 {alias} 不存在，无法切换在用模型",
+      "mappingStrategyInvalid": "只有「报错自动切换」策略支持手动切换在用模型",
+      "mappingTargetInvalid": "所选模型不在该映射的模型列表中，无法切换在用模型"
     },
     "grok": {
       "unsupportedApiBackend": "不支持的 API 协议 {backend}（可选：{options}）",

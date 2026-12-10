@@ -37,14 +37,6 @@
         "restart": "Restart and install",
         "failed": "Could not check for updates. Please try again.",
         "installFailed": "Could not download the update. Please try again."
-      },
-      "modelCatalog": {
-        "lastUpdated": "Model data last updated: {time}",
-        "neverUpdated": "Model data has not been updated yet",
-        "refresh": "Fetch latest data",
-        "updating": "Fetching…",
-        "updated": "Model data updated",
-        "failed": "Fetch failed. Check your network and try again."
       }
     },
     "language": {
@@ -59,6 +51,16 @@
       "desc": "How token counts are abbreviated in usage statistics.",
       "compact": "K / M / B",
       "cn": "Wan / Yi"
+    },
+    "modelCatalog": {
+      "title": "Model data",
+      "desc": "Model presets and brand icons come from models.dev and refresh daily.",
+      "lastUpdated": "Last updated: {time}",
+      "neverUpdated": "Not updated yet",
+      "refresh": "Fetch latest data",
+      "updating": "Fetching…",
+      "updated": "Model data updated",
+      "failed": "Fetch failed. Check your network and try again."
     },
     "subscriptionConsent": {
       "title": "Subscription usage",
