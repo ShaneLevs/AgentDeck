@@ -12,6 +12,8 @@
   border: 1px solid var(--td-border-level-1-color);
 }
 .autoroute-status-row { display: flex; align-items: center; gap: 10px; }
+/* 失效引用提示：供应商/模型被删除或改名后，配置里还留着的旧引用 */
+.autoroute-invalid-alert { align-items: flex-start; }
 .autoroute-url { font-size: 13px; color: var(--td-brand-color); font-weight: 500; }
 .autoroute-form-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .autoroute-label { font-size: 12px; color: var(--td-text-color-placeholder); flex-shrink: 0; }

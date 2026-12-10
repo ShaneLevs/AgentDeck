@@ -36,7 +36,7 @@ Go to **Shared config → Config** and click "Add provider".
 2. Add the API key. It can stay empty for now.
 3. Check the **API type**: OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, or Google Generative AI.
 
-Providers and models are a cross-agent inventory, so one entry serves every agent. When you leave a field, AgentDeck tries to match a model preset and fills in context window, pricing and reasoning levels.
+Providers and models are a cross-agent inventory, so one entry serves every agent. When you leave a field, AgentDeck tries to match a model preset and fills in the display name, context window, pricing and reasoning levels; a matched preset's name wins.
 
 ## 4. Add a model
 

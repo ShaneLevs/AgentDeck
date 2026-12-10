@@ -48,7 +48,7 @@ A GitHub contribution-style grid, one cell per day, darker for heavier usage. Ho
 
 **Shared config → Usage** merges every agent. Bars stack by day or by week, and you can split by model or by agent. Spans over 30 days switch to weekly buckets automatically.
 
-The top six categories in range get their own color; the rest fold into "Other". Hovering one category on one day dims the other categories and days so a single trend stands out.
+The top ten categories in range get their own color; the rest fold into "Other". Hovering one category on one day dims the other categories and days so a single trend stands out.
 
 ### Model distribution
 

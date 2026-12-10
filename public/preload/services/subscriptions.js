@@ -925,6 +925,28 @@ const commonProviderKeyOf = (name) => {
   }
 }
 
+// 通用供应商改名：自动关联条目的绑定键（items[].commonProvider、dismissed 的
+// `provider::通用供应商名`）一起换成新名字，否则改名后订阅会凭空消失，或删掉的自动条目重新复活。
+const renameProviderBinding = (oldName, newName) => {
+  if (!oldName || !newName || oldName === newName) return 0
+  const { items, dismissed } = readDocState()
+  let changed = 0
+  const nextItems = items.map((item) => {
+    if (!isAutoItem(item) || item.commonProvider !== oldName) return item
+    changed += 1
+    return { ...item, commonProvider: newName }
+  })
+  const nextDismissed = dismissed.map((key) => {
+    const sep = key.indexOf('::')
+    if (sep < 0 || key.slice(sep + 2) !== oldName) return key
+    changed += 1
+    return `${key.slice(0, sep)}::${newName}`
+  })
+  if (!changed) return 0
+  writeDocState({ items: nextItems, dismissed: nextDismissed })
+  return changed
+}
+
 // 同步自动条目（幂等）：只在真的需要增删时写库，UI 每次读列表都会走到这里。
 // 没启用订阅用量时只读不写：用户拒绝了，就不要往库里塞自动条目。
 const syncCommonLinks = () => {
@@ -2016,6 +2038,7 @@ module.exports = {
   openLogin,
   getSubscriptionsTray,
   fetchSubscriptionMonth,
+  renameProviderBinding,
   AUTO_REFRESH_MS,
   // 冒烟测试用
   _internal: {

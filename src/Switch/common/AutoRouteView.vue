@@ -180,6 +180,30 @@ const strategyOptions = computed(() => [
 const readyMappings = computed(() =>
   mappingRows.value.filter((m) => m.alias && mappingTargets(m).some((target) => target.provider && target.modelId)).length
 );
+// 引用已失效的网关模型：供应商或模型在通用配置里被删除 / 改名前的旧引用。
+// 网关会按名字找不到目标并返回 404，但配置本身还留着，这里列出来让用户知道要重选。
+// 只检查当前模式的引用——另一种模式的钩选切换到那里时才提示，避免现在报一堆无关项。
+const invalidRefs = computed(() => {
+  // 供应商列表还没读出来时不判定：否则首帧会把所有引用都当成失效
+  if (!providers.value.length) return [];
+  const alive = (providerName, modelId) => {
+    const provider = providers.value.find((p) => p.name === providerName);
+    return !!provider && (provider.models || []).some((m) => m.id === modelId);
+  };
+  const refs = [];
+  const push = (providerName, modelId) => {
+    if (!providerName || !modelId || alive(providerName, modelId)) return;
+    refs.push(`${providerName} / ${modelId}`);
+  };
+  if (isMappingMode.value) {
+    for (const mapping of mappingRows.value) {
+      for (const target of mappingTargets(mapping)) push(target.provider, target.modelId);
+    }
+  } else {
+    for (const sel of config.value.selection || []) push(sel.provider, sel.modelId);
+  }
+  return [...new Set(refs)];
+});
 // 没有任何一行配置第二个模型时沿用原来的紧凑单模型界面，不显示策略与多模型提示
 const hasMultiModelMappings = computed(() => mappingRows.value.some((m) => mappingTargets(m).length > 1));
 // 「当前在用」标记：failover（默认策略）有稳定事实，读取网关进程记住的自动切换 / 手动切换结果；
@@ -985,6 +1009,13 @@ onUnmounted(() => {
           </Button>
         </template>
       </div>
+
+      <Alert
+        v-if="invalidRefs.length"
+        theme="warning"
+        class="autoroute-invalid-alert"
+        :message="t('commonApp.autoRoute.invalidRefs') + ' ' + invalidRefs.join(' · ')"
+      />
 
       <div class="autoroute-form-row">
         <span class="autoroute-label">{{ t('commonApp.autoRoute.port') }}</span>

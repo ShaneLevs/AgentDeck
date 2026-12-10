@@ -106,7 +106,8 @@
       "exists": "供应商 {name} 已存在",
       "notFound": "供应商 {name} 不存在",
       "modelExists": "模型 {id} 已存在",
-      "modelNotFound": "模型 {id} 不存在"
+      "modelNotFound": "模型 {id} 不存在",
+      "modelIdRequired": "模型 ID 不能为空"
     },
     "pi": {
       "missingPackageName": "缺少包名",

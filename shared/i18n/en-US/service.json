@@ -106,7 +106,8 @@
       "exists": "Provider {name} already exists",
       "notFound": "Provider {name} not found",
       "modelExists": "Model {id} already exists",
-      "modelNotFound": "Model {id} not found"
+      "modelNotFound": "Model {id} not found",
+      "modelIdRequired": "Model ID is required"
     },
     "pi": {
       "missingPackageName": "Package name is required",

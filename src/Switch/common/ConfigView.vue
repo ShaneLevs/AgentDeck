@@ -230,30 +230,25 @@ const handleSaveProvider = async () => {
     (editForm.value.headers || []).forEach(({ key, value }) => {
       if (key && key.trim()) headersObj[key.trim()] = value;
     });
+    const patch = {
+      apiKey: editForm.value.apiKey,
+      baseUrl: editForm.value.baseUrl,
+      api: editForm.value.api,
+      headers: headersObj,
+      authHeader: editForm.value.authHeader,
+    };
     const finalName = newProviderName.value.trim() || editingProvider.value;
     if (finalName !== editingProvider.value) {
-      // 重命名：删除旧供应商 + 新建（模型跟随迁移）
-      const { providers: list } = window.services.readCommonProviders();
-      const oldProv = list.find((p) => p.name === editingProvider.value);
-      if (!oldProv) throw new Error(t('commonApp.config.providerNotFound', { name: editingProvider.value }));
-      window.services.deleteCommonProvider(editingProvider.value);
-      window.services.addCommonProvider({
-        name: finalName,
-        apiKey: editForm.value.apiKey,
-        baseUrl: editForm.value.baseUrl,
-        api: editForm.value.api,
-        headers: headersObj,
-        authHeader: editForm.value.authHeader,
-        models: oldProv.models || [],
-      });
+      if (providers.value.some((p) => p.name === finalName)) {
+        MessagePlugin.warning(t('commonApp.config.providerExists', { name: finalName }));
+        return;
+      }
+      // 改名是身份变更（name 就是供应商 ID）：先把其它字段落库，再由服务端整体迁移
+      // 网关配置与订阅关联里的同名引用；不能走「删旧 + 建新」，那样等于换了一条记录。
+      window.services.updateCommonProvider(editingProvider.value, patch);
+      window.services.renameCommonProvider(editingProvider.value, finalName);
     } else {
-      window.services.updateCommonProvider(editingProvider.value, {
-        apiKey: editForm.value.apiKey,
-        baseUrl: editForm.value.baseUrl,
-        api: editForm.value.api,
-        headers: headersObj,
-        authHeader: editForm.value.authHeader,
-      });
+      window.services.updateCommonProvider(editingProvider.value, patch);
     }
     MessagePlugin.success(t('commonApp.config.providerUpdated'));
     editDialog.value = false;
@@ -397,11 +392,16 @@ const handleModelFormConfirm = async (payload) => {
       if (!ok) throw new Error(t('commonApp.config.writeFailed'));
       MessagePlugin.success(t('commonApp.config.modelAdded', { id: payload.id }));
     } else if (payload.id !== payload.originalId) {
-      // ID 有变化：删除旧模型，添加新模型
-      const okDel = window.services.deleteCommonModel(payload.providerName, payload.originalId);
-      if (!okDel) throw new Error(t('commonApp.config.writeFailed'));
-      const okAdd = window.services.addCommonModel(payload.providerName, model);
-      if (!okAdd) throw new Error(t('commonApp.config.writeFailed'));
+      // 模型 ID 就是模型身份：查重后先更新其它字段（id 仍用旧值），再由服务端迁移
+      // 网关配置里指向旧 ID 的直连勾选与映射目标。
+      const models = (providers.value.find((p) => p.name === payload.providerName)?.models) || [];
+      if (models.some((m) => m.id === payload.id)) {
+        MessagePlugin.warning(t('commonApp.config.modelExists', { id: payload.id }));
+        return;
+      }
+      const okUpdate = window.services.updateCommonModel(payload.providerName, payload.originalId, { ...model, id: payload.originalId });
+      if (!okUpdate) throw new Error(t('commonApp.config.writeFailed'));
+      window.services.renameCommonModel(payload.providerName, payload.originalId, payload.id);
       MessagePlugin.success(t('commonApp.config.modelUpdated'));
     } else {
       const ok = window.services.updateCommonModel(payload.providerName, payload.originalId, model);

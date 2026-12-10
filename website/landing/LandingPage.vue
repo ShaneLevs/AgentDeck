@@ -19,7 +19,10 @@ import { agents, landingContent } from './content.js'
 
 const { lang } = useData()
 const content = computed(() => landingContent(lang.value))
+// 截图里是中文 UI：中文页用真截图，英文页暂时保留本地化 HTML 预览。
+const isEnglish = computed(() => String(lang.value || '').startsWith('en'))
 const asset = (path) => withBase('/' + path)
+const shot = (name, ext = 'png') => asset(`shots/${name}.zh.${ext}`)
 const docsHref = computed(() => withBase(content.value.agentsFooter.href))
 
 const caps = ['mcp', 'skill', 'plugin', 'usage']
@@ -62,7 +65,18 @@ const connectorIcons = { 'Claude Code': 'icons/icon-claude.svg', Codex: 'icons/i
         </div>
 
         <div class="ad-hero__art">
-          <AppWindow :app="content.app" />
+          <AppWindow v-if="isEnglish" :app="content.app" />
+          <picture v-else class="ad-hero__shot">
+            <source :srcset="shot('hero-shared-config', 'webp')" type="image/webp" />
+            <img
+              :src="shot('hero-shared-config')"
+              width="2032"
+              height="1632"
+              alt="AgentDeck 桌面版通用配置：左侧应用列表、顶部页签和供应商模型列表"
+              fetchpriority="high"
+              decoding="async"
+            />
+          </picture>
         </div>
         </div>
       </div>
@@ -118,31 +132,61 @@ const connectorIcons = { 'Claude Code': 'icons/icon-claude.svg', Codex: 'icons/i
 
         <div class="ad-shapes">
           <article v-for="shape in content.shapes" :key="shape.id" class="ad-shape">
-            <div v-if="shape.id === 'utools'" class="ad-art" role="img" aria-label="uTools 关键词唤起的 AgentDeck 面板">
-              <div class="ad-palette">
-                <span class="ad-palette__brand">
-                  <img :src="asset(content.brand.logo)" alt="" width="18" height="18" loading="lazy" decoding="async" />
-                  AgentDeck
-                </span>
-                <span class="ad-palette__query">切换配置</span>
-                <span class="ad-palette__key" aria-hidden="true">↵</span>
+            <template v-if="isEnglish">
+              <div v-if="shape.id === 'utools'" class="ad-art" role="img" aria-label="AgentDeck panel opened from a uTools keyword">
+                <div class="ad-palette">
+                  <span class="ad-palette__brand">
+                    <img :src="asset(content.brand.logo)" alt="" width="18" height="18" loading="lazy" decoding="async" />
+                    AgentDeck
+                  </span>
+                  <span class="ad-palette__query">Switch config</span>
+                  <span class="ad-palette__key" aria-hidden="true">↵</span>
+                </div>
+                <div class="ad-palette__rows" aria-hidden="true">
+                  <span class="is-active">Claude Code</span>
+                  <span>Codex</span>
+                  <span>Cline</span>
+                </div>
               </div>
-              <div class="ad-palette__rows" aria-hidden="true">
-                <span class="is-active">Claude Code</span>
-                <span>Codex</span>
-                <span>Cline</span>
+              <div v-else class="ad-art" role="img" aria-label="Desktop app window and tray panel">
+                <div class="ad-miniwin">
+                  <span class="ad-miniwin__bar" aria-hidden="true"><i /><i /><i /></span>
+                  <span class="ad-miniwin__rows" aria-hidden="true"><i /><i /><i /></span>
+                </div>
+                <div class="ad-tray">
+                  <img :src="asset(content.brand.logo)" alt="" width="16" height="16" loading="lazy" decoding="async" />
+                  <span>AgentDeck</span>
+                </div>
               </div>
-            </div>
-            <div v-else class="ad-art" role="img" aria-label="桌面应用窗口与托盘面板">
-              <div class="ad-miniwin">
-                <span class="ad-miniwin__bar" aria-hidden="true"><i /><i /><i /></span>
-                <span class="ad-miniwin__rows" aria-hidden="true"><i /><i /><i /></span>
+            </template>
+            <template v-else>
+              <div v-if="shape.id === 'utools'" class="ad-art ad-art--shot">
+                <picture class="ad-shot">
+                  <source :srcset="shot('utools-shared-config', 'webp')" type="image/webp" />
+                  <img
+                    :src="shot('utools-shared-config')"
+                    width="1632"
+                    height="1232"
+                    alt="uTools 中打开的 AgentDeck 通用配置面板"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </picture>
               </div>
-              <div class="ad-tray">
-                <img :src="asset(content.brand.logo)" alt="" width="16" height="16" loading="lazy" decoding="async" />
-                <span>AgentDeck</span>
+              <div v-else class="ad-art ad-art--shot">
+                <picture class="ad-shot">
+                  <source :srcset="shot('tray-gateway', 'webp')" type="image/webp" />
+                  <img
+                    :src="shot('tray-gateway')"
+                    width="832"
+                    height="980"
+                    alt="AgentDeck 桌面版托盘面板：网关运行状态和本月调用统计"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </picture>
               </div>
-            </div>
+            </template>
 
             <header class="ad-shape__head">
               <h3 class="ad-shape__title">{{ shape.name }}</h3>
@@ -395,7 +439,7 @@ const connectorIcons = { 'Claude Code': 'icons/icon-claude.svg', Codex: 'icons/i
 .ad-hero__grid {
   display: grid;
   width: 100%;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
   align-items: start;
   gap: 24px;
 }
@@ -445,6 +489,15 @@ const connectorIcons = { 'Claude Code': 'icons/icon-claude.svg', Codex: 'icons/i
 }
 .ad-hero__art {
   animation: adRise 720ms 80ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.ad-hero__shot {
+  display: block;
+  margin: 0;
+}
+.ad-hero__shot img {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 @keyframes adRise {
@@ -564,6 +617,30 @@ const connectorIcons = { 'Claude Code': 'icons/icon-claude.svg', Codex: 'icons/i
   border-radius: 11px;
   background: var(--ad-surface-2);
   overflow: hidden;
+}
+.ad-art--shot {
+  position: relative;
+  height: 250px;
+}
+.ad-art--shot::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 28px;
+  background: linear-gradient(to bottom, transparent, var(--ad-surface-2));
+  pointer-events: none;
+}
+.ad-shot {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.ad-shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
 }
 .ad-palette {
   display: flex;
@@ -1128,6 +1205,9 @@ const connectorIcons = { 'Claude Code': 'icons/icon-claude.svg', Codex: 'icons/i
 @media (max-width: 600px) {
   .ad-life {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .ad-art--shot {
+    height: 200px;
   }
   .ad-agents {
     grid-template-columns: repeat(3, minmax(0, 1fr));

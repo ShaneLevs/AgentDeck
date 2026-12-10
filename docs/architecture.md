@@ -188,7 +188,7 @@ Claude:
     桌面版托盘的「用量」页签只画这份落库数据；展开后停在用量页、或切到 / 再点一次用量页签时，先调 collectCommonUsageAsync
     （与通用统计页同一采集入口）再 readCommonUsageForTray 重画，网关页签不触发采集
     每日贡献另带 agentModels = { <agent>: { tokens, models } }：热力图 tooltip 据此按 agent 分组（模型并集仍供模型分布卡片用）
-    通用统计页的 Token 柱状图是同一份数据的纯前端派生（src/Switch/shared/UsageTokenChart.vue）：按天/按周分桶叠放（跨度 ≤ 30 天按天，> 30 天按周），可切「模型 / Agent」维度；分类取区间总量前 6 名、其余并入「其他」；悬浮某一天的某个分类时其余分类与其余天同步置灰，tooltip 只显示该分类当天用量；价格 / 速度 / 请求数等未落库口径不展示
+    通用统计页的 Token 柱状图是同一份数据的纯前端派生（src/Switch/shared/UsageTokenChart.vue）：按天/按周分桶叠放（跨度 ≤ 30 天按天，> 30 天按周），可切「模型 / Agent」维度；分类取区间总量前 10 名、其余并入「其他」；悬浮某一天的某个分类时其余分类与其余天同步置灰，tooltip 只显示该分类当天用量；价格 / 速度 / 请求数等未落库口径不展示
     模型名展示按大小写不敏感合并（**只改展示，不改落库与后端聚合口径**）：上游会以 muse-ember-1.1 / Muse-Ember-1.1
       两种写法上报同一模型，落库文档与 readAllAgentUsage 的 modelStats 仍按原始名分开计数；
       统计页在 applyResult 调 usageTokens.normalizeUsageModelsForDisplay 归一次（modelStats + 逐日 models +
@@ -201,6 +201,13 @@ Claude:
     出站支持 anthropic-messages / openai-completions / openai-responses，google-generative-ai 明确 400
     同协议透传（仅重写 model），跨协议经 canonical 中间格式转换（autoroute-convert/，含流式 SSE 双向转换）
     model 直查按勾选顺序取第一个，兼容「供应商/模型ID」消歧；推理接口校验下发给 agent 的随机 key（Authorization Bearer / x-api-key），/health 与只读模型列表放行
+    主数据没有独立 ID：供应商身份 = `name`，模型身份 =（供应商 `name`, 模型 `id`）；selection / mappings 存的就是这两个字面量
+      改名 / 改模型 ID 走 `services/rename.js`（renameCommonProvider / renameCommonModel），一个入口同时改写主数据、本机网关配置里的
+      selection 与映射目标、订阅用量的自动关联（items[].commonProvider 与 dismissed 键），不能按「删旧建新」处理。
+      供应商改名会写 `renamedFrom` 历史：可移植档镜像到其他设备后，`portable-sanitize.mergeLocalSensitive` 靠它把
+      旧名字下本机保存的 apiKey / 请求头接回新名字（模型 extraHeaders 按模型 ID 匹配，改 ID 也不再按下标错位）。
+      网关配置文档不存在时不创建（改名不该顺手生成配置）；已下发到各 agent 的条目是写入时快照，不跟着改名，下次下发才用新名字。
+      网关页对「供应商 / 模型已找不到」的引用给出失效提示（配置本身不自动清理，避免误删）
     模型映射（mapping 模式）：固定映射名 alias → 最多 3 个主数据模型，/v1/models 只返回映射名；不预置映射名，新增行一律留空，先选模型时若映射名仍为空则用所选模型显示名自动填充（空格转短横线），已填的名字不覆盖
       每个映射行的 strategy 决定多模型调配：failover（默认）按顺序尝试，前一个上游报错才切换下一个
       （只在响应头写出前可切换，流式一旦开始回传就无法改路由；切换成功后本次网关运行期间默认从成功的模型开始，网关重新启动后从第一个模型重新开始）

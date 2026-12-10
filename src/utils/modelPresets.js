@@ -25,4 +25,16 @@ const ensureMatcher = () => {
 };
 
 export const findModelPreset = (value) => ensureMatcher()(value);
+
+// 命中预设时的首选显示名：/models 接口给的 name 常是「厂商: 型号」这类写法，
+// 与设置页其他位置（预设名、批量添加）不一致；只要匹配到预设就优先用预设名。
+// 只排除歧义匹配；未命中返回空串，由调用方保留渠道名。
+// 注意与 modelLabel.js 的 presetDisplayName 区分：后者只服务于「没有名字时」的列表回落，
+// 因此额外要求 exact / alias，避免 token 命中把带版本后缀的模型认成基础模型。
+export const presetNameForModel = (value) => {
+  const result = findModelPreset(value);
+  if (!result || result.ambiguous) return "";
+  return String((result.preset && result.preset.name) || "").trim();
+};
+
 export { getPresetValues, tokenizeModelId, extractContextHint } from "./modelPresetMatch.js";

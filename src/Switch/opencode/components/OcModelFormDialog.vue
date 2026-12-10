@@ -10,6 +10,7 @@ import BrandMark from "../../../components/BrandMark.vue";
 import { useAutoFetchModels } from "../../../composables/useAutoFetchModels";
 import { useModelPresetAutofill } from "../../../composables/useModelPresetAutofill";
 import { filterModelOption } from "../../../utils/modelOptions";
+import { presetNameForModel } from "../../../utils/modelPresets";
 import { modelBrandById } from "../../../utils/modelBrands";
 
 // opencode 模型添加/编辑弹窗（二合一）：add 模式带 /models 自动拉取（选中条件回填），
@@ -67,13 +68,15 @@ const form = ref({});
 // 高级配置展开状态
 const advancedOpen = ref(false);
 
-// 选中模型：条件回填（仅在拉取到值时覆盖，不清空用户已填内容）
+// 选中模型：换模型即重写身份信息（ID / 名称），上下文只在拉到值时覆盖
 const onAutoModelSelect = (val) => {
   const m = autoModels.value.find(x => x.id === val);
   if (!m) return;
   form.value.id = m.id;
-  // 接口把 ID 当 name 时保持为空，交给本地预设 / 保存时回落 ID
-  if (m.name && m.name !== m.id) form.value.name = m.name;
+  // 命中预设时留空，交给紧随的失焦预设填充写入预设名（预设名优先于渠道名）；
+  // 没有命中预设才用渠道名，接口把 ID 当 name 时保持为空、保存时回落 ID
+  const fetchedName = m.name && m.name !== m.id ? String(m.name) : "";
+  form.value.name = presetNameForModel(m.id) ? "" : fetchedName;
   if (m.contextWindow) form.value.context = m.contextWindow;
   if (m.maxTokens) form.value.output = m.maxTokens;
   if (m.reasoning) form.value.reasoning = true;

@@ -17,6 +17,7 @@ import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import { useModelPresetAutofill } from "../../composables/useModelPresetAutofill";
 import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/modelOptions";
+import { presetNameForModel } from "../../utils/modelPresets";
 import { modelBrandFor } from "../../utils/modelBrands";
 import BrandMark from "../../components/BrandMark.vue";
 import ModelLabel from "../../components/ModelLabel.vue";
@@ -285,8 +286,9 @@ const applyAutoModel = (m) => {
   addModelForm.value = {
     ...addModelForm.value,
     id: m.id,
-    // 接口没给真正的展示名时留空：保存时本来就会回落成 ID
-    name: m.name && m.name !== m.id ? m.name : "",
+    // 命中预设时留空，交给紧随的失焦预设填充写入预设名（预设名优先于渠道名）；
+    // 没有命中预设才用渠道名，接口没给真正的展示名时留空（保存时回落成 ID）
+    name: presetNameForModel(m.id) ? "" : (m.name && m.name !== m.id ? m.name : ""),
     contextWindow: m.contextWindow || 0,
     maxTokens: m.maxTokens || 0,
     reasoning: !!m.reasoning,

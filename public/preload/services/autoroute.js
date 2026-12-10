@@ -231,6 +231,64 @@ const readAutoRouteConfig = () => {
 const writeAutoRouteConfig = (patch) =>
   persistConfig(sanitizeConfig({ ...readAutoRouteConfig(), ...patch, updatedAt: Date.now() }));
 
+// ==================== 身份变更后的引用改写 ====================
+// 供应商的身份就是 name、模型的身份是（供应商 name, 模型 id）——没有独立 ID 字段。
+// 改名 / 改模型 ID 之后，配置里指向旧字面量的 selection 与映射目标会静默失效（请求 404），
+// 所以在改名入口（services/rename.js）里把本机网关配置一起改写。
+// 只在配置文档已存在时动手：用户没开过网关，就不该在改名时顺手建一份配置（也不会生成 key）。
+const gatewayConfigDocExists = () => {
+  for (const id of [getDocId(), getLegacyMachineDocId(), LEGACY_DOC_ID]) {
+    try {
+      const doc = db.get(id);
+      if (doc && doc.data) return true;
+    } catch (e) {
+      /* 读失败按「不存在」处理，调用方不该被存储错误挡住改名 */
+    }
+  }
+  return false;
+};
+
+// mapSelection / mapTarget 命中时返回新对象，未命中必须原样返回入参，用引用相等统计改动条数。
+const rewriteAutoRouteRefs = (mapSelection, mapTarget) => {
+  if (!gatewayConfigDocExists()) return 0;
+  const config = readAutoRouteConfig();
+  let changed = 0;
+  const selection = (config.selection || []).map((sel) => {
+    const next = mapSelection(sel);
+    if (next !== sel) changed += 1;
+    return next;
+  });
+  const mappings = (config.mappings || []).map((mapping) => {
+    if (!mapping || !Array.isArray(mapping.models)) return mapping;
+    let rowChanged = false;
+    const models = mapping.models.map((target) => {
+      const next = mapTarget(target);
+      if (next !== target) {
+        changed += 1;
+        rowChanged = true;
+      }
+      return next;
+    });
+    return rowChanged ? { ...mapping, models } : mapping;
+  });
+  if (!changed) return 0;
+  writeAutoRouteConfig({ selection, mappings });
+  return changed;
+};
+
+const renameAutoRouteProviderRefs = (oldName, newName) => {
+  if (!oldName || !newName || oldName === newName) return 0;
+  const patch = (entry) => (entry && entry.provider === oldName ? { ...entry, provider: newName } : entry);
+  return rewriteAutoRouteRefs(patch, patch);
+};
+
+const renameAutoRouteModelRefs = (providerName, oldId, newId) => {
+  if (!providerName || !oldId || !newId || oldId === newId) return 0;
+  const patch = (entry) =>
+    entry && entry.provider === providerName && entry.modelId === oldId ? { ...entry, modelId: newId } : entry;
+  return rewriteAutoRouteRefs(patch, patch);
+};
+
 // ==================== 运行状态 ====================
 
 const outputRateMeter = createOutputRateMeter();
@@ -1412,5 +1470,7 @@ module.exports = {
   setAutoRouteEnabled,
   setAutoRouteMappingActive: setMappingActive,
   getAutoRouteStatus,
+  renameAutoRouteProviderRefs,
+  renameAutoRouteModelRefs,
   TAKEOVER_APP_IDS,
 };

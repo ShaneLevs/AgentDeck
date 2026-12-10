@@ -1,5 +1,6 @@
 import { ref, computed } from "vue";
 import { t } from "../i18n";
+import { presetNameForModel } from "../utils/modelPresets.js";
 import { toModelAutoCompleteOptions } from "../utils/modelOptions";
 
 // 「自动拉取模型列表」共享逻辑：调用 window.services.fetchProviderModels
@@ -39,14 +40,15 @@ export function useAutoFetchModels() {
   };
 
   // 拉取结果回填表单（id / 名称 / 上下文 / 最大输出 / 推理）。
-  // 接口没有真正的展示名时（多数中转站直接拿 ID 当 name）把显示名称留空：
-  // 空值保存时本来就会回落成 ID，写成 ID 反而会让预设名看起来「已由用户填过」。
+  // 显示名称交给预设：命中预设时这里不写渠道名（渠道名会被当成「用户已填」，预设名就进不来），
+  // 紧随其后的失焦自动填充会写入预设名并记入 lastApplied，换模型时能一起回滚。
+  // 未命中预设时用渠道名；接口拿 ID 当 name 时留空（保存本来会回落 ID）。
   const applyAutoModel = (m, form) => {
     const fetchedName = m.name && String(m.name) !== String(m.id) ? String(m.name) : "";
     form.value = {
       ...form.value,
       id: m.id,
-      name: fetchedName,
+      name: presetNameForModel(m.id) ? "" : fetchedName,
       contextWindow: m.contextWindow || 0,
       maxTokens: m.maxTokens || 0,
       reasoning: !!m.reasoning,

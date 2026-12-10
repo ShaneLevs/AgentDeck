@@ -25,13 +25,20 @@ const props = defineProps({
   emptyDescription: { type: String, default: "" },
 });
 
-const MAX_SEGMENTS = 6;
+// 单独着色的分类数：前 MAX_SEGMENTS 个按排名着色，其余合并成「其他」。
+// 上限受 PALETTE 长度约束，改这里要同时补色。
+const MAX_SEGMENTS = 10;
 // 分桶粒度分界：区间跨度 ≤ 30 天按天统计，超过才按周
 const DAY_THRESHOLD_DAYS = 30;
 const MAX_X_LABELS = 10;
 
-// 低饱和现代色：暗色卡片上也够区分，不靠高亮荧光色抢注意力
-const PALETTE = ["#6366f1", "#14b8a6", "#f59e0b", "#ec4899", "#0ea5e9", "#8b5cf6"];
+// 低饱和现代色：暗色卡片上也够区分，不靠高亮荧光色抢注意力。
+// 前 8 个与桌面版托盘面板（shared/panel/panel.html 的 PALETTE）一致，
+// 后 2 个继续按色相拉开距离；相邻排名之间不出现相近色相。
+const PALETTE = [
+  "#6366f1", "#14b8a6", "#f59e0b", "#ec4899", "#0ea5e9",
+  "#8b5cf6", "#84cc16", "#ef4444", "#22c55e", "#f97316",
+];
 const OTHER_COLOR = "#94a3b8";
 const OTHER_KEY = "__other";
 

@@ -7,6 +7,8 @@ import { findModelPreset, getPresetValues } from "../utils/modelPresets.js";
 // - 只有当前值仍等于 baseline 或 lastApplied 时才允许覆盖，用户手改过的字段始终保留；
 // - 例外：显示名称等于模型 ID 时视为占位（多数 /models 接口直接拿 ID 当 name，
 //   保存时也会回落 ID），允许被预设名覆盖，否则「命中预设却只显示 ID」的老问题会回来。
+//   渠道给的展示名不是占位：命中预设时下拉选中路径不写渠道名（见 presetNameForModel），
+//   让预设名在这里写入并记入 lastApplied，换模型时才能一起回滚。
 const cloneValue = (value) => {
   if (value === undefined || value === null) return value;
   return JSON.parse(JSON.stringify(value));

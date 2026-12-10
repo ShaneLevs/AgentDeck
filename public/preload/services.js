@@ -67,6 +67,7 @@ const grok = require("./services/grok");
 const cline = require("./services/cline");
 const commandCode = require("./services/command-code");
 const common = require("./services/common");
+const rename = require("./services/rename");
 const connectionTest = require("./services/connection-test");
 const dispatch = require("./services/dispatch");
 const commands = require("./services/commands");
@@ -155,6 +156,24 @@ const wrapAutoRouteWrite = (write) =>
       console.error("[autoroute] 托管 Agent 自动同步排队失败:", e && e.message ? e.message : e);
     }
     return after;
+  };
+
+// 通用供应商 / 模型改名会改写网关配置里的引用（rename.js）。改完补一次托管 Agent 同步：
+// 直连模式下 agent 侧记录的是模型 ID，改 ID 后必须重建才能请求到新名字。
+// 只有真的改写了网关引用才排队（没动网关配置的改名不该触发重建）；
+// before 传 null 是刻意的——不能为了取快照在「用户从没开过网关」时创建配置文档。
+const wrapRename = (renameFn) =>
+  function (...args) {
+    const result = renameFn(...args);
+    const touchedGateway = !!result && ((result.providerRefs || 0) > 0 || (result.modelRefs || 0) > 0);
+    if (touchedGateway) {
+      try {
+        dispatch.scheduleManagedAutoRouteSync(null, autoroute.readAutoRouteConfig());
+      } catch (e) {
+        console.error("[autoroute] 改名后托管 Agent 同步排队失败:", e && e.message ? e.message : e);
+      }
+    }
+    return result;
   };
 
 window.services = {
@@ -431,6 +450,9 @@ window.services = {
   addCommonProvider: common.addCommonProvider,
   updateCommonProvider: common.updateCommonProvider,
   deleteCommonProvider: common.deleteCommonProvider,
+  // 身份变更（name / model.id 就是身份）：主数据 + 网关引用 + 订阅关联一起改写
+  renameCommonProvider: wrapRename(rename.renameCommonProvider),
+  renameCommonModel: wrapRename(rename.renameCommonModel),
   addCommonModel: common.addCommonModel,
   addCommonModels: common.addCommonModels,
   updateCommonModel: common.updateCommonModel,

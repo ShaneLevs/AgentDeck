@@ -14,6 +14,7 @@ import GatewayTakeoverTag from "../../components/GatewayTakeoverTag.vue";
 import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand";
 import { useModelPresetAutofill } from "../../composables/useModelPresetAutofill";
 import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/modelOptions";
+import { presetNameForModel } from "../../utils/modelPresets";
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import { modelBrandFor } from "../../utils/modelBrands";
 import BrandMark from "../../components/BrandMark.vue";
@@ -279,7 +280,10 @@ const applyFetchedModel = (id) => {
   if (!m) return;
   if (m.contextWindow > 0) addModelForm.value.maxContextSize = m.contextWindow;
   if (m.maxTokens > 0 && addProviderType.value === "anthropic") addModelForm.value.maxOutputSize = m.maxTokens;
-  if (m.name && m.name !== id && !addModelForm.value.displayName) addModelForm.value.displayName = m.name;
+  // 命中预设时不写渠道名：显示名称留空，失焦后由预设填上预设名（预设名优先于渠道名）
+  if (!presetNameForModel(id) && m.name && m.name !== id && !addModelForm.value.displayName) {
+    addModelForm.value.displayName = m.name;
+  }
 };
 const aliasTouched = ref(false);
 const onModelIdInput = (v) => {

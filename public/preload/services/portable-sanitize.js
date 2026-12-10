@@ -105,33 +105,48 @@ const clearSensitiveFields = (data) => {
 }
 
 // 云端旧档缺少敏感字段时，不能为空值覆盖本机库里的真实配置。
+// 供应商改名后云端条目是新名字、本机凭据还挂在旧名字下：按 renamedFrom 回查一次，
+// 避免跨设备改名把 apiKey / 请求头清空（改名入口见 services/rename.js）。
+const findLocalProvider = (localProviders, provider) => {
+  const byName = localProviders.find((item) => item && item.name === provider.name)
+  if (byName) return byName
+  const history = Array.isArray(provider.renamedFrom) ? provider.renamedFrom : []
+  if (!history.length) return null
+  return localProviders.find((item) => item && history.includes(item.name)) || null
+}
+
+// 模型按 ID 匹配优先（改名后仍能带上 extraHeaders），旧档没有 ID 时退回原下标。
+const restoreProviderSecrets = (incoming, localProviders) =>
+  incoming.map((provider) => {
+    if (!isObject(provider)) return provider
+    const current = findLocalProvider(localProviders, provider)
+    const headers = Object.keys(provider.headers || {}).length
+      ? provider.headers
+      : (current && current.headers) || {}
+    const models = Array.isArray(provider.models)
+      ? provider.models.map((model, index) => {
+          if (!isObject(model)) return model
+          const localModels = Array.isArray(current?.models) ? current.models : []
+          const localModel =
+            localModels.find((item) => item && item.id === model.id) || localModels[index] || null
+          const extraHeaders = Object.keys(model.extraHeaders || {}).length
+            ? model.extraHeaders
+            : (localModel && localModel.extraHeaders) || {}
+          return { ...model, extraHeaders }
+        })
+      : provider.models
+    const apiKey = provider.apiKey
+      ? provider.apiKey
+      : (current && current.apiKey) || ''
+    return { ...provider, apiKey, headers, models }
+  })
+
 const mergeLocalSensitive = (incoming, local) => {
   const next = clone(incoming)
   if (!isObject(next)) return next
   const prev = isObject(local) ? local : {}
   if (Array.isArray(next.providers)) {
-    const localProviders = Array.isArray(prev.providers) ? prev.providers : []
-    next.providers = next.providers.map((provider) => {
-      if (!isObject(provider)) return provider
-      const current = localProviders.find((item) => item && item.name === provider.name)
-      const headers = Object.keys(provider.headers || {}).length
-        ? provider.headers
-        : (current && current.headers) || {}
-      const models = Array.isArray(provider.models)
-        ? provider.models.map((model, index) => {
-            if (!isObject(model)) return model
-            const localModel = Array.isArray(current?.models) ? current.models[index] : null
-            const extraHeaders = Object.keys(model.extraHeaders || {}).length
-              ? model.extraHeaders
-              : (localModel && localModel.extraHeaders) || {}
-            return { ...model, extraHeaders }
-          })
-        : provider.models
-      const apiKey = provider.apiKey
-        ? provider.apiKey
-        : (current && current.apiKey) || ''
-      return { ...provider, apiKey, headers, models }
-    })
+    next.providers = restoreProviderSecrets(next.providers, Array.isArray(prev.providers) ? prev.providers : [])
   }
   if (isObject(next.mcpServers)) {
     const localServers = isObject(prev.mcpServers) ? prev.mcpServers : {}
@@ -152,28 +167,10 @@ const mergeLocalSensitive = (incoming, local) => {
     next.data.mcpServers = servers
   }
   if (isObject(next.data) && Array.isArray(next.data.providers)) {
-    const localProviders = Array.isArray(prev.data?.providers) ? prev.data.providers : []
-    next.data.providers = next.data.providers.map((provider) => {
-      if (!isObject(provider)) return provider
-      const current = localProviders.find((item) => item && item.name === provider.name)
-      const headers = Object.keys(provider.headers || {}).length
-        ? provider.headers
-        : (current && current.headers) || {}
-      const models = Array.isArray(provider.models)
-        ? provider.models.map((model, index) => {
-            if (!isObject(model)) return model
-            const localModel = Array.isArray(current?.models) ? current.models[index] : null
-            const extraHeaders = Object.keys(model.extraHeaders || {}).length
-              ? model.extraHeaders
-              : (localModel && localModel.extraHeaders) || {}
-            return { ...model, extraHeaders }
-          })
-        : provider.models
-      const apiKey = provider.apiKey
-        ? provider.apiKey
-        : (current && current.apiKey) || ''
-      return { ...provider, apiKey, headers, models }
-    })
+    next.data.providers = restoreProviderSecrets(
+      next.data.providers,
+      Array.isArray(prev.data?.providers) ? prev.data.providers : [],
+    )
   }
   if (isObject(next.data) && Array.isArray(next.data.extraFields) && next.data.extraFields.length === 0 && Array.isArray(prev.data?.extraFields)) {
     next.data.extraFields = prev.data.extraFields

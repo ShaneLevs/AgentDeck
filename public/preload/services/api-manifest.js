@@ -503,6 +503,8 @@ module.exports = {
     "addCommonProvider",
     "updateCommonProvider",
     "deleteCommonProvider",
+    "renameCommonProvider",
+    "renameCommonModel",
     "addCommonModel",
     "addCommonModels",
     "updateCommonModel",
