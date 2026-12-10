@@ -14,7 +14,7 @@ const zh = {
     nav: [
       { text: '指南', link: '/docs/', activeMatch: '/docs/' },
       { text: '应用', link: '/docs/agents' },
-      { text: '下载', link: '/docs/install' },
+      { text: '安装', link: '/docs/install' },
       { text: 'GitHub', link: REPO },
     ],
     sidebar: {
@@ -80,7 +80,7 @@ const en = {
     nav: [
       { text: 'Guide', link: '/en/docs/', activeMatch: '/en/docs/' },
       { text: 'Apps', link: '/en/docs/agents' },
-      { text: 'Download', link: '/en/docs/install' },
+      { text: 'Install', link: '/en/docs/install' },
       { text: 'GitHub', link: REPO },
     ],
     sidebar: {
@@ -144,15 +144,28 @@ export default defineConfig({
   cleanUrls: false,
   lastUpdated: true,
   head: [
-    ['link', { rel: 'icon', type: 'image/png', href: `${BASE}icons/logo.png` }],
-    ['meta', { name: 'theme-color', content: '#14181f' }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: `${BASE}icons/logo.svg` }],
+    ['link', { rel: 'preconnect', href: 'https://fonts.googleapis.com' }],
+    ['link', { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' }],
+    [
+      'link',
+      {
+        rel: 'stylesheet',
+        href: 'https://fonts.googleapis.com/css2?family=Epilogue:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap',
+      },
+    ],
+    ['meta', { name: 'theme-color', content: '#ffffff' }],
+    ['meta', { name: 'page-type', content: 'software' }],
+    ['meta', { name: 'site-kind', content: 'software' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:site_name', content: 'AgentDeck' }],
+    ['meta', { property: 'og:title', content: 'AgentDeck' }],
+    ['meta', { property: 'og:description', content: zh.description }],
     ['meta', { property: 'og:image', content: `https://shanelevs.github.io${BASE}icons/logo.png` }],
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
   ],
   themeConfig: {
-    logo: '/icons/logo.png',
+    logo: '/icons/logo.svg',
     socialLinks: [{ icon: 'github', link: REPO }],
     search: { provider: 'local' },
     editLink: {

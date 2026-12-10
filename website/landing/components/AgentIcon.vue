@@ -18,7 +18,7 @@ const style = computed(() =>
 
 <template>
   <span class="agent-icon" :style="style">
-    <img class="agent-icon__img" :src="src" :alt="alt" />
+    <img class="agent-icon__img" :src="src" :alt="alt" width="64" height="64" loading="lazy" decoding="async" />
   </span>
 </template>
 

@@ -53,18 +53,17 @@ Mapping is for writing intent rather than model numbers into an agent: `pro` poi
 
 ### Dispatch strategies
 
-Each mapping row picks one of four strategies:
+A row with a single model needs no strategy. Rows with multiple models can pick one of three strategies; Fail over is the default:
 
 | Strategy | Behavior |
 |---|---|
-| First only | Always the first model in the row |
-| Failover | Try in order; move on only when the previous upstream errors |
+| Fail over | Try in order; move on only when the previous upstream errors (default) |
 | Random | Pick one at random per request |
 | Round robin | Rotate in order |
 
 Failover can only reroute before response headers are sent; once a stream starts flowing, the route is fixed. After a successful failover, that model stays the default until the gateway restarts, at which point it begins again from the first.
 
-Under "First only" and "Failover", the active model's index is highlighted green. Dragging model numbers reorders the row — the primary, the fallback chain, or the rotation order.
+Under Fail over, the active model's index is highlighted green. Click another model's number to switch the active model manually; if that model errors, the gateway still falls back through the row automatically. Dragging model numbers reorders the row — the primary, the fallback chain, or the rotation order.
 
 ### Aliases in usage stats
 

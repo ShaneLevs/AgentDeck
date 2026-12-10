@@ -1,25 +1,31 @@
 /**
  * AgentDeck 站点品牌覆盖。
  *
- * 颜色：中性灰做界面，单一强调色 #1a5ce0 只用于路径、链接与主按钮。
- * 实测对比度（WCAG AA）：正文 #1d1d1f / #ffffff 16.83:1，#4b4b51 8.66:1，
- * 次要文字 #6e6e73 5.07:1，强调色 5.75:1；暗色依次为 15.37 / 8.80 / 5.27 / 7.19。
+ * 颜色：中性灰做界面，单一强调色 #1a5ce0 只用于按钮、链接与焦点；
+ * 只有 logo 保留整条彩虹色。实测对比度（WCAG AA）：
+ * 正文 #14151a / #ffffff 16.9:1，#4a4b52 8.7:1，次要文字 #6e6e73 5.1:1，
+ * 强调色 5.75:1；暗色依次为 15.4 / 8.8 / 5.3 / 3.0。
  *
  * 只覆盖 VitePress 变量与落地页自己的 --ad-* 令牌，不写死组件结构。
  */
 
 :root {
   /* 语义色：一处改，落地页与文档页同时生效 */
-  --ad-text-1: #1d1d1f;
-  --ad-text-2: #4b4b51;
+  --ad-text-1: #14151a;
+  --ad-text-2: #4a4b52;
   --ad-text-3: #6e6e73;
   --ad-surface: #ffffff;
-  --ad-surface-sunken: #f5f5f7;
-  --ad-line: #d8d8dc;
-  --ad-line-strong: #b4b4bb;
+  --ad-surface-2: #f3f3ef;
+  --ad-line: #e3e3dd;
+  --ad-line-strong: #c9c9c2;
   --ad-accent: #1a5ce0;
-  --ad-font-mono: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono',
-    monospace;
+  --ad-dark: #121318;
+  --ad-dark-ink: #f5f7fb;
+  --ad-gut: clamp(20px, 5vw, 80px);
+  --ad-font-display: 'Epilogue', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue',
+    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
+  --ad-font-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Consolas,
+    'Liberation Mono', monospace;
 
   /* 文档页的链接与选中态沿用同一个强调色，避免链接退化成正文灰 */
   --vp-c-brand-1: #1a5ce0;
@@ -28,27 +34,29 @@
   --vp-c-brand-soft: rgba(26, 92, 224, 0.1);
 
   --vp-c-bg: #ffffff;
-  --vp-c-bg-alt: #f5f5f7;
-  --vp-c-bg-soft: #f5f5f7;
+  --vp-c-bg-alt: #f7f7f4;
+  --vp-c-bg-soft: #f3f3ef;
 
-  --vp-c-text-1: #1d1d1f;
-  --vp-c-text-2: #4b4b51;
+  --vp-c-text-1: #14151a;
+  --vp-c-text-2: #4a4b52;
   --vp-c-text-3: #6e6e73;
-  --vp-c-divider: #d8d8dc;
+  --vp-c-divider: #e3e3dd;
 
   --vp-font-family-base: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue',
     'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
 }
 
 .dark {
-  --ad-text-1: #f5f5f7;
+  --ad-text-1: #f4f4f2;
   --ad-text-2: #b9b9c0;
   --ad-text-3: #8e8e93;
   --ad-surface: #1b1b1f;
-  --ad-surface-sunken: #131316;
-  --ad-line: #34343a;
+  --ad-surface-2: #141418;
+  --ad-line: #2e2e34;
   --ad-line-strong: #4a4a52;
   --ad-accent: #7aa7ff;
+  --ad-dark: #0b0c0f;
+  --ad-dark-ink: #f5f7fb;
 
   --vp-c-brand-1: #7aa7ff;
   --vp-c-brand-2: #9cbcff;
@@ -56,18 +64,63 @@
   --vp-c-brand-soft: rgba(122, 167, 255, 0.14);
 
   --vp-c-bg: #1b1b1f;
-  --vp-c-bg-alt: #131316;
+  --vp-c-bg-alt: #0f0f12;
   --vp-c-bg-soft: #202027;
 
-  --vp-c-text-1: #f5f5f7;
+  --vp-c-text-1: #f4f4f2;
   --vp-c-text-2: #b9b9c0;
   --vp-c-text-3: #8e8e93;
-  --vp-c-divider: #34343a;
+  --vp-c-divider: #2e2e34;
 }
 
 /* 导航栏 logo 与标题对齐 */
 .VPNavBarTitle .logo {
   height: 26px;
+}
+
+/* 顶栏与落地页共用同一条左右边线：--ad-gut 与 .ad-wrap 的边距一致。
+   落地页去掉 wrapper 的 32px 内边距，让 .container 自己按 --ad-gut 对齐。 */
+body:has(.ad-landing) .VPNavBar .wrapper {
+  padding-left: 0;
+  padding-right: 0;
+}
+.VPNavBar .container {
+  max-width: calc(1280px + 2 * var(--ad-gut));
+  padding-left: var(--ad-gut);
+  padding-right: var(--ad-gut);
+}
+
+/* 落地页与文档页统一用同一套字体；图标字体不受影响。 */
+.VPNav {
+  font-family: var(--ad-font-display);
+}
+
+/* 落地页不需要 VitePress 的「回到顶部」浮层。 */
+body:has(.ad-landing) .VPLocalNav {
+  display: none;
+}
+
+/* 支持的应用：一层很淡的点阵地面，把 14 个图标和留白托住。 */
+.ad-landing #agents {
+  background-image: radial-gradient(rgba(20, 21, 26, 0.07) 1px, transparent 1.4px);
+  background-size: 26px 26px;
+}
+.dark .ad-landing #agents {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1.4px);
+}
+
+/* 320px 时顶栏再收紧一点，避免头像把内容挤出屏幕。 */
+@media (max-width: 360px) {
+  .VPNavBar .container {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
+/* 键盘焦点始终看得见：统一一圈品牌色描边。 */
+:where(a, button, input, textarea, select, summary):focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
 }
 
 /* 标题收紧字距，正文保持默认 */
@@ -92,25 +145,57 @@
 
 /* ==================== 落地页 ==================== */
 /* 落地页是整幅自绘的 page 布局：清掉 VPPage / VPContent 的默认内边距，
-   让正文从导航栏下沿开始，直到页脚都由 LandingPage.vue 控制。 */
+   让正文从导航栏下沿开始，直到页脚都由 LandingPage.vue 控制。
+   主题自带的 VPFooter 在落地页关闭，避免出现两层页脚。 */
 .vp-doc .ad-landing {
   padding: 0;
+}
+
+body:has(.ad-landing) .VPFooter {
+  display: none;
+}
+
+body:has(.ad-landing) .VPContent {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* VitePress 的文档排版不进入落地页：标题、段落、链接一律交给组件自己的样式。
+   （h2 默认会带一条上边框和顶部内边距，这里统一去掉。） */
+.vp-doc .ad-landing :where(h1, h2, h3, h4) {
+  border-top: 0;
+  padding-top: 0;
+  margin-top: 0;
+}
+
+.vp-doc .ad-landing a {
+  text-decoration: none;
 }
 
 .ad-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  min-height: 38px;
-  padding: 0 18px;
-  border-radius: 8px;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 9px;
   border: 1px solid transparent;
-  font-size: 14.5px;
+  font-family: var(--ad-font-display);
+  font-size: 15px;
   font-weight: 500;
   line-height: 1.2;
   text-decoration: none;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease,
+    transform 120ms ease;
+}
+
+.ad-btn:hover {
+  transform: translateY(-1px);
+}
+
+.ad-btn:active {
+  transform: translateY(0);
 }
 
 .ad-btn--primary {
@@ -149,20 +234,8 @@
   .ad-btn {
     transition: none;
   }
-}
-
-/* 首屏环形图标飞向「支持的应用」时，静态副本让位给浮层（AgentFlight.vue） */
-.ad-landing.is-agent-flight .ad-hero__icons {
-  visibility: hidden;
-}
-
-/* 网格里只留底框，图标由浮层画在同一个位置；用 opacity 保住图片的 alt */
-.ad-landing.is-agent-flight .ad-agent__tile .agent-icon__img {
-  opacity: 0;
-}
-
-/* 飞行的图标从各段落标题下方穿过，不压住标题文字 */
-.ad-landing .ad-head {
-  position: relative;
-  z-index: 26;
+  .ad-btn:hover,
+  .ad-btn:active {
+    transform: none;
+  }
 }
