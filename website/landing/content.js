@@ -22,7 +22,7 @@ export const agents = [
   { id: 'commandcode', name: 'Command Code', icon: 'icons/icon-commandcode.svg', scale: 0.78, mcp: true, skill: true, plugin: false, usage: true },
   { id: 'omp', name: 'omp', icon: 'icons/icon-omp.svg', scale: 1.24, mcp: false, skill: false, plugin: false, usage: true },
   { id: 'kimi', name: 'Kimi Code', icon: 'icons/icon-kimi.svg', scale: 0.84, mcp: false, skill: false, plugin: false, usage: true },
-  { id: 'minimax', name: 'MiniMax Code', icon: 'icons/icon-minimax.svg', scale: 0.78, mcp: false, skill: false, plugin: false, usage: true },
+  { id: 'minimax', name: 'MiniMax Code', icon: 'icons/icon-minimax.svg', scale: 0.85, mcp: false, skill: false, plugin: false, usage: true },
   { id: 'qoder', name: 'Qoder', icon: 'icons/icon-qoder.svg', scale: 0.91, mcp: false, skill: false, plugin: false, usage: false },
   { id: 'zcode', name: 'ZCode', icon: 'icons/icon-zcode.svg', scale: 0.92, mcp: false, skill: false, plugin: false, usage: true },
   { id: 'hermes', name: 'Hermes', icon: 'icons/icon-hermes.svg', scale: 0.91, mcp: false, skill: false, plugin: false, usage: false },
