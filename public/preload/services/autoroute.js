@@ -100,8 +100,13 @@ const clientLabelOf = (req) => {
   for (const [prefix, label] of CLIENT_UA_LABELS) {
     if (lower.startsWith(prefix)) return label;
   }
-  // 认不出：只留 UA 的产品段（第一个空白前），去掉版本号，限制长度避免撑破行
-  const head = ua.split(/\s+/)[0].split("/")[0];
+  // 认不出：取 UA 的产品段（第一个空白前）。版本号（`Mozilla/5.0`、`curl/8.7`）去掉，
+  // 但斜杠后不是版本号时保留整段（`ShaneLevs/GoodJob` 这种产品名自带斜杠，不能按斜杠一刀切）；
+  // 限长避免撑破日志行
+  const product = ua.split(/\s+/)[0] || "";
+  const slash = product.indexOf("/");
+  const suffix = slash >= 0 ? product.slice(slash + 1) : "";
+  const head = suffix && /^v?\d/i.test(suffix) ? product.slice(0, slash) : product;
   return head.slice(0, 24);
 };
 
