@@ -7,10 +7,11 @@ import { useAutoRouteStatus } from "../../composables/useAutoRouteStatus";
 import { useAgentVisibility } from "../../composables/useAgentVisibility";
 import { usePageRefresh } from "../../composables/usePageRefresh";
 import { useUnitFormat } from "../../composables/useUnitFormat";
-import { agentLabel } from "../../composables/agentMeta";
+import { agentLabel, AGENT_META } from "../../composables/agentMeta";
 import { modelBrandFor, modelBrandFromName } from "../../utils/modelBrands";
 import ModelCascader from "../../components/ModelCascader.vue";
 import BrandMark from "../../components/BrandMark.vue";
+import AgentIcon from "../../components/AgentIcon.vue";
 import "./styles/AutoRouteView.css";
 
 const { t } = useI18n();
@@ -854,9 +855,26 @@ const logCacheHit = (log) => {
 
 // 「最近请求」第二行的信息块：来源 / 输入 / 输出 / 缓存读 / 缓存写 / 缓存命中，悬停看精确值。
 // 没有 usage 或上游还没回 token 时只留能确定的项，避免一排 0。
+// tone 驱动第二行的配色（来源灰、输入蓝、输出橙、缓存读青、缓存写紫、命中绿），
+// 让一眼扫过去能分清单指标，而不是整行同一档灰字。
+// 来源标签与 agentMeta 里的展示名同名（preload 的 CLIENT_UA_LABELS 就是这么写的），
+// 反查一次就能给已接入的 Agent 配图标；认不出的 UA 只显示文字。
+const AGENT_ID_BY_LABEL = new Map(
+  Object.entries(AGENT_META).map(([id, meta]) => [meta.name.toLowerCase(), id]),
+);
+const logClientAgent = (label) => AGENT_ID_BY_LABEL.get(String(label || "").toLowerCase()) || "";
+
 const logParts = (log) => {
   const parts = [];
-  if (log.client) parts.push({ key: "client", text: log.client, title: log.client });
+  if (log.client) {
+    parts.push({
+      key: "client",
+      tone: "client",
+      agent: logClientAgent(log.client),
+      text: log.client,
+      title: log.client,
+    });
+  }
   const u = log.usage;
   if (!u) return parts;
   const prompt = logPromptTokens(u);
@@ -865,18 +883,21 @@ const logParts = (log) => {
   const cached = u.cacheReadTokens || 0;
   parts.push({
     key: "input",
+    tone: "input",
     text: `${t('commonApp.autoRoute.logInput')} ${fmtTokensK(prompt)}`,
     // 输入是含缓存的总量（与上方统计区的 promptTokens 同口径），缓存读/写是它的子集
     title: `${t('commonApp.autoRoute.logInput')} ${prompt}（${t('commonApp.autoRoute.logInputHint')}）`,
   });
   parts.push({
     key: "output",
+    tone: "output",
     text: `${t('commonApp.autoRoute.logOutput')} ${fmtTokensK(out)}`,
     title: `${t('commonApp.autoRoute.logOutput')} ${out}`,
   });
   if (cached) {
     parts.push({
       key: "cacheRead",
+      tone: "cache-read",
       text: `${t('commonApp.autoRoute.cacheRead')} ${fmtTokensK(cached)}`,
       title: `${t('commonApp.autoRoute.cacheRead')} ${cached}`,
     });
@@ -884,6 +905,7 @@ const logParts = (log) => {
   if (u.cacheWriteTokens) {
     parts.push({
       key: "cacheWrite",
+      tone: "cache-write",
       text: `${t('commonApp.autoRoute.cacheWrite')} ${fmtTokensK(u.cacheWriteTokens)}`,
       title: `${t('commonApp.autoRoute.cacheWrite')} ${u.cacheWriteTokens}`,
     });
@@ -891,6 +913,7 @@ const logParts = (log) => {
   const hit = logCacheHit(log);
   parts.push({
     key: "cacheHit",
+    tone: "cache-hit",
     text: `${t('commonApp.autoRoute.logCacheHit')} ${hit === null ? "—" : fmtPct(hit)}`,
     title: hit === null
       ? t('commonApp.autoRoute.logCacheHitNoData')
@@ -1371,7 +1394,22 @@ onUnmounted(() => {
           <span class="autoroute-log-elapsed" :title="`${t('commonApp.autoRoute.logElapsed')} ${elapsedMs(log)}ms`">
             {{ t('commonApp.autoRoute.logElapsed') }} {{ fmtElapsed(elapsedMs(log)) }}
           </span>
-          <span v-for="part in logParts(log)" :key="part.key" class="autoroute-log-fact" :title="part.title">{{ part.text }}</span>
+          <span
+            v-for="part in logParts(log)"
+            :key="part.key"
+            class="autoroute-log-fact"
+            :class="part.tone ? `is-${part.tone}` : ''"
+            :title="part.title"
+          >
+            <AgentIcon
+              v-if="part.agent"
+              :src="AGENT_META[part.agent].icon"
+              :size="13"
+              :alt="part.text"
+              class="autoroute-log-client-icon"
+            />
+            {{ part.text }}
+          </span>
           <span v-if="log.error" class="autoroute-log-error" :title="log.error">{{ log.error }}</span>
         </div>
       </div>

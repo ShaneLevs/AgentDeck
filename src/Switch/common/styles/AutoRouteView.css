@@ -241,7 +241,23 @@
   white-space: nowrap;
   flex-shrink: 0;
 }
-.autoroute-log-fact { padding-left: 6px; border-left: 1px solid var(--td-component-stroke); }
+.autoroute-log-fact { display: inline-flex; align-items: center; gap: 4px; padding-left: 6px; border-left: 1px solid var(--td-component-stroke); }
+/* 已接入 Agent 的来源图标：固定尺寸不参与收缩，白色底板在明暗两套主题下都可见 */
+.autoroute-log-client-icon { flex: 0 0 auto; }
+/* 每类指标一个固定色相，扫一眼能分清，而不是整行同一档灰字：
+   来源弱灰、输入蓝、输出橙、缓存读青、缓存写紫、命中绿。
+   11px 小字要够对比度，同时别太扎眼：浅色档用低饱和的深色，暗色档用同色系的哑光亮色 */
+.autoroute-log-fact.is-client { color: var(--td-text-color-secondary); }
+.autoroute-log-fact.is-input { color: #3f6ea8; }
+.autoroute-log-fact.is-output { color: #9a6a2f; }
+.autoroute-log-fact.is-cache-read { color: #3f7d7a; }
+.autoroute-log-fact.is-cache-write { color: #6b5aa6; }
+.autoroute-log-fact.is-cache-hit { color: #4a7c4e; }
+:root[theme-mode="dark"] .autoroute-log-fact.is-input { color: #7f9cc4; }
+:root[theme-mode="dark"] .autoroute-log-fact.is-output { color: #c9a06a; }
+:root[theme-mode="dark"] .autoroute-log-fact.is-cache-read { color: #74b3ad; }
+:root[theme-mode="dark"] .autoroute-log-fact.is-cache-write { color: #a396d0; }
+:root[theme-mode="dark"] .autoroute-log-fact.is-cache-hit { color: #7fb383; }
 /* 报错原因：有足够空间时跟在同行信息后；不足一行时整块折到下一行铺满，保持可读，悬停 title 看全文 */
 .autoroute-log-error { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--td-error-color); }
 .autoroute-log-arrow { flex-shrink: 0; color: var(--td-text-color-placeholder); }
