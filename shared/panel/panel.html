@@ -1279,6 +1279,26 @@
     max-width: 100%;
     display: block;
   }
+  /* Agent 图标：彩色 SVG + 白色圆角底板，尺寸与模型品牌图标对齐 */
+  .agent-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 12px;
+    height: 12px;
+    box-sizing: border-box;
+    border-radius: 22%;
+    background: #fff;
+    overflow: hidden;
+    line-height: 1;
+  }
+  .agent-mark-img {
+    display: block;
+    width: 80%;
+    height: 80%;
+    object-fit: contain;
+  }
   /* 网关模型清单 / 映射目标下拉的模型行图标稍大，与 13px 文字对齐 */
   .picker-item .brand-mark,
   .mapping-option .brand-mark,
@@ -1712,6 +1732,17 @@
     )
   }
 
+  // Agent 图标：彩色成品 SVG 放在白色圆角底板上（与主窗口 AgentIcon 一致），无图标时返回空串。
+  function agentMarkHtml(src, name) {
+    if (!src) return ''
+    const title = name ? ' title="' + esc(name) + '" aria-label="' + esc(name) + '"' : ' aria-hidden="true"'
+    return (
+      '<span class="agent-mark"' + title + ' role="img">' +
+        '<img class="agent-mark-img" src="' + esc(src) + '" alt="" />' +
+      '</span>'
+    )
+  }
+
   function invokeAction(action, args) {
     const bridge = adapter()
     if (!bridge || typeof bridge.invokeAction !== 'function') {
@@ -1838,6 +1869,26 @@
     cline: 'Cline',
     commandcode: 'Command Code',
   }
+  // Agent 图标与主窗口同源：public/ 下的彩色 SVG，随页面同级部署（dist/ 与 dist-app/ 根目录）。
+  // 模型图标来自 preload 的 logos 字典（单色 currentColor），Agent 图标是成品图形，
+  // 因此用 <img> + 白色圆角底板复刻主窗口 AgentIcon 的观感，不跟面板文字色变化。
+  const AGENT_ICONS = {
+    claude: 'icon-claude.svg',
+    opencode: 'icon-opencode.svg',
+    pi: 'icon-pi.svg',
+    omp: 'icon-omp.svg',
+    codex: 'icon-codex.svg',
+    kimi: 'icon-kimi.svg',
+    minimax: 'icon-minimax.svg',
+    qoder: 'icon-qoder.svg',
+    zcode: 'icon-zcode.svg',
+    hermes: 'icon-hermes.svg',
+    dsh: 'icon-dsh.svg',
+    grok: 'icon-grok.svg',
+    cline: 'icon-cline.svg',
+    commandcode: 'icon-commandcode.svg',
+  }
+  const agentIconOf = (key) => (usageDimension === 'agent' ? AGENT_ICONS[key] || '' : '')
   let usageDays = []
   let usageDimension = 'model'
   let chartData = null // renderUsage 缓存的当前维度数据，供 hover 读取
@@ -2565,6 +2616,7 @@
       order: index,
       tokens,
       markKey: usageDimension === 'model' ? markOf.get(key) || '' : '',
+      agentIcon: agentIconOf(key),
     }))
     const otherTokens = ranked.slice(MAX_CATEGORIES).reduce((sum, [, tokens]) => sum + tokens, 0)
     if (otherTokens > 0) {
@@ -2575,11 +2627,13 @@
         order: MAX_CATEGORIES,
         tokens: otherTokens,
         markKey: '',
+        agentIcon: '',
       })
     }
     const orderOf = new Map(categories.map((c) => [c.key, c.order]))
     const colorOf = new Map(categories.map((c) => [c.key, c.color]))
     const markKeyOf = new Map(categories.map((c) => [c.key, c.markKey]))
+    const agentIconOfCat = new Map(categories.map((c) => [c.key, c.agentIcon]))
     const maxTotal = days.reduce((max, day) => Math.max(max, dayTotal(day)), 0)
     const top = niceTop(maxTotal)
 
@@ -2600,6 +2654,7 @@
           color: colorOf.get(key) || OTHER_COLOR,
           height: total > 0 ? (tokens / total) * 100 : 0,
           markKey: markKeyOf.get(key) || '',
+          agentIcon: agentIconOfCat.get(key) || '',
         }))
       return { date: day.date, total, height: top > 0 ? (total / top) * 100 : 0, segments }
     })
@@ -2673,7 +2728,9 @@
     chartLegend.innerHTML = data.categories.map((cat) => (
       '<span class="legend-chip" data-cat="' + esc(cat.key) + '">' +
         '<span class="legend-dot" style="background:' + cat.color + '"></span>' +
-        (cat.markKey ? brandMarkHtml(cat.markKey, usageLogos, cat.label) : '') +
+        (cat.agentIcon
+          ? agentMarkHtml(cat.agentIcon, cat.label)
+          : (cat.markKey ? brandMarkHtml(cat.markKey, usageLogos, cat.label) : '')) +
         '<span class="legend-name" title="' + esc(cat.label) + '">' + esc(cat.label) + '</span>' +
         '<span class="legend-value">' + esc(fmtTokens(cat.tokens)) + '</span>' +
       '</span>'
@@ -2703,7 +2760,9 @@
       const lines = column.segments.slice(0, 4).map((seg) => (
         '<div class="tip-line">' +
           '<span class="tip-dot" style="background:' + seg.color + '"></span>' +
-          (seg.markKey ? brandMarkHtml(seg.markKey, usageLogos, seg.label) : '') +
+          (seg.agentIcon
+            ? agentMarkHtml(seg.agentIcon, seg.label)
+            : (seg.markKey ? brandMarkHtml(seg.markKey, usageLogos, seg.label) : '')) +
           '<span class="tip-name">' + esc(seg.label) + '</span>' +
           '<span class="tip-value">' + esc(fmtTokens(seg.tokens)) + '</span>' +
         '</div>'
@@ -2719,7 +2778,9 @@
       '<span>' + esc(fmtTokens(column.total)) + '</span></div>' +
       '<div class="tip-line">' +
         '<span class="tip-dot" style="background:' + category.color + '"></span>' +
-        (category.markKey ? brandMarkHtml(category.markKey, usageLogos, category.label) : '') +
+        (category.agentIcon
+          ? agentMarkHtml(category.agentIcon, category.label)
+          : (category.markKey ? brandMarkHtml(category.markKey, usageLogos, category.label) : '')) +
         '<span class="tip-name">' + esc(category.label) + '</span>' +
         '<span class="tip-value">' + esc(fmtTokens(seg ? seg.tokens : 0)) + '</span>' +
       '</div>' +
