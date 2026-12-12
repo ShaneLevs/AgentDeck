@@ -20,7 +20,7 @@ const id = getNativeId()
 const DOC_ID = id ? `${LEGACY_DOC_ID}_${id}` : LEGACY_DOC_ID
 
 const darkBackgroundEnabled = ref(false)
-// 'prismatic' | 'pixel' | 'aurora' | 'galaxy'
+// 'prismatic' | 'pixel' | 'aurora' | 'galaxy' | 'snow'
 const darkEffect = ref('prismatic')
 // 设置面板的下拉值：'none' 表示关闭，其余沿用 darkEffect
 const backgroundEffect = computed(() => (darkBackgroundEnabled.value ? darkEffect.value : 'none'))
@@ -100,7 +100,8 @@ export function installAppearance() {
       doc.effect === 'prismatic' ||
       doc.effect === 'pixel' ||
       doc.effect === 'aurora' ||
-      doc.effect === 'galaxy'
+      doc.effect === 'galaxy' ||
+      doc.effect === 'snow'
     ) {
       darkEffect.value = doc.effect
     }

@@ -29,6 +29,10 @@
       "galaxy": {
         "name": "Galaxy",
         "desc": "星河漫游"
+      },
+      "snow": {
+        "name": "Pixel Snow",
+        "desc": "圣诞节/冬季特供"
       }
     }
   }

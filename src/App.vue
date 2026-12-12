@@ -8,6 +8,7 @@ import PrismaticBurst from './components/PrismaticBurst.vue'
 import FaultyTerminal from './components/FaultyTerminal.vue'
 import Aurora from './components/Aurora.vue'
 import Galaxy from './components/Galaxy.vue'
+import PixelSnow from './components/PixelSnow.vue'
 import { useAppearance } from './composables/useAppearance'
 import { useLocale } from './composables/useLocale'
 import { loadModelCatalog, syncModelCatalogOnWindowShow } from './utils/modelCatalogState'
@@ -89,6 +90,24 @@ onMounted(() => {
       v-if="isDark && darkBackgroundEnabled && darkEffect === 'galaxy'"
       :transparent="false"
       :mouse-interaction="false"
+    />
+    <PixelSnow
+      v-if="isDark && darkBackgroundEnabled && darkEffect === 'snow'"
+      color="#e6edff"
+      :density="0.55"
+      :speed="1"
+      :wind="0.25"
+      :sway="0.6"
+      :flake-size="1"
+      :pixel-size="3"
+      :depth="0.6"
+      :brightness="1"
+      :glow="0.8"
+      :twinkle="0.35"
+      :accumulate="false"
+      :intro="true"
+      :opacity="1"
+      :light-mode="false"
     />
     <Switch v-if="['claudeConfig', 'opencodeConfig', 'piConfig', 'ompConfig', 'codexConfig', 'kimiConfig', 'minimaxConfig', 'qoderConfig', 'zcodeConfig', 'hermesConfig', 'dshConfig', 'grokConfig', 'clineConfig', 'commandcodeConfig', 'commonConfig', 'installClaudeSkill', 'installOpencodeSkill', 'installCommonSkill', 'installPiExtension', 'installCommandCodeSkill', 'switchSkillScene'].includes(route)" :route="route" :payload="payload" />
   </ConfigProvider>

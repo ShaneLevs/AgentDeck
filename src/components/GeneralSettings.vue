@@ -163,7 +163,7 @@ const unitOptions = computed(() => [
   { label: t('settings.statsUnit.cn'), value: 'cn' },
 ])
 
-// 五项：关闭 + 四种特效；说明放进每个下拉选项里（label 只用于输入框展示）
+// 六项：关闭 + 五种特效；说明放进每个下拉选项里（label 只用于输入框展示）
 const backgroundOptions = computed(() => [
   {
     label: t('appearance.effects.none.name'),
@@ -189,6 +189,11 @@ const backgroundOptions = computed(() => [
     label: t('appearance.effects.galaxy.name'),
     desc: t('appearance.effects.galaxy.desc'),
     value: 'galaxy',
+  },
+  {
+    label: t('appearance.effects.snow.name'),
+    desc: t('appearance.effects.snow.desc'),
+    value: 'snow',
   },
 ])
 </script>

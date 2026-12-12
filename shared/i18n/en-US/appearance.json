@@ -29,6 +29,10 @@
       "galaxy": {
         "name": "Galaxy",
         "desc": "Drifting galaxy"
+      },
+      "snow": {
+        "name": "Pixel Snow",
+        "desc": "Christmas / winter special"
       }
     }
   }
