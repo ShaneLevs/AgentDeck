@@ -439,12 +439,16 @@ eq(patchedRows[0].tokens.input, 500, '补输出不影响输入')
 const saved = JSON.parse(JSON.stringify(dbDocs.get('agentdeck_agent_usage_grok_test-native')))
 ok(!!saved && !!saved.days, '落库 agentdeck_agent_usage_grok_<nativeId>')
 // session 被清理 → 回放历史（两棵树都删掉）
+// 落库是「按天 / 按模型合并」而不是整份覆盖：中途读到的旧日期（3 天前那次的 770）
+// 也会留在历史档里，所以回放的是历次统计的并集，以清理前的历史档总量为准。
+const historyTotal = grok.readGrokUsageFromHistory()?.summary.totalTokens || 0
 fs.rmSync(sessionsRoot, { recursive: true, force: true })
 fs.rmSync(agentHostRoot, { recursive: true, force: true })
 const replayed = grok.readGrokUsage(true)
-eq(replayed.summary.totalTokens, 360 + 5500, '源文件被清理后回放落库历史')
+ok(historyTotal > 360 + 5500, `历史档累积了中途读到的日期（total=${historyTotal}）`)
+eq(replayed.summary.totalTokens, historyTotal, '源文件被清理后回放落库历史')
 const quick = grok.readGrokUsageFromHistory()
-ok(quick && quick.summary.totalTokens === 360 + 5500, '快速路径只读历史')
+ok(quick && quick.summary.totalTokens === historyTotal, '快速路径只读历史')
 
 // ===== 端到端：模型行只有输入、输出写在 turn 上（老版本 / 中转站常见形态） =====
 // 这一份放在历史回放断言之后，避免它的落库影响上面的期望值。

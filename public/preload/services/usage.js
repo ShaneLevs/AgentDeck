@@ -125,34 +125,91 @@ const calculateStats = (messageRecords, sessionMap, options = {}) => {
 // 文档 ID 按机器隔离：agentdeck_agent_usage_<agent>_<nativeId>（同 heatmap/usage_cache 先例，
 // 统计派生自本机文件，跨设备同步互相覆盖无意义）。
 // days 形状与 heatmap 一致：{ 'YYYY-MM-DD': { tokens, inputTokens, outputTokens, models } }
-// 各 agent 统计页打开时在「计算完成」处落库（Claude 另有自己的热力图历史档），
-// DSH 反过来把这份落库数据当历史档用：会话日志被清理后，已消失日期仍能参与统计。
+// 各 agent 统计页打开时在「计算完成」处落库（Claude 另有自己的热力图历史档）。
+// 写入一律是「与已有文档合并」而不是整份覆盖（saveAgentUsage → mergeUsageDay）：
+// 同一天同一模型取用量较大的一份，日期 / 模型取并集，源日志被清理或 Agent 重装后历史不缩水。
 
 // claude / opencode / pi / codex / omp / dsh / zcode / grok / cline / commandcode / minimax / kimi：
-// 「通用」统计页合并这些 agent；dsh / zcode / grok / cline / commandcode / kimi
-// 另用它做历史合并（源数据被清理后回放历史，不归零）
+// 「通用」统计页合并这些 agent 的落库文档；落库本身的按天 / 按模型合并对所有 agent 生效
 const AGENT_USAGE_IDS = ['claude', 'opencode', 'pi', 'codex', 'omp', 'dsh', 'zcode', 'grok', 'cline', 'commandcode', 'minimax', 'kimi']
 
 const agentUsageDocId = (agent) => `agentdeck_agent_usage_${agent}_${getNativeId()}`
 
-// 全零结果跳过写入：OpenCode/Pi 读取失败兜底会返回空统计，避免误清历史数据
+// 单个模型条目的用量总量（与统计页「模型分布」同口径：输入 + 输出 + 缓存读写）。
+// 合并时用它判断同一模型的两份数据哪一份更完整。
+const modelUsageTotal = (m) => (
+  ((m && m.inputTokens) || 0) + ((m && m.outputTokens) || 0) +
+  ((m && m.cacheReadTokens) || 0) + ((m && m.cacheCreationTokens) || 0)
+)
+
+// 旧版 ZCode / DSH 落库时模型键带过 provider 前缀（provider-x/model），
+// 新版本已剥掉；合并时用裸名识别「同一模型的旧写法」。
+const bareModelName = (name) => {
+  const text = String(name || '')
+  const slash = text.indexOf('/')
+  return slash >= 0 ? text.slice(slash + 1) : text
+}
+
+// 合并「同一天」的两份数据：两侧的模型全部保留，同一模型取用量较大的一份。
+// 源文件被清理 / Agent 重装后，新解析出的数字往往比历史小，不能用它覆盖更完整的旧数据。
+// 例外：旧前缀键（provider-x/model）遇到同名裸键时以裸键为准，避免读历史时同一模型算两遍。
+// 日级 tokens / input / output 同样取较大值（不求和：日志还在时两侧是同一份数据，求和会翻倍）。
+const mergeUsageDay = (stored, incoming) => {
+  const incomingModels = (incoming && incoming.models) || {}
+  const models = {}
+  for (const [name, m] of Object.entries((stored && stored.models) || {})) {
+    const bare = bareModelName(name)
+    if (bare !== name && Object.prototype.hasOwnProperty.call(incomingModels, bare)) continue
+    models[name] = m
+  }
+  for (const [name, m] of Object.entries(incomingModels)) {
+    const prev = models[name]
+    if (!prev || modelUsageTotal(m) >= modelUsageTotal(prev)) models[name] = m
+  }
+  const bigger = (key) => Math.max(
+    ((stored && stored[key]) || 0),
+    ((incoming && incoming[key]) || 0),
+  )
+  return {
+    ...(stored || {}),
+    ...(incoming || {}),
+    tokens: bigger('tokens'),
+    inputTokens: bigger('inputTokens'),
+    outputTokens: bigger('outputTokens'),
+    models,
+  }
+}
+
+// 按日期键合并两份 days 映射（文档里的 days 与 contributions 的索引形状一致）
+const mergeUsageDays = (storedDays = {}, incomingDays = {}) => {
+  const out = {}
+  for (const [date, day] of Object.entries(storedDays || {})) out[date] = day
+  for (const [date, day] of Object.entries(incomingDays || {})) {
+    out[date] = out[date] ? mergeUsageDay(out[date], day) : day
+  }
+  return out
+}
+
+// 落库前先与本机已有文档合并（见 mergeUsageDay）：日志被清理 / Agent 重装后，
+// 源文件里已经消失的日期和模型不会被一次「重新统计」覆盖掉。
+// 全零结果仍然跳过写入：OpenCode/Pi 读取失败兜底会返回空统计，避免误清历史数据。
 const saveAgentUsage = (agent, contributions) => {
   try {
     const docId = agentUsageDocId(agent)
     const days = {}
-    for (const day of contributions) {
-      if (day.tokens > 0) {
-        days[day.date] = {
-          tokens: day.tokens,
-          inputTokens: day.inputTokens || 0,
-          outputTokens: day.outputTokens || 0,
-          models: day.models || {},
-        }
+    for (const day of contributions || []) {
+      if (!day || !day.date || !(day.tokens > 0)) continue
+      days[day.date] = {
+        tokens: day.tokens,
+        inputTokens: day.inputTokens || 0,
+        outputTokens: day.outputTokens || 0,
+        models: day.models || {},
       }
     }
     if (Object.keys(days).length === 0) return false
-    const doc = { _id: docId, nativeId: getNativeId(), agent, days, updatedAt: Date.now() }
     const existing = db.get(docId)
+    const mergedDays = mergeUsageDays(existing && existing.days, days)
+    const doc = { _id: docId, nativeId: getNativeId(), agent, days: mergedDays, updatedAt: Date.now() }
     if (existing) doc._rev = existing._rev
     db.put(doc)
     return true
@@ -171,6 +228,23 @@ const readAgentUsage = (agent) => {
     console.error('[agent usage] 读库失败:', agent, error)
     return {}
   }
+}
+
+// 把落库历史合并进一份刚算出来的逐日贡献（统计页展示用）：日期取并集、同一天同一模型取较大值。
+// 日志被清理 / Agent 重装后，页面不会只剩重装后那几天（合并规则与落库同源，见 mergeUsageDay）。
+const mergeAgentUsageContributions = (agent, contributions = []) => {
+  const stored = readAgentUsage(agent)
+  const byDate = new Map()
+  for (const [date, day] of Object.entries(stored)) byDate.set(date, { ...day, date })
+  for (const day of contributions || []) {
+    if (!day || !day.date) continue
+    const prev = byDate.get(day.date)
+    byDate.set(day.date, prev ? mergeUsageDay(prev, day) : { ...day })
+  }
+  const merged = Array.from(byDate.values()).sort((a, b) => String(a.date).localeCompare(String(b.date)))
+  // 展示口径与 calculateStats 一致：输入（含缓存）= 总量 - 输出（落库里的旧档可能是未缓存输入）
+  for (const day of merged) day.inputTokens = (day.tokens || 0) - (day.outputTokens || 0)
+  return merged
 }
 
 // 读全部已适配 agent 的落库统计，按日期与模型跨 agent 合并。
@@ -382,4 +456,4 @@ const readCommonUsageForTray = (days = 60) => {
   return { days: rows, logos: modelBrands.logosFor(brands) }
 }
 
-module.exports = { localDayKey, emptyContributions, fillEmptyContributions, calculateStats, saveAgentUsage, readAgentUsage, readAgentUsageFromHistory, readAllAgentUsage, readCommonUsageForTray }
+module.exports = { localDayKey, emptyContributions, fillEmptyContributions, calculateStats, saveAgentUsage, readAgentUsage, readAgentUsageFromHistory, mergeAgentUsageContributions, readAllAgentUsage, readCommonUsageForTray }

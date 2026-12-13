@@ -194,29 +194,47 @@ const runUsageTask = (agent, force, options) =>
   });
 
 // 对外：与同步版本同参同返回，只是异步化
+// 后台重统计结果先与本机落库历史合并再交给页面（规则见 usage.mergeAgentUsageContributions）：
+// 日志被清理 / Agent 重装后，页面不会突然只剩重装后那几天，历史档里的日期与模型照样显示。
+const mergeHistoryIntoStats = (agent, stats) => {
+  if (!stats || agent === "common") return stats;
+  try {
+    return {
+      ...stats,
+      contributions: require("./usage").mergeAgentUsageContributions(
+        agent,
+        stats.contributions || [],
+      ),
+    };
+  } catch (e) {
+    console.error("[usage-async] 合并落库历史失败:", e);
+    return stats;
+  }
+};
+
 const readClaudeUsageAsync = (force) =>
-  unwrapStats(() => runUsageTask("claude", force));
+  unwrapStats("claude", () => runUsageTask("claude", force));
 
 const readOpencodeUsageAsync = () =>
-  unwrapStats(() => runUsageTask("opencode", false));
+  unwrapStats("opencode", () => runUsageTask("opencode", false));
 
 const readPiUsageAsync = () =>
-  unwrapStats(() => runUsageTask("pi", false));
+  unwrapStats("pi", () => runUsageTask("pi", false));
 
 const readCodexUsageAsync = () =>
-  unwrapStats(() => runUsageTask("codex", false));
+  unwrapStats("codex", () => runUsageTask("codex", false));
 
 // omp：会话 JSONL（含 gc 归档的 .jsonl.gz）解析走后台线程
 const readOmpUsageAsync = () =>
-  unwrapStats(() => runUsageTask("omp", false));
+  unwrapStats("omp", () => runUsageTask("omp", false));
 
 // Kimi Code：wire.jsonl 解析（只扫 usage.record 行）走后台线程
 const readKimiUsageAsync = () =>
-  unwrapStats(() => runUsageTask("kimi", false));
+  unwrapStats("kimi", () => runUsageTask("kimi", false));
 
 // MiniMax Code：会话 JSONL 解析走后台线程（同 Pi），不阻塞渲染层
 const readMinimaxUsageAsync = () =>
-  unwrapStats(() => runUsageTask("minimax", false));
+  unwrapStats("minimax", () => runUsageTask("minimax", false));
 
 // 快速路径：纯读落库历史重建统计（不解析源文件），供统计页进页面先展示；无历史返回 null
 const readAgentUsageFromHistory = (agent) =>
@@ -224,7 +242,7 @@ const readAgentUsageFromHistory = (agent) =>
 
 // 通用统计页快速路径：合并 13 个 agent 的历史档也放到 worker，避免大对象构建阻塞渲染层
 const readCommonUsageAsync = () =>
-  unwrapStats(() => runUsageTask("common", false));
+  unwrapStats("common", () => runUsageTask("common", false));
 
 // 通用统计采集：13 个 agent 放进同一个 worker 任务串行执行，结果只回传轻量状态；
 // includeStats=true 时顺带返回本轮采集后的合并统计，省掉页面再排一次全量读取。
@@ -235,21 +253,22 @@ const collectCommonUsageAsync = async (force = false, includeStats = false) => {
   return msg.collected || {};
 };
 
-const unwrapStats = async (read) => (await read()).stats;
+const unwrapStats = async (agent, read) =>
+  mergeHistoryIntoStats(agent, (await read()).stats);
 
 const readZcodeUsageAsync = () =>
-  unwrapStats(() => runUsageTask("zcode", false));
+  unwrapStats("zcode", () => runUsageTask("zcode", false));
 
 const readDshUsageAsync = (force) =>
-  unwrapStats(() => runUsageTask("dsh", force));
+  unwrapStats("dsh", () => runUsageTask("dsh", force));
 
 const readGrokUsageAsync = (force) =>
-  unwrapStats(() => runUsageTask("grok", force));
+  unwrapStats("grok", () => runUsageTask("grok", force));
 
 const readClineUsageAsync = (force) =>
-  unwrapStats(() => runUsageTask("cline", force));
+  unwrapStats("cline", () => runUsageTask("cline", force));
 const readCommandCodeUsageAsync = (force) =>
-  unwrapStats(() => runUsageTask("commandcode", force));
+  unwrapStats("commandcode", () => runUsageTask("commandcode", force));
 
 module.exports = {
   readClaudeUsageAsync,

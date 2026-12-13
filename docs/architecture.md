@@ -179,7 +179,12 @@ Claude:
       Grok: description / temperature / topP / extraHeaders 写入模型条目
       Cline: input 含 image → images、reasoning → reasoning（streaming/tools 恒开）
       Command Code: options / baseURL / api / reasoningEfforts / cost 写入模型条目
-  汇总统计 → 各 agent 统计页计算后落库 agentdeck_agent_usage_<agent>_<nativeId>（agent = claude / opencode / pi / dsh / zcode / grok / cline / commandcode / minimax / kimi / omp；days 按日期存 tokens/input/output/models，全零跳过防误清）
+  汇总统计 → 各 agent 统计页计算后落库 agentdeck_agent_usage_<agent>_<nativeId>（agent = claude / opencode / pi / dsh / zcode / grok / cline / commandcode / minimax / kimi / omp；days 按日期存 tokens/input/output/models）
+    落库是「与已有文档合并」而不是整份覆盖（usage.saveAgentUsage → mergeUsageDay）：日期取并集，同一天同一模型取用量较大的一份，
+      日级 tokens/input/output 也取较大值（不求和：日志还在时两侧是同一份数据，求和会翻倍）；全零结果跳过写入防误清。
+      源日志被清理 / Agent 重装后，源文件里消失的日期与模型不会因为一次重新统计被覆盖掉；
+      旧前缀模型键（provider-x/model）遇到同名裸键时以裸键为准，避免读历史时同一模型算两遍。
+      统计页展示同样在后台重统计结果上合并一次落库历史（usage-async 的 mergeHistoryIntoStats），页面不会只剩重装后那几天。
     **日期键全仓库唯一实现 = usage.localDayKey（本地日期）**：热力图按本地日期铺格子，
       reader 里不得再写 ts.split('T')[0] / toISOString().split('T')[0]（那是 UTC 日期），
       否则东八区 00:00–08:00 的用量被记到「昨天」、热力图「今日」恒为 0。
@@ -195,7 +200,8 @@ Claude:
       通用页 agentModels.models），展示名取全区间用量最大的写法（平局取先出现），会话数等数值字段一并求和；
       日期区间重算、Token 柱状图、热力图浮层因此拿到同一套名字。托盘走 preload readCommonUsageForTray，
       在窗口内按同一规则合并后再下发（面板按精确名排名，不先统一会拆成两个分类）。
-    DSH / ZCode / Grok / Cline / Command Code / Kimi 反向把该文档当历史档：源数据（会话日志 / 用量库 / 结算文件）被清理后回放历史
+    DSH / ZCode / Grok / Cline / Command Code / Kimi / omp / Claude 另有「源文件为空时直接回放该文档」的读取侧兜底；
+      写入侧统一合并后，历史档对所有 agent 都是累积的（没有兜底的 Codex / OpenCode / Pi / MiniMax 也不再丢历史）
   本地网关 → 本地模型服务（http://127.0.0.1:<port>，默认 17877）：
     入站 POST /v1/messages（Anthropic）/ /v1/chat/completions（OpenAI Chat）/ /v1/responses（OpenAI Responses）+ GET /v1/models、GET /v1/codex/models（Codex 目录形状，1 MiB 上限，与 /v1/models 同一套模型 ID）
     出站支持 anthropic-messages / openai-completions / openai-responses，google-generative-ai 明确 400
