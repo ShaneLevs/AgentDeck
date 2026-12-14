@@ -42,7 +42,7 @@ Providers and models are a cross-agent inventory, so one entry serves every agen
 
 Inside the provider card, click "Add model" and enter a model ID such as `gpt-5-codex` or `claude-sonnet-4-5`.
 
-For many models at once, use "Batch add": filter by ID, tick the rows, confirm. Duplicate IDs are skipped automatically.
+For many models at once, use "Batch add": filter by ID, click a model tag to select it, then confirm. Base config is filled from preset data automatically, and duplicate IDs are skipped.
 
 Model metadata is optional. Context window and max output are written to agents that understand them; leave them blank and the agent's own defaults apply.
 

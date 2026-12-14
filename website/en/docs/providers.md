@@ -44,7 +44,7 @@ Each provider owns a model list. The model ID is required; everything else is op
 
 Leaving the model ID field matches a preset and fills in the rest. When a preset matches, its display name wins over the one returned by the model list. Presets update automatically every day; if you're offline, open Settings → About to fetch the latest data manually.
 
-"Batch add" handles dozens of models at once: filter by ID or name, use the header checkbox to select a column, and apply context window or max output to ticked rows. Duplicate IDs are skipped automatically.
+"Batch add" handles dozens of models at once: filter by ID or name, and click model tags to select them. Context window, max output, capabilities and cost are filled from preset data automatically — no per-row setup. Duplicate IDs are skipped automatically.
 
 ## How API keys are stored
 
