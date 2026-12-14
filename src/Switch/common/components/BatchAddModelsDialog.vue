@@ -2,7 +2,7 @@
 import { ref, computed, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { Button, Input, Dialog, MessagePlugin } from "tdesign-vue-next";
-import { CheckIcon, RefreshIcon } from "tdesign-icons-vue-next";
+import { RefreshIcon } from "tdesign-icons-vue-next";
 import BrandMark from "../../../components/BrandMark.vue";
 import ModelLabel from "../../../components/ModelLabel.vue";
 import { MODEL_EFFORT_OPTIONS } from "../../../constants";
@@ -258,11 +258,8 @@ watch(() => props.visible, (v) => {
             :title="row.existing ? t('commonApp.batchAdd.existingHint') : row.id"
             @click="toggleRow(row)"
           >
-            <span class="common-batch-mark">
-              <CheckIcon v-if="row.selected" />
-            </span>
             <BrandMark :brand="modelBrandById(row.id)" :name="row.labelModel.name || row.id" :size="16" />
-            <ModelLabel :model="row.labelModel" variant="tag" />
+            <ModelLabel :model="row.labelModel" variant="stack" />
             <span v-if="row.existing" class="common-batch-existing-badge">{{ t('commonApp.batchAdd.existingBadge') }}</span>
           </button>
         </div>

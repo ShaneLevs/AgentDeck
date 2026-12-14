@@ -11,7 +11,7 @@ const props = defineProps({
   extraIdFields: { type: Array, default: () => [] },
   // 记录里没有名字时，用本地预设目录反查（仅 exact / alias 命中）
   presetFallback: { type: Boolean, default: false },
-  // row = 列表行；tag = 供应商卡片里的模型 chip
+  // row = 列表行；tag = 供应商卡片里的模型 chip；stack = 名称在上、ID 在下（批量添加标签）
   variant: { type: String, default: "row" },
   // 点击次信息（模型 ID）复制，事件交给页面处理剪贴板
   copyable: { type: Boolean, default: false },
@@ -87,6 +87,10 @@ const onCopy = () => {
 }
 /* chip 单行：主信息不动，由次信息让位（可收缩 + 可省略） */
 .model-label--tag .model-label-secondary { flex: 0 1 auto; min-width: 0; }
+/* 批量添加标签：名称主行、模型 ID 次行，标签宽度由内容决定 */
+.model-label--stack { flex-direction: column; align-items: flex-start; gap: 1px; flex-wrap: nowrap; }
+.model-label--stack .model-label-primary { font-size: 12px; }
+.model-label--stack .model-label-secondary { flex: 0 0 auto; }
 .model-label-copyable { cursor: pointer; }
 .model-label-copyable:hover { color: var(--td-brand-color); }
 </style>
