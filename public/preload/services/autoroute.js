@@ -47,7 +47,7 @@ const TAKEOVER_APP_IDS = [
   "zcode", "hermes", "dsh", "grok", "cline", "commandcode",
 ];
 const MAX_MAPPINGS = 10; // 模型映射上限：固定模型名写给 agent，换上游只需在此改映射
-const MAX_MODELS_PER_MAPPING = 3; // 一个映射名最多关联 3 个模型：主用 + 最多两个备选/轮换
+const MAX_MODELS_PER_MAPPING = 5; // 一个映射名最多关联 5 个模型：主用 + 最多四个备选/轮换
 // 多模型调配策略：failover 按顺序失败切换（默认）；random 每次随机一个；round-robin 依次轮换。
 // 多模型映射不再提供「只使用第一个」：只用一个模型时直接把行内目标留一个即可，多模型一律允许报错切换。
 const MAPPING_STRATEGIES = ["failover", "random", "round-robin"];

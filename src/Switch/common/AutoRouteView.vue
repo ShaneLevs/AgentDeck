@@ -166,8 +166,8 @@ const formatSyncTime = (ts) => {
 
 const isMappingMode = computed(() => config.value.mode === "mapping");
 const mappingRows = computed(() => config.value.mappings || []);
-// 一个映射名最多关联 3 个模型；旧配置读入时由 preload 迁移成 models 数组
-const MAX_MODELS_PER_MAPPING = 3;
+// 一个映射名最多关联 5 个模型；旧配置读入时由 preload 迁移成 models 数组
+const MAX_MODELS_PER_MAPPING = 5;
 const MAPPING_STRATEGIES = ["failover", "random", "round-robin"];
 const DEFAULT_MAPPING_STRATEGY = "failover";
 const mappingTargets = (m) => (Array.isArray(m.models) && m.models.length ? m.models : [{ provider: "", modelId: "" }]);
@@ -451,11 +451,20 @@ const onMappingStrategyChange = (index, val) => {
   updateMapping(index, () => ({ strategy: MAPPING_STRATEGIES.includes(val) ? val : DEFAULT_MAPPING_STRATEGY }));
 };
 
-const addMappingModel = (index) => {
+// 在第 index 行的第 afterIndex 个模型下面插入一个空模型（afterIndex 缺省 = 追加到行尾）
+const addMappingModel = (index, afterIndex = -1) => {
+  const row = mappingRows.value[index];
+  if (!row) return;
+  if (mappingTargets(row).length >= MAX_MODELS_PER_MAPPING) {
+    MessagePlugin.warning(t('commonApp.autoRoute.maxMappingModels', { max: MAX_MODELS_PER_MAPPING }));
+    return;
+  }
   updateMapping(index, (m) => {
     const models = mappingTargets(m);
-    if (models.length >= MAX_MODELS_PER_MAPPING) return {};
-    return { models: [...models, { provider: "", modelId: "" }] };
+    const at = afterIndex >= 0 ? Math.min(afterIndex + 1, models.length) : models.length;
+    const next = [...models];
+    next.splice(at, 0, { provider: "", modelId: "" });
+    return { models: next };
   });
 };
 
@@ -560,7 +569,7 @@ const onMappingIndexKeydown = (event, index) => {
 };
 
 // ==================== 行内多模型手动排序 ====================
-// 一行内最多 3 个目标模型，数组顺序就是调配顺序（first 只用第一个；failover 是降级链；
+// 一行内最多 5 个目标模型，数组顺序就是调配顺序（failover 是降级链；
 // round-robin 按序轮换），所以重排后直接落库。只在本行内重排：跟行拖拽不同，
 // 跨行搬运会牵扯 alias / strategy 语义，不提供。
 // 同样用 Pointer Events（Tauri 桌面窗口接管了原生拖放，收不到 HTML5 DnD）。
@@ -1114,6 +1123,11 @@ onUnmounted(() => {
               @change="(val) => onAliasChange(i, val)"
             />
             <span class="autoroute-mapping-arrow">→</span>
+            <Tooltip :content="t('commonApp.autoRoute.addMappingModel')" placement="top">
+              <Button size="small" variant="text" class="autoroute-mapping-add" @click="addMappingModel(i, 0)">
+                <template #icon><AddIcon /></template>
+              </Button>
+            </Tooltip>
             <ModelCascader
               :model-value="mappingTargets(m)[0].provider && mappingTargets(m)[0].modelId ? `${mappingTargets(m)[0].provider}::${mappingTargets(m)[0].modelId}` : undefined"
               :options="routeOptions"
@@ -1126,11 +1140,6 @@ onUnmounted(() => {
               @change="(val) => onMappingTargetChange(i, 0, val)"
             />
             <div class="autoroute-mapping-actions">
-              <Tooltip :content="t('commonApp.autoRoute.addMappingModel')" placement="top">
-                <Button size="small" variant="text" class="autoroute-mapping-add" @click="addMappingModel(i)">
-                  <template #icon><AddIcon /></template>
-                </Button>
-              </Tooltip>
               <Tooltip :content="t('commonApp.autoRoute.removeMapping')" placement="top">
                 <Button size="small" variant="text" theme="danger" @click="removeMapping(i)">
                   <template #icon><DeleteIcon /></template>
@@ -1202,6 +1211,11 @@ onUnmounted(() => {
                   @pointerdown="startModelDrag($event, i, mi)"
                   @keydown="onModelIndexKeydown($event, i, mi, rowTargets(m, i).length)"
                 >{{ mi + 1 }}</span>
+                <Tooltip :content="t('commonApp.autoRoute.addMappingModel')" placement="top">
+                  <Button size="small" variant="text" class="autoroute-mapping-add" @click="addMappingModel(i, mi)">
+                    <template #icon><AddIcon /></template>
+                  </Button>
+                </Tooltip>
                 <ModelCascader
                   :model-value="target.provider && target.modelId ? `${target.provider}::${target.modelId}` : undefined"
                   :options="routeOptions"
@@ -1219,15 +1233,6 @@ onUnmounted(() => {
                   </Button>
                 </Tooltip>
               </div>
-              <Button
-                v-if="rowTargets(m, i).length < MAX_MODELS_PER_MAPPING"
-                size="small"
-                variant="text"
-                class="autoroute-add-mapping-model"
-                @click="addMappingModel(i)"
-              >
-                <template #icon><AddIcon /></template> {{ t('commonApp.autoRoute.addMappingModel') }}
-              </Button>
             </div>
           </div>
         </template>

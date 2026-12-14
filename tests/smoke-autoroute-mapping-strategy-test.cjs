@@ -1,5 +1,5 @@
 // 网关映射多模型调配策略冒烟测试：node tests/smoke-autoroute-mapping-strategy-test.cjs（仓库根目录运行）
-// 覆盖：旧单模型映射与旧 first 策略迁移、每行最多 3 个模型、failover / random / round-robin 三种策略、
+// 覆盖：旧单模型映射与旧 first 策略迁移、每行最多 5 个模型、failover / random / round-robin 三种策略、
 //       手动点击切换在用模型、/v1/models 同名只返回一次、请求日志记录最终供应商与模型。
 const http = require('node:http')
 const net = require('node:net')
@@ -159,15 +159,15 @@ const setConfig = (mappings, mode = 'mapping') => {
   ok(cfg.mappings[0].models.length === 1 && cfg.mappings[0].models[0].modelId === 'good-a', '旧行目标迁移为第一个模型')
   ok(cfg.mappings[0].strategy === 'failover', '旧行策略默认 failover')
 
-  // ---------- 2. 每行最多三个模型 ----------
-  console.log('每行最多三个模型')
+  // ---------- 2. 每行最多五个模型 ----------
+  console.log('每行最多五个模型')
   setConfig([{
     alias: 'many',
-    models: ['good-a', 'good-b', 'good-c', 'bad-1'].map((modelId) => ({ provider: 'mock', modelId })),
+    models: ['good-a', 'good-b', 'good-c', 'bad-1', 'bad-2', 'good-a'].map((modelId) => ({ provider: 'mock', modelId })),
     strategy: 'first',
   }])
   cfg = autoroute.readAutoRouteConfig()
-  ok(cfg.mappings[0].models.length === 3, `超过 3 个被截断（实际 ${cfg.mappings[0].models.length}）`)
+  ok(cfg.mappings[0].models.length === 5, `超过 5 个被截断（实际 ${cfg.mappings[0].models.length}）`)
 
   await autoroute.startAutoRoute()
 

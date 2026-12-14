@@ -2338,7 +2338,7 @@
         if (openTarget === openKey) html += targetPickerHtml(target, index, slot, query)
         return html
       }).join('')
-      const addModel = targets.length < 3
+      const addModel = targets.length < 5
         ? '<button class="add-mapping-model" type="button" data-add-model="' + index + '">' + esc(t('addMappingModel')) + '</button>'
         : ''
       return (
@@ -2503,7 +2503,7 @@
     const mappings = (lastConfig.mappings || []).map((m, i) => {
       if (i !== index) return m
       const targets = mappingTargets(m)
-      if (targets.length >= 3) return m
+      if (targets.length >= 5) return m
       return { ...m, models: [...targets, { provider: '', modelId: '' }] }
     })
     const target = mappings[index]

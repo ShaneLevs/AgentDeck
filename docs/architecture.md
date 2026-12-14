@@ -214,7 +214,7 @@ Claude:
       旧名字下本机保存的 apiKey / 请求头接回新名字（模型 extraHeaders 按模型 ID 匹配，改 ID 也不再按下标错位）。
       网关配置文档不存在时不创建（改名不该顺手生成配置）；已下发到各 agent 的条目是写入时快照，不跟着改名，下次下发才用新名字。
       网关页对「供应商 / 模型已找不到」的引用给出失效提示（配置本身不自动清理，避免误删）
-    模型映射（mapping 模式）：固定映射名 alias → 最多 3 个主数据模型，/v1/models 只返回映射名；不预置映射名，新增行一律留空，先选模型时若映射名仍为空则用所选模型显示名自动填充（空格转短横线），已填的名字不覆盖
+    模型映射（mapping 模式）：固定映射名 alias → 最多 5 个主数据模型，/v1/models 只返回映射名；不预置映射名，新增行一律留空，先选模型时若映射名仍为空则用所选模型显示名自动填充（空格转短横线），已填的名字不覆盖
       每个映射行的 strategy 决定多模型调配：failover（默认）按顺序尝试，前一个上游报错才切换下一个
       （只在响应头写出前可切换，流式一旦开始回传就无法改路由；切换成功后本次网关运行期间默认从成功的模型开始，网关重新启动后从第一个模型重新开始）
       random 每次请求随机选一个；round-robin 用进程内游标按顺序轮换
@@ -273,7 +273,7 @@ Claude:
     客户端协议头透传：anthropic-beta（滤 oauth-*）/ anthropic-version / openai-beta 只发给同协议上游；UA 透传需供应商 passUserAgent=true；provider.headers 优先级最高
     配置存本地数据库（agentdeck_autoroute_config_<nativeId>_<desktop|utools>）：桌面版与 uTools 版同机运行时端口/开关/key 各自独立，旧机器档 agentdeck_autoroute_config_<nativeId> 与更早的共用档只作首次读取的迁移种子。插件装载 / 进入时幂等自启动；uTools 版随 uTools 退出停止，桌面版窗口隐藏时仍由 sidecar 持续提供服务
     启动容错：bind 遇到 EADDRINUSE 时按 0.3/0.6/1.2/1.8/2.4/3s 退避重试（约 9s），覆盖更新 / 重装后旧 sidecar 尚未退出的窗口；真正被其他程序长期占用才报「端口已占用」
-    桌面版托盘弹窗的「网关」页签直接复用这份配置（readAutoRouteConfig / writeAutoRouteConfig）：可切「模型直连 / 模型映射」、勾选直连模型、增删改映射行（每行最多 3 个模型与调配策略）；模型选项由 getGatewayRouteOptions 提供（只含供应商名与模型清单，不含解密后的 apiKey），改动即时落库。托盘的在用标记由 syncMappingActive 只改类名（不重渲染映射表，避免打断输入与展开中的目标选择面板）
+    桌面版托盘弹窗的「网关」页签直接复用这份配置（readAutoRouteConfig / writeAutoRouteConfig）：可切「模型直连 / 模型映射」、勾选直连模型、增删改映射行（每行最多 5 个模型与调配策略）；模型选项由 getGatewayRouteOptions 提供（只含供应商名与模型清单，不含解密后的 apiKey），改动即时落库。托盘的在用标记由 syncMappingActive 只改类名（不重渲染映射表，避免打断输入与展开中的目标选择面板）
   网关下发到 agent（dispatch.dispatchAutoRoute）= **覆盖式重建 router 供应商**，不是合并：
     名称固定 router（同时是 Codex 的 model_providers.<id>，TOML 裸键只能英文）；baseUrl 指向网关、key 为持久化的随机 key（推理接口会校验）
     每次下发先清空该 agent 里的 router 条目与其全部模型，再按「当前网关模型清单」整条重写，

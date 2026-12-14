@@ -117,6 +117,82 @@ const newestOf = (predicate) =>
     assert.strictEqual(find(''), null)
   })
 
+  check('OpenRouter 冒号变体回到基础模型', () => {
+    const findVariant = createModelPresetMatcher([
+      {
+        id: 'gpt-6.3-astra',
+        name: 'GPT-6.3 Astra',
+        lab: 'openai',
+        family: 'gpt-astra',
+        releaseDate: '2026-10-01',
+        aliases: ['openai/gpt-6.3-astra'],
+      },
+    ])
+    assert.strictEqual(findVariant('openai/gpt-6.3-astra:batch').preset.id, 'gpt-6.3-astra')
+    assert.strictEqual(findVariant('openai/gpt-6.3-astra:batch:nitro').preset.id, 'gpt-6.3-astra')
+    // 展示名里的 (batch) 也要能匹配
+    assert.strictEqual(findVariant('OpenAI: GPT-6.3 Astra (batch)').preset.id, 'gpt-6.3-astra')
+    // 未知后缀仍然不猜
+    assert.strictEqual(findVariant('openai/gpt-6.3-astra:turbo'), null)
+  })
+
+  check('OpenRouter ~xxx-latest 滚动别名回落家族最新稳定版', () => {
+    const findRolling = createModelPresetMatcher([
+      {
+        id: 'gemini-4-hydrogen',
+        name: 'Gemini 4 Hydrogen',
+        lab: 'google',
+        family: 'gemini',
+        releaseDate: '2026-11-12',
+        aliases: ['google/gemini-4-hydrogen'],
+      },
+      {
+        id: 'gemini-3.8-flash',
+        name: 'Gemini 3.8 Flash',
+        lab: 'google',
+        family: 'gemini-flash',
+        releaseDate: '2026-09-02',
+      },
+      {
+        id: 'kimi-k2.8-preview',
+        name: 'Kimi K2.8 Preview',
+        lab: 'moonshotai',
+        family: 'kimi',
+        releaseDate: '2026-09-11',
+      },
+      {
+        id: 'kimi-k3',
+        name: 'Kimi K3',
+        lab: 'moonshotai',
+        family: 'kimi',
+        releaseDate: '2026-07-16',
+      },
+      {
+        id: 'glm-5.3-flash',
+        name: 'GLM-5.3-Flash',
+        lab: 'zhipuai',
+        family: 'glm-flash',
+        releaseDate: '2026-08-26',
+      },
+      {
+        id: 'glm-5.3-flashx',
+        name: 'GLM-5.3-FlashX',
+        lab: 'zhipuai',
+        family: 'glm-flash',
+        releaseDate: '2026-09-18',
+        aliases: ['glm-flash'],
+      },
+    ])
+    assert.strictEqual(findRolling('~google/gemini-hydrogen-latest').preset.id, 'gemini-4-hydrogen')
+    // 只有名字、没有 ~ 前缀时也要能回落
+    assert.strictEqual(findRolling('Gemini Hydrogen Latest').preset.id, 'gemini-4-hydrogen')
+    assert.strictEqual(findRolling('Google: Gemini Hydrogen Latest').preset.id, 'gemini-4-hydrogen')
+    // preview 不参与“最新稳定版”
+    assert.strictEqual(findRolling('~moonshotai/kimi-latest').preset.id, 'kimi-k3')
+    // 渠道前缀 z-ai 与 models.dev 的 lab zhipuai 不一致，按 token 兜底
+    assert.strictEqual(findRolling('~z-ai/glm-flash-latest').preset.id, 'glm-5.3-flash')
+  })
+
   check('[1m] 上下文提示覆盖上下文窗口', () => {
     const result = find('claude-opus-4-5[1m]')
     assert.ok(result)
