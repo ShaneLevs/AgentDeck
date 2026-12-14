@@ -258,7 +258,7 @@ watch(() => props.visible, (v) => {
             :title="row.existing ? t('commonApp.batchAdd.existingHint') : row.id"
             @click="toggleRow(row)"
           >
-            <BrandMark :brand="modelBrandById(row.id)" :name="row.labelModel.name || row.id" :size="16" />
+            <BrandMark :brand="modelBrandById(row.id)" :name="row.labelModel.name || row.id" :size="14" />
             <ModelLabel :model="row.labelModel" variant="stack" />
             <span v-if="row.existing" class="common-batch-existing-badge">{{ t('commonApp.batchAdd.existingBadge') }}</span>
           </button>

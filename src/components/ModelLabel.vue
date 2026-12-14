@@ -88,9 +88,9 @@ const onCopy = () => {
 /* chip 单行：主信息不动，由次信息让位（可收缩 + 可省略） */
 .model-label--tag .model-label-secondary { flex: 0 1 auto; min-width: 0; }
 /* 批量添加标签：名称主行、模型 ID 次行，标签宽度由内容决定 */
-.model-label--stack { flex-direction: column; align-items: flex-start; gap: 1px; flex-wrap: nowrap; }
-.model-label--stack .model-label-primary { font-size: 12px; }
-.model-label--stack .model-label-secondary { flex: 0 0 auto; }
+.model-label--stack { flex-direction: column; align-items: flex-start; gap: 0; flex-wrap: nowrap; }
+.model-label--stack .model-label-primary { font-size: 12px; line-height: 1.25; }
+.model-label--stack .model-label-secondary { flex: 0 0 auto; line-height: 1.2; }
 .model-label-copyable { cursor: pointer; }
 .model-label-copyable:hover { color: var(--td-brand-color); }
 </style>
