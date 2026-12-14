@@ -113,6 +113,7 @@ mod tests {
         "gatewayRunning",
         "requests",
         "successRate",
+        "outputTps",
         "tokens",
         "cacheHitRate",
         "subscription",

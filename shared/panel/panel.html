@@ -12,11 +12,12 @@
     i18n() / locale() / statsUnit()
 
   两个页签：
-  - 网关：运行状态 + 统计口径 + 数据卡片（调用次数 / 成功率 / Token 消耗 / 缓存命中率）
+  - 网关：运行状态 + 统计口径 + 数据卡片（调用次数 / 成功率 / 实时输出速率 / Token 消耗 / 缓存命中率）
     + 接入模式配置（模型直连 / 模型映射，改动即时落库）+ Skill 分类
   - 用量：通用统计的 Token 柱状图（按模型 / Agent）+ 订阅用量
 
-  实时输出速率不在大浮窗里出现（不再占一张卡片，页签旁也不补小字），只在小浮窗里显示。
+  实时输出速率与网关页一致：大浮窗统计卡片第一行调用 / 成功率 / 实时输出速率，第二行
+  Token 消耗 / 缓存命中率；小浮窗里同样显示（口径都是本次运行的在途流式速率）。
   小浮窗的每个余量圆环都是一块独立组件（.mini-ring-slot[data-mini-ring]），贴边单列时
   才能各占一行；后续加月度统计之类的展示同样新增一块，不要再把多个圆环塞进同一容器。
 
@@ -499,14 +500,16 @@
   }
   .stats[hidden] { display: none; }
   .stat {
-    grid-column: span 3;
+    grid-column: span 2;
     background: var(--card);
     border: 0.5px solid var(--card-edge);
     border-radius: 10px;
     padding: 9px 11px 8px;
     min-width: 0;
   }
-  /* 四项统计：第一行调用 / 成功率，第二行 Token / 缓存命中 */
+  /* 第二行只有两块，各占半行铺满，和网关页统计卡片一致 */
+  .stat:nth-child(n + 4) { grid-column: span 3; }
+  /* 五项统计：第一行调用 / 成功率 / 实时输出速率，第二行 Token / 缓存命中 */
   .stat-label {
     font-size: 10.5px;
     color: var(--muted);
@@ -2043,10 +2046,12 @@
     const prompt = Number(stats.promptTokens || 0)
     const cached = Number(stats.cachedTokens || 0)
     const output = Number(stats.outputTokens || 0)
-    // 大浮窗不展示实时输出速率（该数值只在小浮窗里出现）
+    // 实时 TPS 取本次运行的在途流式速率，和网关页一样不随「本次 / 今日 / 本月 / 累积」切换。
+    const outputTps = Math.round(Number((lastStatus.stats && lastStatus.stats.outputTps) || 0))
     const cards = [
       [t('requests'), fmtInt(requests)],
       [t('successRate'), fmtPct(successes, requests)],
+      [t('outputTps'), outputTps + ' tps'],
       [t('tokens'), fmtTokens(prompt + output)],
       [t('cacheHitRate'), fmtPct(cached, prompt)],
     ]
