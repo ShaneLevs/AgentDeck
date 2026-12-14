@@ -35,8 +35,10 @@ global.window = {
 // node:https 是内置模块，require.cache 注入不生效（cache 里没有内置条目）；
 // 直接替换导出对象上的 get 才能拦住服务模块里的 https.get。
 const routes = []
+const requests = []
 https.get = (target, options, callback) => {
   const url = typeof target === 'string' ? target : target.href || String(target)
+  requests.push(url)
   const match = routes.find((r) => (typeof r.match === 'function' ? r.match(url) : url.startsWith(r.match)))
   const req = {
     on: (event, handler) => {
@@ -293,6 +295,20 @@ const callBalance = async (status, body) => {
     apiKey: DEEPSEEK_KEY,
     platformToken: PLATFORM_TOKEN,
   })
+  // 平台接口要求 start/end 是北京时间整日/整月边界：end 用「当前时刻」会被判 INVALID_PARAM
+  const platformRanges = requests
+    .filter((u) => u.includes('/api/v0/usage/by_api_key/'))
+    .map((u) => {
+      const q = new URL(u).searchParams
+      return { path: new URL(u).pathname, start: Number(q.get('start')), end: Number(q.get('end')), tz: Number(q.get('tz')) }
+    })
+  ok(platformRanges.length >= 3, '今日与月度请求都已发出')
+  ok(platformRanges.every((r) => r.tz === 28800), 'tz 固定北京时间 28800 秒')
+  ok(platformRanges.every((r) => r.start % 86400 === 57600 && r.end % 86400 === 57600), 'start/end 都是北京时间零点（UTC 前一天 16:00，秒值 ≡ 57600）')
+  const monthRange = platformRanges.find((r) => r.path.endsWith('/cost') && r.end - r.start > 86400)
+  ok(monthRange && (monthRange.end - monthRange.start) % 86400 === 0, '月度 end 是该月整日边界，不裁到当前时刻')
+  const todayRange = platformRanges.find((r) => r.end - r.start === 86400)
+  ok(!!todayRange, '今日 end = 次日零点（整日左闭右开）')
   eq(withPlatform.snapshot.billing, 'balance', 'billing=balance')
   eq(withPlatform.snapshot.today?.cost, 0.75, '今日消耗取当天合计')
   eq(withPlatform.snapshot.today?.tokens, 65, '今日 token 累计')

@@ -378,8 +378,51 @@
   color: var(--td-text-color-placeholder);
 }
 
-.subs-month-empty.is-error {
-  color: var(--td-error-color);
+/* 没有用量 / 取数失败：居中的空状态 + 下方灰色小字，不用红字报错 */
+.subs-month-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 64px;
+  padding: 6px 0 8px;
+}
+
+.subs-month-empty-art {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 30px;
+  padding-bottom: 3px;
+  border-bottom: 1px dashed var(--td-component-border);
+  opacity: 0.38;
+}
+
+.subs-month-empty-bar {
+  width: 4px;
+  border-radius: 2px 2px 0 0;
+  background: var(--td-text-color-placeholder);
+}
+
+.subs-month-empty-bar:nth-child(1) { height: 34%; }
+.subs-month-empty-bar:nth-child(2) { height: 58%; }
+.subs-month-empty-bar:nth-child(3) { height: 42%; }
+.subs-month-empty-bar:nth-child(4) { height: 72%; }
+.subs-month-empty-bar:nth-child(5) { height: 48%; }
+.subs-month-empty-bar:nth-child(6) { height: 63%; }
+.subs-month-empty-bar:nth-child(7) { height: 37%; }
+.subs-month-empty-bar:nth-child(8) { height: 76%; }
+.subs-month-empty-bar:nth-child(9) { height: 52%; }
+.subs-month-empty-bar:nth-child(10) { height: 66%; }
+.subs-month-empty-bar:nth-child(11) { height: 44%; }
+.subs-month-empty-bar:nth-child(12) { height: 60%; }
+
+.subs-month-empty-hint {
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--td-text-color-placeholder);
 }
 
 .subs-error {

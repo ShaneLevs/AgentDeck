@@ -833,6 +833,9 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
           平台私有接口，只认网页登录态 userToken（不是 API Key）；start/end 是北京时间当日零点的
           Unix 秒，tz=28800 即 +8。必须带桌面 Chrome UA + origin/referer + x-app-version，
           否则平台边缘直接回 429 + HTML「Request Blocked」。
+          区间必须是左闭右开的整日 / 整月边界：官方前端传 end = 次日 / 次月零点（end 可以在未来）。
+          把 end 传成「当前时刻」或「当天最后一秒」会得到 biz_code=1 INVALID_PARAM，所以月度区间
+          不能裁到 now，今日区间也不能减 1 秒；两者都会让当月 / 今日用量一直查不到。
           响应信封：{ code: 0, data: { biz_code: 0, biz_data } }；cost 的金额在新族
           biz_data.data[].series[].buckets[].cost，也有 biz_data.series[] 直接挂的变体；
           旧族（month/year 端点）是 biz_data.days[].data[].usage[].amount。解析层同时容忍两种形状，

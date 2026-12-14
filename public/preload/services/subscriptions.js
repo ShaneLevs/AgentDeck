@@ -322,17 +322,19 @@ const parseDeepseekTokens = (bizData) => {
   return sawUsage ? tokens : null
 }
 
-// 北京时间某天的起止（毫秒）：平台接口的 start/end 是「北京时间当日零点」的 Unix 秒
+// 北京时间某天的区间（毫秒）：平台接口的 start/end 是「北京时间当日零点」的 Unix 秒，
+// 且 end 必须是左闭右开的整日/整月边界（官方前端就是传 end = 次日零点）。
+// 传「当前时刻」或「当日最后一秒」这类非对齐值，平台会直接回 biz_code=1 INVALID_PARAM。
 const beijingDayRange = (ms) => {
   const start = deepseekSchedule.startOfBeijingDay(ms)
-  return { start, end: start + 24 * 3600 * 1000 - 1000 }
+  return { start, end: start + 24 * 3600 * 1000 }
 }
 
-const beijingMonthRange = (year, month, now) => {
+const beijingMonthRange = (year, month) => {
   const start = Date.UTC(year, month - 1, 1) - DEEPSEEK_TZ_SECONDS * 1000
   const nextMonth = month === 12 ? Date.UTC(year + 1, 0, 1) : Date.UTC(year, month, 1)
-  const end = nextMonth - DEEPSEEK_TZ_SECONDS * 1000 - 1000
-  return { start, end: Math.min(end, now) }
+  const end = nextMonth - DEEPSEEK_TZ_SECONDS * 1000
+  return { start, end }
 }
 
 const platformGet = async (pathname, token, range) => {
@@ -374,8 +376,8 @@ const platformGet = async (pathname, token, range) => {
   return data.biz_data || {}
 }
 
-const deepseekFetchMonth = async (platformToken, year, month, now = Date.now()) => {
-  const range = beijingMonthRange(year, month, now)
+const deepseekFetchMonth = async (platformToken, year, month) => {
+  const range = beijingMonthRange(year, month)
   if (range.end <= range.start) {
     return { year, month, cost: 0, days: [] }
   }
@@ -432,7 +434,7 @@ const deepseek = {
     const now = Date.now()
     const monthStart = deepseekSchedule.beijingMonthOf(now)
     try {
-      const month = await deepseekFetchMonth(platformToken, monthStart.year, monthStart.month, now)
+      const month = await deepseekFetchMonth(platformToken, monthStart.year, monthStart.month)
       const today = await deepseekFetchToday(platformToken, now)
       snapshot.month = month
       snapshot.today = today

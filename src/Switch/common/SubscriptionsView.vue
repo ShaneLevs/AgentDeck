@@ -812,6 +812,9 @@ const monthTotalOf = (state) => {
   return (state.data?.days || []).reduce((sum, d) => sum + (Number(d.cost) || 0), 0);
 };
 
+// 有每日数据、或者只有合计（旧形状）时才画柱与合计；两者都没有视为「没有用量」
+const monthHasContentOf = (state) => (state.data?.days?.length || 0) > 0 || monthTotalOf(state) > 0;
+
 const loadMonth = async (item, year, month) => {
   const key = monthKeyOf(item.id, year, month);
   if (monthLoading.value === key) return;
@@ -1111,13 +1114,17 @@ onUnmounted(() => {
               <Loading size="14px" />
               <span>{{ t('commonApp.subscription.monthlyLoading', { year: monthStateOf(item).year, month: monthStateOf(item).month }) }}</span>
             </div>
-            <div v-else-if="monthStateOf(item).unavailable" class="subs-month-empty is-error">
-              {{ t('commonApp.subscription.monthlyUnavailable') }}
+            <div v-else-if="monthStateOf(item).unavailable || monthStateOf(item).error" class="subs-month-empty-state">
+              <div class="subs-month-empty-art" aria-hidden="true">
+                <span v-for="n in 12" :key="n" class="subs-month-empty-bar" />
+              </div>
+              <div class="subs-month-empty-hint">
+                {{ monthStateOf(item).unavailable
+                  ? t('commonApp.subscription.monthlyUnavailable')
+                  : t(`commonApp.subscription.error.${monthStateOf(item).error}`) }}
+              </div>
             </div>
-            <div v-else-if="monthStateOf(item).error" class="subs-month-empty is-error">
-              {{ t(`commonApp.subscription.error.${monthStateOf(item).error}`) }}
-            </div>
-            <template v-else>
+            <template v-else-if="monthHasContentOf(monthStateOf(item))">
               <div class="subs-bars" role="img" :aria-label="monthTitleOf(monthStateOf(item))">
                 <span
                   v-for="bar in monthBarsOf(monthStateOf(item))"
@@ -1135,10 +1142,13 @@ onUnmounted(() => {
                   : t('commonApp.subscription.monthTotal', { year: monthStateOf(item).year, month: monthStateOf(item).month }) }}</span>
                 <span class="subs-month-sum">{{ moneyText(monthTotalOf(monthStateOf(item)), item.snapshot.balance?.currency) }}</span>
               </div>
-              <div v-if="!monthStateOf(item).data?.days?.length" class="subs-month-empty">
-                {{ t('commonApp.subscription.monthlyNoData') }}
-              </div>
             </template>
+            <div v-else class="subs-month-empty-state">
+              <div class="subs-month-empty-art" aria-hidden="true">
+                <span v-for="n in 12" :key="n" class="subs-month-empty-bar" />
+              </div>
+              <div class="subs-month-empty-hint">{{ t('commonApp.subscription.monthlyNoData') }}</div>
+            </div>
           </div>
         </template>
 
