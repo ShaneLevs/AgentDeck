@@ -202,6 +202,8 @@ const currentProvider = computed(
 const isApiKeyProvider = computed(() => currentProvider.value?.authKind === "apiKey");
 // 可选的第二条凭证（目前只有 DeepSeek 的 platform.deepseek.com 登录态）
 const hasPlatformTokenField = computed(() => !!currentProvider.value?.optionalPlatformToken);
+// 这条站点能不能直接从本机浏览器 localStorage 读平台登录态（DeepSeek 的 userToken）
+const canReadPlatformToken = computed(() => !!currentProvider.value?.discoverablePlatformToken);
 // 通用 extraFields（网页 Token / 区域 / AK-SK 等）：UI 按字段声明渲染
 const providerExtraFields = computed(() => currentProvider.value?.extraFields || []);
 const providerDiscoverable = computed(() => !!currentProvider.value?.discoverable);
@@ -235,6 +237,14 @@ const manualCookie = ref("");
 
 // 真正要存进订阅的 Cookie：手填优先，其次才是自动读取的结果
 const effectiveCookie = computed(() => (manualCookie.value || "").trim() || capturedCookie.value);
+
+// 平台登录态的读取结果：idle | reading | found | notfound | stored
+const platformState = ref("idle");
+// 从浏览器读到的原文（用来判断提交的值是不是「来自浏览器」，决定要不要记来源）
+const capturedPlatform = ref("");
+const capturedPlatformBrowser = ref("");
+// 平台登录态的读取序号，语义同 readSeq
+let platformReadSeq = 0;
 
 // 读取请求序号：弹窗关闭 / 换了服务 / 又点了一次「重新读取」时，旧请求回来要丢弃，
 // 否则晚到的结果会把新弹窗的状态写成上一个服务商的（captureCookie 现在最多要等 25s）。
@@ -286,6 +296,10 @@ const openAdd = () => {
   manualCookie.value = "";
   captureReason.value = "";
   captureState.value = "idle";
+  platformReadSeq += 1;
+  capturedPlatform.value = "";
+  capturedPlatformBrowser.value = "";
+  platformState.value = "idle";
   dialogVisible.value = true;
   // 打开就自动试一次：Cookie 型大多数情况下浏览器还登着；API Key 型直接显示输入框
   readCookie();
@@ -310,6 +324,10 @@ const openEdit = (item) => {
   // 编辑时默认沿用已存的登录态 / API Key（不主动读浏览器，避开不必要的钥匙串弹窗）：
   // 想换就重新读取或重新粘贴；过期了就直接当未找到处理。
   captureState.value = item.cookieExpired ? "notfound" : "stored";
+  platformReadSeq += 1;
+  capturedPlatform.value = "";
+  capturedPlatformBrowser.value = "";
+  platformState.value = item.hasPlatformToken ? "stored" : "idle";
   dialogVisible.value = true;
 };
 
@@ -391,6 +409,69 @@ const readCookie = async () => {
   }
 };
 
+/**
+ * 读本机浏览器 localStorage 里的平台登录态（DeepSeek 的 userToken）。
+ * 与 readCookie 相互独立：这条不碰钥匙串，命中后把值直接填进输入框，
+ * 提交时按「是不是抓来的」决定是否记录来源浏览器。
+ */
+const readPlatformToken = async () => {
+  if (!consentEnabled.value) {
+    openConsent();
+    return;
+  }
+  if (!canReadPlatformToken.value) {
+    platformState.value = "idle";
+    return;
+  }
+  const seq = ++platformReadSeq;
+  const provider = form.value.provider;
+  platformState.value = "reading";
+  try {
+    const res =
+      (await window.services.captureSubscriptionPlatformToken(provider, {
+        customDirs: formDirs.value,
+        preferredBrowser: editTarget.value?.platformTokenSource || "",
+      })) || {};
+    if (seq !== platformReadSeq) return;
+    if (res.found && res.token) {
+      capturedPlatform.value = res.token;
+      capturedPlatformBrowser.value = res.browser || "";
+      form.value.platformToken = res.token;
+      platformState.value = "found";
+      return;
+    }
+    capturedPlatform.value = "";
+    capturedPlatformBrowser.value = "";
+    platformState.value = editTarget.value?.hasPlatformToken ? "stored" : "notfound";
+  } catch (e) {
+    if (seq !== platformReadSeq) return;
+    capturedPlatform.value = "";
+    capturedPlatformBrowser.value = "";
+    console.error("读取平台登录态失败:", e);
+    platformState.value = editTarget.value?.hasPlatformToken ? "stored" : "notfound";
+  }
+};
+
+// 用户手动改了输入框：不再声称「已从某浏览器读到」（提交时也不会记来源）
+watch(effectivePlatformToken, (val) => {
+  if (platformState.value !== "found") return;
+  if (!val || val !== capturedPlatform.value) platformState.value = "idle";
+});
+
+// 换服务商时重置这条凭证的状态：能读的直接试一次，不能读的清成空状态
+watch(
+  () => form.value.provider,
+  (provider) => {
+    platformReadSeq += 1;
+    capturedPlatform.value = "";
+    capturedPlatformBrowser.value = "";
+    const stored =
+      editTarget.value && editTarget.value.provider === provider && editTarget.value.hasPlatformToken;
+    platformState.value = stored ? "stored" : "idle";
+    if (dialogVisible.value && !stored && canReadPlatformToken.value) readPlatformToken();
+  },
+);
+
 // 让用户手选浏览器数据目录（预置到 formDirs，读 Cookie 时优先用它）
 const pickDir = async () => {
   try {
@@ -448,6 +529,11 @@ const submit = async () => {
       return;
     }
     saving.value = true;
+    // 平台登录态来自浏览器读取时记下来源（下次先试同一个浏览器）；手填/粘贴的留空
+    const platformSource =
+      effectivePlatformToken.value && effectivePlatformToken.value === capturedPlatform.value
+        ? capturedPlatformBrowser.value
+        : "";
     try {
       const extra = extraPayload();
       if (editTarget.value) {
@@ -456,6 +542,7 @@ const submit = async () => {
           label: form.value.label,
           apiKey: effectiveApiKey.value || undefined,
           platformToken: effectivePlatformToken.value || undefined,
+          platformTokenSource: effectivePlatformToken.value ? platformSource : undefined,
           extra,
         });
         MessagePlugin.success(t("commonApp.subscription.savedToast"));
@@ -465,6 +552,7 @@ const submit = async () => {
           label: form.value.label,
           apiKey: effectiveApiKey.value,
           platformToken: effectivePlatformToken.value || undefined,
+          platformTokenSource: effectivePlatformToken.value ? platformSource : undefined,
           extra,
         });
         MessagePlugin.success(t("commonApp.subscription.addedToast"));
@@ -1279,7 +1367,17 @@ onUnmounted(() => {
         <div v-if="isApiKeyProvider && hasPlatformTokenField" class="subs-form-item">
           <label class="subs-form-label">{{ t('commonApp.subscription.platformToken') }}</label>
           <div class="subs-login-box">
-            <div v-if="editTarget?.hasPlatformToken && !effectivePlatformToken" class="subs-login-line is-ok">
+            <div v-if="platformState === 'reading'" class="subs-login-line">
+              <Loading size="14px" />
+              <span>{{ t('commonApp.subscription.platformTokenReading') }}</span>
+            </div>
+            <div v-else-if="platformState === 'found'" class="subs-login-line is-ok">
+              <CheckCircleFilledIcon />
+              <span>{{ capturedPlatformBrowser
+                ? t('commonApp.subscription.platformTokenFoundIn', { browser: capturedPlatformBrowser })
+                : t('commonApp.subscription.platformTokenFound') }}</span>
+            </div>
+            <div v-else-if="platformState === 'stored'" class="subs-login-line is-ok">
               <CheckCircleFilledIcon />
               <span>{{ t('commonApp.subscription.platformTokenStored') }}</span>
             </div>
@@ -1298,11 +1396,24 @@ onUnmounted(() => {
               :placeholder="t('commonApp.subscription.platformTokenPlaceholder')"
             />
             <div class="subs-login-actions">
+              <Button
+                v-if="canReadPlatformToken"
+                size="small"
+                variant="outline"
+                :loading="platformState === 'reading'"
+                @click="readPlatformToken"
+              >
+                {{ t('commonApp.subscription.readCookie') }}
+              </Button>
               <Button size="small" variant="outline" @click="openLogin">
                 <template #icon><LinkIcon /></template> {{ t('commonApp.subscription.platformTokenHowto') }}
               </Button>
             </div>
-            <div class="subs-login-hint">{{ t('commonApp.subscription.platformTokenHint') }}</div>
+            <div class="subs-login-hint">
+              {{ canReadPlatformToken
+                ? t('commonApp.subscription.platformTokenAutoHint')
+                : t('commonApp.subscription.platformTokenHint') }}
+            </div>
           </div>
         </div>
 

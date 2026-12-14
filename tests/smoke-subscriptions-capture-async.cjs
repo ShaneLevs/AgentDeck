@@ -168,6 +168,52 @@ const MISS = { cookies: [], appBound: false, supported: true, scanned: ['Chrome'
   const broken = await subs.captureCookie('open-design')
   ok(broken.found === false && broken.error === 'scan_failed', '扫描进程异常 → scan_failed')
 
+  // ==================== 6. 平台登录态（localStorage） ====================
+  console.log('6. capturePlatformToken：localStorage 扫描与 Cookie 互不影响')
+  let lsCalls = 0
+  let lsResult = {
+    values: [
+      { browser: 'ego lite', origin: 'https://platform.deepseek.com', key: 'userToken', value: '{"value":"tok-abc"}' },
+    ],
+  }
+  installScanner(10, HIT)
+  parse.setLocalStorageScanner(async () => {
+    lsCalls += 1
+    return lsResult
+  })
+  parse.clearCaptureCache()
+
+  const token = await subs.capturePlatformToken('deepseek')
+  ok(token.found === true, '命中平台登录态')
+  ok(token.token === '{"value":"tok-abc"}', '返回原始 localStorage 值（交给统一的归一化入口）')
+  ok(token.browser === 'ego lite', '结果带上命中的浏览器')
+  ok(parse.normalizePlatformToken(token.token) === 'tok-abc', '整段 {"value":…} 能归一化成裸 token')
+
+  await subs.capturePlatformToken('deepseek')
+  ok(lsCalls === 1, '30 秒内连点只扫一次（成功结果进缓存）')
+
+  // Cookie 与平台登录态用各自的缓存键 / 队列：上面 cookie 缓存不该命中这里
+  installScanner(10, HIT)
+  const cookieAgain = await subs.captureCookie('open-design')
+  ok(cookieAgain.found === true && scanCalls === 1, 'Cookie 扫描没有被 localStorage 缓存影响')
+  ok(lsCalls === 1, 'localStorage 扫描也没有被 Cookie 调用触发')
+
+  const noLsp = await subs.capturePlatformToken('opencode-go')
+  ok(noLsp.found === false && noLsp.error === 'no_local_storage', '没有 localStorage 目标的站点直接返回')
+  const unknownPlatform = await subs.capturePlatformToken('nope')
+  ok(unknownPlatform.error === 'unknown_provider', '未知 provider 直接返回')
+  ok(lsCalls === 1, '上述两种情况都没有启动扫描')
+
+  // 未命中 / 扫描异常都要有可展示的失败结果，不能抛异常
+  parse.clearCaptureCache()
+  lsResult = { values: [] }
+  const lsMiss = await subs.capturePlatformToken('deepseek')
+  ok(lsMiss.found === false && !lsMiss.error, '未命中时 found=false')
+  parse.clearCaptureCache()
+  parse.setLocalStorageScanner(async () => ({ error: 'worker_exit_1' }))
+  const lsBroken = await subs.capturePlatformToken('deepseek')
+  ok(lsBroken.found === false && lsBroken.error === 'scan_failed', '扫描进程异常 → scan_failed')
+
   console.log(`\n${failed === 0 ? '✅' : '❌'} passed=${passed} failed=${failed}`)
   process.exit(failed === 0 ? 0 : 1)
 })()

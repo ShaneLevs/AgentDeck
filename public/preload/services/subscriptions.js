@@ -410,6 +410,10 @@ const deepseek = {
   },
   // 平台登录态可选：没有它只显示余额与峰谷，不报错
   platformToken: true,
+  // 平台登录态不在 Cookie 里，而是 platform.deepseek.com 的 localStorage 键 `userToken`
+  // （值是 `{"value":"…"}`），所以走 localStorage 读取，不碰钥匙串
+  localStorageOrigins: ['platform.deepseek.com'],
+  localStorageKeys: ['userToken'],
 
   async fetchUsage(credential) {
     const key = typeof credential === 'string' ? credential : credential && credential.key
@@ -753,6 +757,12 @@ const getProviders = () =>
     loginUrl: a.loginUrl,
     authKind: a.authKind || AUTH_COOKIE,
     optionalPlatformToken: !!a.platformToken,
+    // 平台登录态能否从本机浏览器直接读（DeepSeek 的 userToken 存在 localStorage 里）
+    discoverablePlatformToken: !!(
+      a.platformToken &&
+      Array.isArray(a.localStorageKeys) &&
+      a.localStorageKeys.length
+    ),
     extraFields: Array.isArray(a.extraFields)
       ? a.extraFields.map((f) => ({
           key: f.key,
@@ -847,6 +857,8 @@ const publicItem = (item, now = Date.now()) => {
     hasCredential: !!stored || auto,
     // 平台登录态（DeepSeek 的 userToken）只说「有没有存」，原文不出 preload
     hasPlatformToken: !!item.platformToken,
+    // 平台登录态的来源浏览器（从 localStorage 抓到时才有；手填为空）
+    platformTokenSource: item.platformTokenSource || '',
     // 新增适配器的第二类凭证（网页 Token / 区域等）也只暴露「是否已存」
     extraFilled: extraFilledKeys(item, adapter),
     // 非敏感 extraFields（区域 / 平台等）回给 UI，编辑时才能回显当前选择
@@ -1395,10 +1407,10 @@ const enqueueCapture = (provider, job) => {
 }
 
 /**
- * 真正的扫描：把参数交给独立的采集 worker 跑 findCookies。
- * 返回 findCookies 的原始结果；超时/起进程失败也以普通对象返回，由上层整形。
+ * 真正的扫描：把参数交给独立的采集 worker 跑（Cookie / localStorage 共用这套通道）。
+ * 返回 worker 的原始结果；超时/起进程失败也以普通对象返回，由上层整形。
  */
-const scanInWorker = (payload) =>
+const scanWithWorker = (workerFile, payload, label = 'cookie') =>
   new Promise((resolve) => {
     let runner = null
     let settled = false
@@ -1415,9 +1427,9 @@ const scanInWorker = (payload) =>
     }
     const timer = setTimeout(() => finish({ timeout: true }), captureTimeoutMs())
     try {
-      runner = createWorkerRunner(resolveWorkerPath('cookie-worker.js'), {
+      runner = createWorkerRunner(resolveWorkerPath(workerFile), {
         forceChild: legacy.readEnv('cookieWorkerTransport') === 'child',
-        label: 'cookie',
+        label,
       })
     } catch (e) {
       finish({ error: `worker_unavailable: ${(e && e.message) || e}` })
@@ -1432,22 +1444,21 @@ const scanInWorker = (payload) =>
     runner.on('error', (e) => finish({ error: (e && e.message) || 'worker_error' }))
     runner.on('exit', (code) => finish({ error: `worker_exit_${code}` }))
     try {
-      runner.postMessage({
-        id: 1,
-        hosts: payload.hosts,
-        names: payload.names,
-        customDirs: payload.customDirs,
-        preferredBrowser: payload.preferredBrowser,
-      })
+      runner.postMessage({ ...payload, id: 1 })
     } catch (e) {
       finish({ error: (e && e.message) || 'worker_post_failed' })
     }
   })
 
+const scanInWorker = (payload) => scanWithWorker('cookie-worker.js', payload, 'cookie')
+const scanLocalStorageInWorker = (payload) =>
+  scanWithWorker('localstorage-worker.js', payload, 'localstorage')
+
 // 单测注入点：替换「起 worker 跑 findCookies」这一步（不导出给渲染层）。
 // 生产路径永远是 scanInWorker（它自己带超时并会 terminate worker）；注入的假扫描
 // 也要同样受上限约束，否则测试里一个忘记加超时的假函数就能挂死调用方。
 let captureScanner = null
+let localStorageScanner = null
 const withCaptureTimeout = (promise) =>
   new Promise((resolve) => {
     let done = false
@@ -1473,6 +1484,10 @@ const withCaptureTimeout = (promise) =>
   })
 const runCaptureScan = (payload) =>
   captureScanner ? withCaptureTimeout(captureScanner(payload)) : scanInWorker(payload)
+const runLocalStorageScan = (payload) =>
+  localStorageScanner
+    ? withCaptureTimeout(localStorageScanner(payload))
+    : scanLocalStorageInWorker(payload)
 
 /**
  * 从本机浏览器读 Cookie（异步：扫描在独立 worker 里跑，主线程不再被占住）。
@@ -1538,6 +1553,55 @@ const captureCookie = async (provider, { customDirs = [], preferredBrowser = '' 
 
   const result = await enqueueCapture(provider, runScan)
   // 只缓存成功：失败可能是「刚登录完还没刷新」或钥匙串没点，用户马上重试应该真的重扫
+  if (result.found) captureCache.set(key, { at: Date.now(), result })
+  else captureCache.delete(key)
+  return result
+}
+
+/**
+ * 从本机浏览器读「平台登录态」（目前只有 DeepSeek 的 userToken）。
+ *
+ * 与 captureCookie 的差别：这份凭证在 localStorage（LevelDB）里，不在 Cookie 里，
+ * 因此不需要钥匙串授权，由 localstorage-worker 解 LevelDB 文件得到。命中后同样把
+ * 浏览器名带回去，UI 显示「已从 Chrome 读到」，落盘时作为 platformTokenSource 记录，
+ * 下次优先试同一个浏览器。
+ *
+ * 与 Cookie 的探测缓存/队列分开记（键带 `platform|` 前缀），互不影响。
+ */
+const capturePlatformToken = async (provider, { customDirs = [], preferredBrowser = '' } = {}) => {
+  requireSubscriptionConsent()
+  const adapter = getAdapter(provider)
+  if (!adapter) return { found: false, error: 'unknown_provider' }
+  const origins = Array.isArray(adapter.localStorageOrigins) ? adapter.localStorageOrigins : []
+  const keys = Array.isArray(adapter.localStorageKeys) ? adapter.localStorageKeys : []
+  if (!adapter.platformToken || !origins.length || !keys.length) {
+    return { found: false, error: 'no_local_storage' }
+  }
+  const dirs = Array.isArray(customDirs) ? customDirs : []
+  const preferred = typeof preferredBrowser === 'string' ? preferredBrowser : ''
+
+  const key = `platform|${captureCacheKeyOf(provider, dirs, preferred)}`
+  const cached = freshCaptureCache(key)
+  if (cached) return cached
+
+  const runScan = async () => {
+    const after = freshCaptureCache(key)
+    if (after) return after
+    const raw = await runLocalStorageScan({
+      origins,
+      keys,
+      customDirs: dirs,
+      preferredBrowser: preferred,
+    })
+    if (raw && raw.timeout) return { found: false, error: ERR_TIMEOUT }
+    if (!raw || raw.error) return { found: false, error: 'scan_failed', browsers: [] }
+    const values = Array.isArray(raw.values) ? raw.values : []
+    const hit = values.find((v) => keys.includes(v.key) && isNonEmptyString(v.value))
+    if (!hit) return { found: false, browsers: values.map((v) => v.browser).filter(Boolean) }
+    return { found: true, browser: hit.browser || '', token: hit.value }
+  }
+
+  const result = await enqueueCapture(`platform:${provider}`, runScan)
   if (result.found) captureCache.set(key, { at: Date.now(), result })
   else captureCache.delete(key)
   return result
@@ -1612,6 +1676,7 @@ const addSubscription = async ({
   cookieDirs,
   apiKey,
   platformToken,
+  platformTokenSource,
   extra,
 } = {}) => {
   requireSubscriptionConsent()
@@ -1661,7 +1726,11 @@ const addSubscription = async ({
       cookieExpired: false,
       updatedAt: Date.now(),
     }
-    if (platformSecret) item.platformToken = crypto.encrypt(platformSecret)
+    if (platformSecret) {
+      item.platformToken = crypto.encrypt(platformSecret)
+      const tokenSource = typeof platformTokenSource === 'string' ? platformTokenSource.trim() : ''
+      if (tokenSource) item.platformTokenSource = tokenSource
+    }
     if (isExtra && extraValues) item.extra = encryptExtraInput(extraValues, adapter)
     items.push(item)
     writeDoc(items)
@@ -1716,7 +1785,17 @@ const addSubscription = async ({
   return publicItem(item)
 }
 
-const updateSubscription = async ({ id, label, cookie, cookieSource, cookieDirs, apiKey, platformToken, extra } = {}) => {
+const updateSubscription = async ({
+  id,
+  label,
+  cookie,
+  cookieSource,
+  cookieDirs,
+  apiKey,
+  platformToken,
+  platformTokenSource,
+  extra,
+} = {}) => {
   const items = readDoc()
   const index = items.findIndex((i) => i.id === id)
   if (index < 0) throw new Error('not found')
@@ -1795,7 +1874,12 @@ const updateSubscription = async ({ id, label, cookie, cookieSource, cookieDirs,
         // 用户自己粘了 Key → 这条不再跟随通用配置，避免通用里一改就把它覆盖掉
         item.commonProvider = ''
       }
-      if (nextPlatform) item.platformToken = crypto.encrypt(nextPlatform)
+      if (nextPlatform) {
+        item.platformToken = crypto.encrypt(nextPlatform)
+        // 浏览器读过来源就记下来（下次先试同一个浏览器）；手动粘贴的会清空，避免 UI 说成「从浏览器读到」
+        const tokenSource = typeof platformTokenSource === 'string' ? platformTokenSource.trim() : ''
+        item.platformTokenSource = tokenSource
+      }
       // 自动条目本机没有 Key 副本：优先用本次粘贴的，其次回通用配置取
       const key = nextKey || sourceKeyOf(item)
       if (!key) throw makeError(ERR_NO_KEY, 'api key required')
@@ -2036,6 +2120,7 @@ module.exports = {
   refreshAll,
   reloginSubscription,
   captureCookie,
+  capturePlatformToken,
   pickCookieDir,
   openLogin,
   getSubscriptionsTray,
@@ -2078,6 +2163,10 @@ module.exports = {
     // 测试注入：替换 worker 扫描（不影响生产路径）与清空探测缓存
     setCaptureScanner: (fn) => {
       captureScanner = fn
+    },
+    // localStorage（平台登录态）扫描的注入点，与 Cookie 分开
+    setLocalStorageScanner: (fn) => {
+      localStorageScanner = fn
     },
     clearCaptureCache: () => {
       captureCache.clear()

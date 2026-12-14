@@ -562,6 +562,7 @@ module.exports = {
     "refreshSubscriptions",
     "reloginSubscription",
     "captureSubscriptionCookie",
+    "captureSubscriptionPlatformToken",
     "pickSubscriptionCookieDir",
     "openSubscriptionLogin",
     "getSubscriptionsTray",

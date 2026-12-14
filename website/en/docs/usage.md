@@ -65,7 +65,7 @@ Session counts and token share per model. A single session can use several model
 | Open Design | Browser session cookie |
 | OpenCode Go | API key |
 | Command Code | API key |
-| DeepSeek | API key (optional platform session for today/monthly) |
+| DeepSeek | API key (optional platform session for today/monthly, readable from your browser) |
 | Cline | API key, or the saved sign-in of the local Cline client |
 | Kimi | Code API key (optional web token) |
 | Z.ai / GLM | API key (optional region: Global / BigModel CN) |
@@ -88,7 +88,7 @@ For **cookie** services, AgentDeck scans local browser logins:
 - macOS asks for Keychain permission on first read; approve it.
 - If nothing is found, "Select directory" points at a browser profile directly.
 - You can also paste a cookie by hand from DevTools → Application → Cookies. Pasting the bare value works.
-- Alibaba Cloud Bailian Token Plan is not auto-scanned: its console cookie is a full header with several names. Copy any request's complete Cookie header from DevTools → Network and paste it. Personal plans must copy the cookie from the quota request, not just the dashboard page.
+- DeepSeek's "platform session" (today/monthly spend) also lives in the browser, but in localStorage rather than a cookie: if you have signed in to platform.deepseek.com in a Chromium-based browser (Chrome, Edge, Brave, Arc, ego lite, …), click "Read again" while editing the subscription and it is filled in for you.\n- Alibaba Cloud Bailian Token Plan is not auto-scanned: its console cookie is a full header with several names. Copy any request's complete Cookie header from DevTools → Network and paste it. Personal plans must copy the cookie from the quota request, not just the dashboard page.
 
 For **API key** services, paste the key; refreshes call the vendor's official usage endpoint.
 

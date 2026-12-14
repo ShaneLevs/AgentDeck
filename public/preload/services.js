@@ -899,6 +899,8 @@ window.services = {
   refreshSubscriptions: subscriptions.refreshAll,
   reloginSubscription: subscriptions.reloginSubscription,
   captureSubscriptionCookie: subscriptions.captureCookie,
+  // 平台登录态（DeepSeek userToken）在 localStorage 里，单独走 localStorage 扫描
+  captureSubscriptionPlatformToken: subscriptions.capturePlatformToken,
   // 浏览器清单之外的兜底：让用户手选浏览器数据目录（返回校验结果，UI 存进 cookieDirs）
   pickSubscriptionCookieDir: subscriptions.pickCookieDir,
   openSubscriptionLogin: subscriptions.openLogin,

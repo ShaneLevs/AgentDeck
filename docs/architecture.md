@@ -770,6 +770,27 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
   手选目录 → preferredBrowser → 已知清单 → 自动发现 → Firefox → Safari，命中即止的语义不变。
   调用点全部改成 await：SubscriptionsView 的 readCookie、addSubscription、reloginSubscription。
 
+平台登录态来源（public/preload/services/browser-localstorage.js）—— DeepSeek 的 userToken 不在 Cookie 里，
+  而在 platform.deepseek.com 的 **localStorage**（Chromium 的 `Local Storage/leveldb`），所以复用了
+  browser-cookies.js 的浏览器清单 / profile 发现（chromium 子对象导出），但不碰钥匙串（Chromium 只加密
+  Cookie 与密码，localStorage 值是明文）：
+    关卡（任何一层解析错都会静默读不到，改动时必须跑 tests/smoke-browser-localstorage-test.cjs）：
+      1) `.ldb` = SSTable：尾部 48 字节 footer（magic 0xdb4775248b80fb57）→ index block → data block；
+         block 内 key 是前缀压缩的 **internal key**（用户键 + 8 字节 `seq<<8|type`），必须剥掉尾巴；
+         value 为空 = 删除墓碑，跳过；
+      2) `.log` = 写前日志：32KB 一块、`[crc4 len2 type1]`，type 1/2/3/4 = FULL/FIRST/MIDDLE/LAST，
+         payload 是 WriteBatch（seq8 + count4，之后每条 `type keylen key vallen value`）；这里存的是用户键，不剥尾巴；
+      3) 压缩：block 尾 1 字节类型，0 = 不压、1 = Snappy（自实现 snappyDecompress，字面量 + 三种 copy）、
+         2 = Zstd（已有的纯 JS 依赖 fzstd）；
+      4) 键值编码 `_<origin>\x00<编码前缀><名字>` / 值同理，**前缀 0x00 = UTF-16LE，0x01 = 8 位编码**（写反过，
+         键名会变成一串乱码汉字）；0x01 先按 UTF-8 解，非法序列才退回 Latin-1。
+    扫描顺序：customDirs → preferredBrowser → 已知清单 → 自动发现，命中即止（单个 profile 约 90ms / 20MB）。
+    对外接口：capturePlatformToken(provider, {customDirs, preferredBrowser})，扫描在
+    services/localstorage-worker.js（与 cookie-worker 同宿主适配层）里跑，缓存/队列键带 `platform|` 前缀，
+    与 Cookie 探测缓存互不影响；返回值 { found, browser, token }，token 是原始 localStorage 值，
+    仍由 normalizePlatformToken 统一归一化。UI 的「重新读取」与来源浏览器记录是 platformTokenSource
+    （publicItem 只回传浏览器名，不回传 token 原文）。
+
 适配器（public/preload/services/subscriptions.js 的 ADAPTERS）:
   { id, authKind, loginUrl, fetchUsage(credential) }
   authKind='cookie' 时 credential 是 Cookie 头；authKind='apiKey' 时 credential 是用户粘贴的 API Key。
@@ -861,7 +882,9 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
       翻月：fetchSubscriptionMonth({ id, year, month }) 只拉 cost（月度区只需要金额），
           走 services.js 与 api-manifest.js 的 subscriptions 分组；没有平台登录态时抛
           platform_token_missing。用户粘贴的平台登录态字段是 platformToken，与 credential 一样
-          走 crypto.encrypt 落盘，对外只暴露 hasPlatformToken。
+          走 crypto.encrypt 落盘，对外只暴露 hasPlatformToken；也可以由 capturePlatformToken
+          直接从本机 Chromium 浏览器的 localStorage 读取（见上文「平台登录态来源」，读出时记
+          platformTokenSource）。
       i18n：卡片文案在 commonApp.subscription.{billing*,peak*,monthly*,platform*}；
           托盘三行文案在 native.json 的 tray.{subBalance,subToday,subPeak,subOffPeak,subPlatformMissing}
           （同步进 src-tauri/src/i18n.rs 的 TRAY_KEYS 清单）。

@@ -118,12 +118,14 @@ const FIREFOX_WIN = '~/AppData/Roaming/Mozilla/Firefox'
 // 某些壳浏览器直接用产品名当 profile 目录，甚至把 Cookies 放在根目录下。
 const PROFILE_NAME = /^(Default|Default Profile|Profile \d+|User Data|Person \d+)$/i
 const CHROMIUM_DB_RELS = ['Network/Cookies', 'Cookies']
+// localStorage 在同一个 profile 下，只是目录不同（内容型数据，不走钥匙串）
+const CHROMIUM_LS_RELS = ['Local Storage/leveldb']
 
 /**
- * 在某个 Chromium 用户数据目录里找 Cookie 库。
- * 三级：根目录直接有 Cookies（个别壳浏览器）→ 已知命名 profile → 任意子目录（跳过缓存类目录）。
+ * 在某个 Chromium 用户数据目录里找指定类型的数据目录（Cookie 库 / localStorage 库）。
+ * 三级：根目录直接有（个别壳浏览器）→ 已知命名 profile → 任意子目录（跳过缓存类目录）。
  */
-const chromiumCookieDbs = (root) => {
+const chromiumDbs = (root, rels) => {
   const out = []
   if (!exists(root)) return out
   const seen = new Set()
@@ -133,7 +135,7 @@ const chromiumCookieDbs = (root) => {
     out.push({ db, profile })
   }
   // 1) 根目录本身就是 profile（Cookies / Network/Cookies 直接躺在数据根下）
-  for (const rel of CHROMIUM_DB_RELS) {
+  for (const rel of rels) {
     const db = path.join(root, rel)
     if (exists(db)) push(db, '')
   }
@@ -147,7 +149,7 @@ const chromiumCookieDbs = (root) => {
   // 2) 已知命名
   for (const name of dirs) {
     if (!PROFILE_NAME.test(name)) continue
-    for (const rel of CHROMIUM_DB_RELS) {
+    for (const rel of rels) {
       const db = path.join(root, name, rel)
       if (exists(db)) push(db, name)
     }
@@ -155,13 +157,16 @@ const chromiumCookieDbs = (root) => {
   // 3) 兜底：任意子目录（最坏情况只多几次 existsSync，命中不了的目录会被跳过）
   for (const name of dirs) {
     if (PROFILE_NAME.test(name) || name.startsWith('.') || SKIP_DIRS.has(name)) continue
-    for (const rel of CHROMIUM_DB_RELS) {
+    for (const rel of rels) {
       const db = path.join(root, name, rel)
       if (exists(db)) push(db, name)
     }
   }
   return out
 }
+
+const chromiumCookieDbs = (root) => chromiumDbs(root, CHROMIUM_DB_RELS)
+const chromiumLocalStorageDirs = (root) => chromiumDbs(root, CHROMIUM_LS_RELS)
 
 // 缓存类目录：既没有 Cookie 库，遍历它们还特别慢（Chrome 的 Cache 动辄上万文件）
 const SKIP_DIRS = new Set([
@@ -666,7 +671,8 @@ const inspectDir = (dir) => {
   if (!dir || !exists(dir)) return { ok: false, kind: 'missing' }
   const resolved = path.resolve(expandHome(String(dir)))
   const dbs = chromiumCookieDbs(resolved)
-  if (dbs.length) {
+  const lsDirs = chromiumLocalStorageDirs(resolved)
+  if (dbs.length || lsDirs.length) {
     // 选中的可能是 profile 目录本身（里面有 Cookies 但没有 Local State）
     const roots = [resolved]
     const parent = path.dirname(resolved)
@@ -676,7 +682,7 @@ const inspectDir = (dir) => {
       kind: 'chromium',
       name: displayNameOf(roots[0]),
       roots,
-      dbCount: dbs.length,
+      dbCount: dbs.length + lsDirs.length,
     }
   }
   const ff = firefoxProfiles(resolved)
@@ -864,4 +870,15 @@ module.exports = {
   parseBinaryCookies,
   inspectDir,
   listKnownBrowsers: () => CHROMIUM_SOURCES.map((s) => s.name),
+  // localStorage 读取（browser-localstorage.js）复用的 Chromium 目录发现能力：
+  // 同一套浏览器清单 / profile 命名 / 自动发现，只是目标目录不同。
+  chromium: {
+    sources: CHROMIUM_SOURCES,
+    rootOf: sourceRoot,
+    localStorageDirs: chromiumLocalStorageDirs,
+    discoverRoots: discoverChromiumRoots,
+    displayName: displayNameOf,
+    expandHome,
+    exists,
+  },
 }

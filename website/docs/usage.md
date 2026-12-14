@@ -65,7 +65,7 @@ GitHub 贡献墙风格的方格，每格代表一天的用量，颜色越深用�
 | Open Design | 浏览器会话 Cookie |
 | OpenCode Go | API Key |
 | Command Code | API Key |
-| DeepSeek | API Key（可选补充平台登录态看今日/月度） |
+| DeepSeek | API Key（可选补充平台登录态看今日/月度，可直接从浏览器读） |
 | Cline | API Key，或读取本机 Cline 客户端登录态 |
 | Kimi | Code API Key（可选补充网页 Token） |
 | Z.ai / GLM | API Key（可选区域：Global / BigModel CN） |
@@ -89,7 +89,7 @@ Cline、Kimi、Z.ai / GLM、GLM Team、MiniMax、Ollama Cloud、Volcengine、Ste
 - macOS 首次读取会弹出钥匙串授权框，点「允许」即可。
 - 找不到时可以点「选择目录」，直接指定浏览器的用户数据目录。
 - 也可以手动粘贴 Cookie：在浏览器开发者工具的「应用 → Cookie」里复制值即可，只粘值也能识别。
-- Alibaba Cloud 百炼 Token Plan 不自动扫描：控制台 Cookie 是一整条包含多个名称的请求头，需要在开发者工具的「网络」面板里复制任一请求的完整 Cookie 头后粘贴；个人版要从额度请求里复制，不能只复制仪表盘页面的。
+- DeepSeek 的「平台登录态」（今日/月度用量）也在浏览器里，但存的是 localStorage 而不是 Cookie：只要在 Chrome、Edge、Brave、Arc、ego lite 等 Chromium 系浏览器里登录过 platform.deepseek.com，编辑订阅时点「重新读取」就能直接读到。\n- Alibaba Cloud 百炼 Token Plan 不自动扫描：控制台 Cookie 是一整条包含多个名称的请求头，需要在开发者工具的「网络」面板里复制任一请求的完整 Cookie 头后粘贴；个人版要从额度请求里复制，不能只复制仪表盘页面的。
 
 **API Key 型**直接粘贴 Key，刷新时请求服务商的官方用量接口。
 
