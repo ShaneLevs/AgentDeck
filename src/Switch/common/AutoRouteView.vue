@@ -904,17 +904,6 @@ const logParts = (log) => {
     text: `${t('commonApp.autoRoute.logOutput')} ${fmtTokensK(out)}`,
     title: `${t('commonApp.autoRoute.logOutput')} ${out}`,
   });
-  // 单条请求平均输出速率：输出 token ÷ 纯 Token 输出耗时（preload 已扣除等待与工具执行时间）
-  if (log.avgTps > 0) {
-    const rate = Number(log.avgTps);
-    const rateText = `${rate >= 100 ? Math.round(rate) : rate.toFixed(1)} tps`;
-    parts.push({
-      key: "speed",
-      tone: "speed",
-      text: `${t('commonApp.autoRoute.logAvgTps')} ${rateText}`,
-      title: `${t('commonApp.autoRoute.logAvgTps')} ${rateText}（${t('commonApp.autoRoute.logAvgTpsHint')}）`,
-    });
-  }
   if (cached) {
     parts.push({
       key: "cacheRead",
@@ -940,6 +929,17 @@ const logParts = (log) => {
       ? t('commonApp.autoRoute.logCacheHitNoData')
       : `${t('commonApp.autoRoute.logCacheHitHint')} ${fmtPct(hit)}`,
   });
+  // 单条请求平均输出速率：输出 token ÷ 纯 Token 输出耗时（preload 已扣除等待与工具执行时间）
+  if (log.avgTps > 0) {
+    const rate = Number(log.avgTps);
+    const rateText = `${rate >= 100 ? Math.round(rate) : rate.toFixed(1)} tps`;
+    parts.push({
+      key: "speed",
+      tone: "speed",
+      text: `${t('commonApp.autoRoute.logAvgTps')} ${rateText}`,
+      title: `${t('commonApp.autoRoute.logAvgTps')} ${rateText}（${t('commonApp.autoRoute.logAvgTpsHint')}）`,
+    });
+  }
   return parts;
 };
 
