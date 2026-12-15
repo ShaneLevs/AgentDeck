@@ -69,6 +69,7 @@ const loadError = ref("");
 const range = ref("all");
 const metric = ref("tokens");
 const chartDimension = ref("source");
+const tableDimension = ref("source");
 let refreshTimer = null;
 
 const loadDetail = () => {
@@ -208,6 +209,46 @@ const buildSourceRows = (entries) => {
 const metricText = (row) => (metric.value === "requests"
   ? t("commonApp.autoRoute.statsCalls", { count: fmtExact(row.requests) })
   : t("commonApp.autoRoute.statsTokensValue", { value: fmtCompact(row.tokens) }));
+
+// 明细表数据：按当前时间范围汇总来源或模型（模型维度跨来源合并）
+const tableRows = computed(() => {
+  const totals = new Map();
+  const addTo = (key, counts) => {
+    let target = totals.get(key);
+    if (!target) {
+      target = emptyCounts();
+      totals.set(key, target);
+    }
+    addCounts(target, counts);
+  };
+  for (const [, day] of rangeDays.value) {
+    if (!day || !day.sources) continue;
+    for (const [sourceKey, sourceStat] of Object.entries(day.sources)) {
+      if (!sourceStat) continue;
+      if (tableDimension.value === "source") {
+        addTo(sourceKey, sourceStat);
+      } else {
+        for (const [modelKey, modelStat] of Object.entries(sourceStat.models || {})) {
+          if (modelStat) addTo(modelKey, modelStat);
+        }
+      }
+    }
+  }
+  return [...totals.entries()]
+    .map(([key, counts]) => {
+      const tokens = tokensOf(counts);
+      return {
+        key,
+        requests: counts.requests,
+        successes: counts.successes,
+        promptTokens: counts.promptTokens,
+        cachedTokens: counts.cachedTokens,
+        outputTokens: counts.outputTokens,
+        tokens,
+      };
+    })
+    .sort((a, b) => b.tokens - a.tokens || b.requests - a.requests || String(a.key).localeCompare(String(b.key)));
+});
 
 // 旧版每日档没有 sources 明细：区间总量大于分层明细之和时提示
 const rangeBreakdownRequests = computed(() => {
@@ -570,6 +611,53 @@ onUnmounted(() => {
           />
         </section>
 
+        <section class="ar-stats-section">
+          <div class="ar-stats-section-head">
+            <div class="ar-stats-section-title-wrap">
+              <span class="ar-stats-section-title">{{ t("commonApp.autoRoute.statsTableTitle") }}</span>
+              <span class="ar-stats-section-hint">{{ rangeSpanText }}</span>
+            </div>
+            <RadioGroup v-model="tableDimension" variant="default-filled" size="small">
+              <RadioButton value="source">{{ t("commonApp.autoRoute.statsDimensionSource") }}</RadioButton>
+              <RadioButton value="model">{{ t("commonApp.autoRoute.statsDimensionModel") }}</RadioButton>
+            </RadioGroup>
+          </div>
+          <div class="ar-stats-table-wrap">
+            <table v-if="tableRows.length" class="ar-stats-table">
+              <thead>
+                <tr>
+                  <th class="ar-stats-col-name">{{ t("commonApp.autoRoute.statsTableName") }}</th>
+                  <th>{{ t("commonApp.autoRoute.statRequests") }}</th>
+                  <th>{{ t("commonApp.autoRoute.statTokens") }}</th>
+                  <th>{{ t("commonApp.autoRoute.statSuccessRate") }}</th>
+                  <th>{{ t("commonApp.autoRoute.statCacheHit") }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in tableRows" :key="row.key">
+                  <td class="ar-stats-col-name">
+                    <span class="ar-stats-rank-name">
+                      <template v-if="tableDimension === 'source'">
+                        <AgentIcon v-if="sourceAgent(row.key)" :src="AGENT_META[sourceAgent(row.key)].icon" :size="13" :alt="sourceLabel(row.key)" />
+                        <span>{{ sourceLabel(row.key) }}</span>
+                      </template>
+                      <template v-else>
+                        <BrandMark v-if="modelBrand(row.key)" :brand="modelBrand(row.key)" :name="modelLabel(row.key)" :size="12" class="ar-stats-model-mark" />
+                        <span>{{ modelLabel(row.key) }}</span>
+                      </template>
+                    </span>
+                  </td>
+                  <td>{{ fmtExact(row.requests) }}</td>
+                  <td>{{ row.tokens ? formatStat(row.tokens, { decimals: 1 }) : "—" }}</td>
+                  <td>{{ successRateText(row) }}</td>
+                  <td>{{ cacheHitText(row) }}</td>
+                </tr>
+              </tbody>
+            </table>
+            <div v-else class="ar-stats-table-empty">{{ t("commonApp.autoRoute.statsNoData") }}</div>
+          </div>
+        </section>
+
         <div v-if="hasLegacyRange" class="ar-stats-legacy-hint">{{ t("commonApp.autoRoute.statsLegacyHint") }}</div>
       </template>
 
@@ -904,6 +992,50 @@ onUnmounted(() => {
 }
 .ar-stats-model-mark {
   flex: 0 0 auto;
+}
+
+.ar-stats-table-wrap {
+  overflow-x: auto;
+  min-width: 0;
+}
+.ar-stats-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ar-stats-table th,
+.ar-stats-table td {
+  padding: 7px 10px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--td-component-stroke);
+}
+.ar-stats-table th {
+  font-weight: 500;
+  color: var(--td-text-color-placeholder);
+  background: var(--td-bg-color-container-hover);
+}
+.ar-stats-table th:first-child,
+.ar-stats-table td:first-child {
+  text-align: left;
+}
+.ar-stats-table tbody tr:last-child td {
+  border-bottom: none;
+}
+.ar-stats-table tbody tr:hover td {
+  background: var(--td-bg-color-container-hover);
+}
+.ar-stats-col-name {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ar-stats-table-empty {
+  padding: 18px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
 }
 
 .ar-stats-legacy-hint {

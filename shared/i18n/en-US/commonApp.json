@@ -153,6 +153,8 @@
       "statsChartTitle": "Usage breakdown",
       "statsDimensionSource": "Source",
       "statsDimensionModel": "Model",
+      "statsTableTitle": "Source & model details",
+      "statsTableName": "Name",
       "statsOther": "Other",
       "statsUnknownSource": "Unknown source",
       "statsUnknownModel": "Unknown model",

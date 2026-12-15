@@ -153,6 +153,8 @@
       "statsChartTitle": "用量分布",
       "statsDimensionSource": "来源",
       "statsDimensionModel": "模型",
+      "statsTableTitle": "来源与模型明细",
+      "statsTableName": "名称",
       "statsOther": "其他",
       "statsUnknownSource": "未知来源",
       "statsUnknownModel": "未知模型",
