@@ -180,6 +180,7 @@
 /* 网关统计（本次 / 今日 / 本月 / 累积，有调用记录后展示） */
 .autoroute-stats-block { display: flex; flex-direction: column; gap: 8px; }
 .autoroute-stats-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.autoroute-stats-head-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .autoroute-stats-since { font-size: 12px; color: var(--td-text-color-placeholder); }
 .autoroute-stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
 .autoroute-stat {

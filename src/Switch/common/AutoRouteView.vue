@@ -12,6 +12,7 @@ import { modelBrandFor, modelBrandFromName } from "../../utils/modelBrands";
 import ModelCascader from "../../components/ModelCascader.vue";
 import BrandMark from "../../components/BrandMark.vue";
 import AgentIcon from "../../components/AgentIcon.vue";
+import AutoRouteStatsDialog from "./components/AutoRouteStatsDialog.vue";
 import "./styles/AutoRouteView.css";
 
 const { t } = useI18n();
@@ -953,6 +954,7 @@ const formatNumber = (n) => {
 // 今日 / 本月 / 累积来自按天落库的 history（随轮询刷新，间隔 1s）
 const statsScope = ref("today");
 const statsScopeTouched = ref(false);
+const statsDialog = ref(false);
 const onStatsScopeChange = () => {
   statsScopeTouched.value = true;
 };
@@ -1348,9 +1350,14 @@ onUnmounted(() => {
         <RadioGroup v-model="statsScope" variant="default-filled" size="small" @change="onStatsScopeChange">
           <RadioButton v-for="opt in statsScopeOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</RadioButton>
         </RadioGroup>
-        <span v-if="statsScope === 'total' && statsSince" class="autoroute-stats-since">
-          {{ t('commonApp.autoRoute.statSince', { date: statsSince }) }}
-        </span>
+        <div class="autoroute-stats-head-right">
+          <span v-if="statsScope === 'total' && statsSince" class="autoroute-stats-since">
+            {{ t('commonApp.autoRoute.statSince', { date: statsSince }) }}
+          </span>
+          <Button size="small" variant="outline" @click="statsDialog = true">
+            {{ t('commonApp.autoRoute.moreStats') }}
+          </Button>
+        </div>
       </div>
       <div class="autoroute-stats">
         <div class="autoroute-stat">
@@ -1475,5 +1482,7 @@ onUnmounted(() => {
         </CheckboxGroup>
       </div>
     </Dialog>
+
+    <AutoRouteStatsDialog v-model:visible="statsDialog" />
   </div>
 </template>

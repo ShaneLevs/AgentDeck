@@ -544,6 +544,7 @@ module.exports = {
     "setAutoRouteEnabled",
     "setAutoRouteMappingActive",
     "getAutoRouteStatus",
+    "getAutoRouteStatsDetail",
     "dispatchAutoRoute",
     "flushAutoRouteSync",
     "getAutoRouteTakeover",

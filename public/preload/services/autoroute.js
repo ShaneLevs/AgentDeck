@@ -477,13 +477,52 @@ const getHistorySummary = () => {
     if (date.startsWith(monthKey)) addDay(month, day);
     if (!since || date < since) since = date;
   }
+  const todayStats = emptyStats();
+  if (days[todayKey]) addDay(todayStats, days[todayKey]);
   return {
-    today: { ...emptyStats(), ...(days[todayKey] || {}) },
+    // today 只返回顶层计数，不把 sources/models 明细带进 500ms 状态轮询
+    today: todayStats,
     // 本月同样按本地日期聚合，跨月第一天自然从 0 起
     month,
     total,
     since,
   };
+};
+
+const cloneCounts = (s) => ({
+  requests: s.requests,
+  successes: s.successes,
+  promptTokens: s.promptTokens,
+  cachedTokens: s.cachedTokens,
+  outputTokens: s.outputTokens,
+});
+const cloneDayDetail = (day) => {
+  const out = cloneCounts(day);
+  out.sources = {};
+  for (const [source, sourceStat] of Object.entries(day.sources || {})) {
+    const sourceOut = cloneCounts(sourceStat);
+    sourceOut.models = {};
+    for (const [model, modelStat] of Object.entries(sourceStat.models || {})) {
+      setOwn(sourceOut.models, model, cloneCounts(modelStat));
+    }
+    setOwn(out.sources, source, sourceOut);
+  }
+  return out;
+};
+
+// 详细统计与 getAutoRouteStatus 分开按需读取：网关页 500ms 轮询只拿轻量汇总，
+// 只有打开「更多统计数据」弹窗时才返回按日期 → 来源 → 模型的完整分层数据。
+// 返回结构兼容旧数据：较早的日期可能只有顶层计数，sources 为空对象。
+const getAutoRouteStatsDetail = () => {
+  const { days } = loadHistory();
+  const out = {};
+  let since = "";
+  for (const date of Object.keys(days).sort()) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    setOwn(out, date, cloneDayDetail(days[date]));
+    if (!since) since = date;
+  }
+  return { since, days: out };
 };
 
 // usage 语义归一：canonical / scanUsageFromText 输出的 inputTokens 一律是「未缓存输入」
@@ -506,7 +545,15 @@ const recordStats = (entry) => {
   s.outputTokens += output;
 
   // 历史统计与会话统计同口径：请求 / 成功 / token 都记，响应没有 usage 时 token 部分记 0
-  recordHistoryStats(entry.time, success, prompt, cached, output);
+  recordHistoryStats(
+    entry.time,
+    success,
+    prompt,
+    cached,
+    output,
+    entry.client || "",
+    entry.alias || entry.model || "",
+  );
 };
 
 // 请求日志存内存，仅保留最近 10 条（新条目插头部；多了渲染/轮询拷贝会卡）。
@@ -1544,6 +1591,7 @@ module.exports = {
   setAutoRouteEnabled,
   setAutoRouteMappingActive: setMappingActive,
   getAutoRouteStatus,
+  getAutoRouteStatsDetail,
   renameAutoRouteProviderRefs,
   renameAutoRouteModelRefs,
   TAKEOVER_APP_IDS,
