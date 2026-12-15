@@ -1,5 +1,5 @@
 <script setup>
-// 网关详细统计弹窗：按日期 → 来源 → 模型展示历史用量。
+// 网关详细统计弹窗：上方热力图 + 下方堆叠柱状图（展示方式对齐通用统计页）。
 // 数据由 preload 的 getAutoRouteStatsDetail 单独按需读取，不参与网关页 500ms 状态轮询。
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from "vue";
 import { useI18n } from "vue-i18n";
@@ -10,6 +10,7 @@ import { useUnitFormat } from "../../../composables/useUnitFormat";
 import BrandMark from "../../../components/BrandMark.vue";
 import AgentIcon from "../../../components/AgentIcon.vue";
 import { modelBrandFromName } from "../../../utils/modelBrands";
+import AutoRouteStatsChart from "./AutoRouteStatsChart.vue";
 
 const { t, locale } = useI18n();
 const { formatStat } = useUnitFormat();
@@ -31,10 +32,6 @@ const shiftDateKey = (key, delta) => {
   d.setDate(d.getDate() + delta);
   return dateKeyOf(d);
 };
-const shortDate = (key) => {
-  const d = parseDateKey(key);
-  return `${d.getMonth() + 1}/${d.getDate()}`;
-};
 
 const emptyCounts = () => ({ requests: 0, successes: 0, promptTokens: 0, cachedTokens: 0, outputTokens: 0 });
 const addCounts = (target, src) => {
@@ -52,11 +49,6 @@ const fmtExact = (n) => Number(n || 0).toLocaleString(locale.value, { maximumFra
 const fmtPct = (ratio) => {
   const v = Math.round(ratio * 1000) / 10;
   return (v % 1 ? v.toFixed(1) : String(v)) + "%";
-};
-const pctText = (value, total) => {
-  if (!total) return "0%";
-  const p = (value / total) * 100;
-  return (p >= 10 ? Math.round(p) : Math.round(p * 10) / 10) + "%";
 };
 const successRateText = (s) => (s && s.requests ? fmtPct((s.successes || 0) / s.requests) : "—");
 const cacheHitText = (s) => (s && s.promptTokens ? fmtPct((s.cachedTokens || 0) / s.promptTokens) : "—");
@@ -76,8 +68,7 @@ const loadedOnce = ref(false);
 const loadError = ref("");
 const range = ref("all");
 const metric = ref("tokens");
-const pinnedDay = ref("");
-const hoveredBucket = ref(null);
+const chartDimension = ref("source");
 let refreshTimer = null;
 
 const loadDetail = () => {
@@ -162,7 +153,7 @@ const rangeSpanText = computed(() => {
   return start === today ? today : `${start} ~ ${today}`;
 });
 
-// ==================== 来源 / 模型聚合 ====================
+const metricValue = (counts) => (metric.value === "requests" ? counts.requests : tokensOf(counts));
 const rowFromCounts = (key, counts) => {
   const tokens = tokensOf(counts);
   return {
@@ -179,6 +170,7 @@ const rowFromCounts = (key, counts) => {
 const sortByMetric = (a, b) =>
   b.value - a.value || b.requests - a.requests || String(a.key).localeCompare(String(b.key));
 
+// 热力图悬浮：某天的来源 → 模型明细
 const buildSourceRows = (entries) => {
   const sources = new Map();
   for (const [, day] of entries) {
@@ -213,62 +205,46 @@ const buildSourceRows = (entries) => {
   return rows.sort(sortByMetric);
 };
 
-const rangeSourceRows = computed(() => buildSourceRows(rangeDays.value));
-const rangeModelRows = computed(() => {
-  const models = new Map();
-  for (const [, day] of rangeDays.value) {
-    if (!day || !day.sources) continue;
-    for (const sourceStat of Object.values(day.sources)) {
-      for (const [modelKey, modelStat] of Object.entries((sourceStat && sourceStat.models) || {})) {
-        if (!modelStat) continue;
-        let counts = models.get(modelKey);
-        if (!counts) {
-          counts = emptyCounts();
-          models.set(modelKey, counts);
-        }
-        addCounts(counts, modelStat);
-      }
-    }
-  }
-  return [...models.entries()].map(([key, counts]) => rowFromCounts(key, counts)).sort(sortByMetric);
-});
-
-const rangeBreakdownRequests = computed(() => rangeSourceRows.value.reduce((sum, row) => sum + row.requests, 0));
-// 旧版每日档只有顶层总量、没有 sources；只要区间内总量大于分层明细之和即提示
-const hasLegacyRange = computed(() => rangeSummary.value.requests > rangeBreakdownRequests.value);
-const rangeSourceTotal = computed(() => rangeSourceRows.value.reduce((sum, row) => sum + row.value, 0));
-const rangeModelTotal = computed(() => rangeModelRows.value.reduce((sum, row) => sum + row.value, 0));
-const maxRowValue = (rows) => Math.max(1, ...rows.map((row) => row.value));
-const sourceMax = computed(() => maxRowValue(rangeSourceRows.value));
-const modelMax = computed(() => maxRowValue(rangeModelRows.value));
-const barWidth = (value, max) => (value > 0 ? `${Math.max(2, (value / max) * 100)}%` : "0%");
 const metricText = (row) => (metric.value === "requests"
   ? t("commonApp.autoRoute.statsCalls", { count: fmtExact(row.requests) })
   : t("commonApp.autoRoute.statsTokensValue", { value: fmtCompact(row.tokens) }));
-const secondaryMetricText = (row) => (metric.value === "requests"
-  ? t("commonApp.autoRoute.statsTokensValue", { value: fmtCompact(row.tokens) })
-  : t("commonApp.autoRoute.statsCalls", { count: fmtExact(row.requests) }));
 
-const pinnedData = computed(() => (pinnedDay.value ? daysByDate.value.get(pinnedDay.value) || null : null));
-const pinnedSourceRows = computed(() => (
-  pinnedDay.value ? buildSourceRows([[pinnedDay.value, pinnedData.value || {}]]) : []
-));
-const detailSourceRows = computed(() => (pinnedDay.value ? pinnedSourceRows.value : rangeSourceRows.value));
-const detailHasLegacy = computed(() => {
-  if (!pinnedDay.value) return hasLegacyRange.value;
-  const requests = Number(pinnedData.value && pinnedData.value.requests) || 0;
-  return requests > pinnedSourceRows.value.reduce((sum, row) => sum + row.requests, 0);
+// 旧版每日档没有 sources 明细：区间总量大于分层明细之和时提示
+const rangeBreakdownRequests = computed(() => {
+  let sum = 0;
+  for (const [, day] of rangeDays.value) {
+    for (const sourceStat of Object.values(day.sources || {})) {
+      sum += Number(sourceStat && sourceStat.requests) || 0;
+    }
+  }
+  return sum;
 });
-const togglePinnedDay = (date) => {
-  if (!date) return;
-  const day = daysByDate.value.get(date);
-  if (!day || !(Number(day.requests) > 0)) return;
-  pinnedDay.value = pinnedDay.value === date ? "" : date;
-};
+const hasLegacyRange = computed(() => rangeSummary.value.requests > rangeBreakdownRequests.value);
 
-watch([range, metric], () => {
-  hoveredBucket.value = null;
-});
+// 堆叠柱状图数据：按当前指标把每天拆成来源 / 模型两个维度
+const chartDays = computed(() => rangeDays.value.map(([date, day]) => {
+  const sources = {};
+  const models = {};
+  for (const [sourceKey, sourceStat] of Object.entries(day.sources || {})) {
+    if (!sourceStat) continue;
+    const sourceValue = metricValue({
+      requests: Number(sourceStat.requests) || 0,
+      promptTokens: Number(sourceStat.promptTokens) || 0,
+      outputTokens: Number(sourceStat.outputTokens) || 0,
+    });
+    if (sourceValue > 0) sources[sourceKey] = (sources[sourceKey] || 0) + sourceValue;
+    for (const [modelKey, modelStat] of Object.entries(sourceStat.models || {})) {
+      if (!modelStat) continue;
+      const modelValue = metricValue({
+        requests: Number(modelStat.requests) || 0,
+        promptTokens: Number(modelStat.promptTokens) || 0,
+        outputTokens: Number(modelStat.outputTokens) || 0,
+      });
+      if (modelValue > 0) models[modelKey] = (models[modelKey] || 0) + modelValue;
+    }
+  }
+  return { date, sources, models };
+}));
 
 // ==================== 热力图 ====================
 const CELL_SIZE = 12;
@@ -325,7 +301,6 @@ const heatmapWeeks = computed(() => {
       requests,
       tokens,
       value: metric.value === "requests" ? requests : tokens,
-      hasData: requests > 0,
       level: 0,
     });
     if (week.length === 7) {
@@ -335,7 +310,7 @@ const heatmapWeeks = computed(() => {
     cursor.setDate(cursor.getDate() + 1);
   }
   if (week.length) {
-    while (week.length < 7) week.push({ date: "", requests: 0, tokens: 0, value: 0, hasData: false, level: -1 });
+    while (week.length < 7) week.push({ date: "", requests: 0, tokens: 0, value: 0, level: -1 });
     all.push(week);
   }
   const weeks = all.slice(Math.max(0, all.length - maxWeeks));
@@ -434,106 +409,6 @@ const hideHeatTip = () => {
   hover.value = null;
 };
 
-// ==================== 每日柱状图 ====================
-const bucketRange = computed(() => {
-  const today = dateKeyOf(new Date());
-  let from = rangeFromKey.value;
-  if (range.value === "all") {
-    const dates = [...daysByDate.value.entries()]
-      .filter(([, day]) => (Number(day.requests) || 0) > 0)
-      .map(([date]) => date)
-      .sort();
-    from = dates[0] || "";
-  }
-  if (!from) return null;
-  if (from > today) return null;
-  const span = Math.round((parseDateKey(today) - parseDateKey(from)) / 864e5) + 1;
-  const granularity = span <= 31 ? "day" : span <= 180 ? "week" : "month";
-  return { from, to: today, granularity, span };
-});
-
-const weekStartKey = (dateKey) => {
-  const d = parseDateKey(dateKey);
-  d.setDate(d.getDate() - d.getDay());
-  return dateKeyOf(d);
-};
-
-const dailyBuckets = computed(() => {
-  const cfg = bucketRange.value;
-  if (!cfg) return [];
-  const { from, to, granularity } = cfg;
-  const map = new Map();
-  const buckets = [];
-  const ensure = (key, axisLabel, rangeLabel) => {
-    const bucket = { key, axisLabel, rangeLabel, counts: emptyCounts(), showLabel: false };
-    map.set(key, bucket);
-    buckets.push(bucket);
-    return bucket;
-  };
-  const cursor = parseDateKey(from);
-  if (granularity === "week") cursor.setDate(cursor.getDate() - cursor.getDay());
-  if (granularity === "month") cursor.setDate(1);
-  let guard = 0;
-  while (dateKeyOf(cursor) <= to && guard++ < 5000) {
-    if (granularity === "day") {
-      const key = dateKeyOf(cursor);
-      ensure(key, shortDate(key), key);
-      cursor.setDate(cursor.getDate() + 1);
-    } else if (granularity === "week") {
-      const key = dateKeyOf(cursor);
-      const end = new Date(cursor);
-      end.setDate(end.getDate() + 6);
-      const endKey = dateKeyOf(end) > to ? to : dateKeyOf(end);
-      ensure(key, shortDate(key), `${key} ~ ${endKey}`);
-      cursor.setDate(cursor.getDate() + 7);
-    } else {
-      const y = cursor.getFullYear();
-      const m = cursor.getMonth();
-      const key = `${y}-${pad2(m + 1)}`;
-      ensure(key, `${y}/${m + 1}`, key);
-      cursor.setMonth(cursor.getMonth() + 1);
-    }
-  }
-  for (const [date, day] of rangeDays.value) {
-    if (date < from || date > to) continue;
-    let key;
-    if (granularity === "day") key = date;
-    else if (granularity === "week") key = weekStartKey(date);
-    else key = date.slice(0, 7);
-    const bucket = map.get(key);
-    if (bucket) addCounts(bucket.counts, day);
-  }
-  const rows = buckets.map((bucket) => {
-    const row = rowFromCounts(bucket.key, bucket.counts);
-    return { ...row, axisLabel: bucket.axisLabel, rangeLabel: bucket.rangeLabel, showLabel: false };
-  });
-  const labelStep = Math.max(1, Math.ceil(rows.length / 6));
-  rows.forEach((row, index) => {
-    row.showLabel = index === 0 || index === rows.length - 1 || index % labelStep === 0;
-  });
-  // 最后一个标签与倒数第二个太近时只保留最后一个，避免窄窗口重叠
-  if (rows.length > 1) {
-    for (let i = rows.length - 2; i >= 0; i--) {
-      if (rows[i].showLabel && rows.length - 1 - i < Math.max(1, Math.ceil(labelStep / 2))) {
-        rows[i].showLabel = false;
-      }
-    }
-  }
-  return rows;
-});
-
-const dailyMaxValue = computed(() => Math.max(1, ...dailyBuckets.value.map((row) => row.value)));
-const dailyHasData = computed(() => dailyBuckets.value.some((row) => row.requests > 0));
-const chartTicks = computed(() => {
-  const max = dailyMaxValue.value;
-  return [
-    { pct: 100, label: fmtCompact(max) },
-    { pct: 50, label: fmtCompact(max / 2) },
-    { pct: 0, label: "0" },
-  ];
-});
-const dailyBarHeight = (row) => (row.value > 0 ? `${Math.max(2, (row.value / dailyMaxValue.value) * 100)}%` : "0%");
-
 // ==================== 打开 / 关闭生命周期 ====================
 watch(
   heatmapRef,
@@ -549,7 +424,6 @@ watch(
   () => props.visible,
   (visible) => {
     if (visible) {
-      pinnedDay.value = "";
       hover.value = null;
       tipSeq++;
       loadDetail();
@@ -563,7 +437,6 @@ watch(
     } else {
       stopTimer();
       hover.value = null;
-      hoveredBucket.value = null;
       tipSeq++;
     }
   },
@@ -666,14 +539,9 @@ onUnmounted(() => {
                   <template v-for="(cell, di) in week" :key="di">
                     <div
                       v-if="cell.date"
-                      :class="[
-                        'ar-stats-heat-cell',
-                        `level-${cell.level}`,
-                        { 'is-pinned': pinnedDay === cell.date, 'is-clickable': cell.hasData },
-                      ]"
+                      :class="['ar-stats-heat-cell', `level-${cell.level}`]"
                       @mouseenter="showHeatTip(cell, $event)"
                       @mouseleave="hideHeatTip"
-                      @click="togglePinnedDay(cell.date)"
                     ></div>
                     <div v-else class="ar-stats-heat-cell level--1"></div>
                   </template>
@@ -685,172 +553,57 @@ onUnmounted(() => {
 
         <section class="ar-stats-section">
           <div class="ar-stats-section-head">
-            <span class="ar-stats-section-title">{{ t("commonApp.autoRoute.statsDailyTitle") }}</span>
-            <span class="ar-stats-chart-info">
-              <template v-if="hoveredBucket">
-                {{ hoveredBucket.rangeLabel }} · {{ metricText(hoveredBucket) }} · {{ secondaryMetricText(hoveredBucket) }}
-              </template>
-              <template v-else>{{ rangeSpanText }}</template>
-            </span>
-          </div>
-          <div v-if="!dailyHasData" class="ar-stats-chart-empty">{{ t("commonApp.autoRoute.statsNoData") }}</div>
-          <div v-else class="ar-stats-daily-chart">
-            <div class="ar-stats-daily-plot">
-              <template v-for="tick in chartTicks" :key="tick.pct">
-                <div class="ar-stats-daily-gridline" :style="{ top: tick.pct === 0 ? 'calc(100% - 1px)' : `${100 - tick.pct}%` }"></div>
-                <div class="ar-stats-daily-gridlabel" :style="{ top: tick.pct === 0 ? 'calc(100% - 9px)' : `calc(${100 - tick.pct}% - 8px)` }">
-                  {{ tick.label }}
-                </div>
-              </template>
-              <div class="ar-stats-daily-bars">
-                <div
-                  v-for="bucket in dailyBuckets"
-                  :key="bucket.key"
-                  class="ar-stats-daily-col"
-                  @mouseenter="hoveredBucket = bucket"
-                  @mouseleave="hoveredBucket = null"
-                >
-                  <div
-                    class="ar-stats-daily-bar"
-                    :class="{ 'is-hovered': hoveredBucket && hoveredBucket.key === bucket.key }"
-                    :style="{ height: dailyBarHeight(bucket) }"
-                  ></div>
-                </div>
-              </div>
-            </div>
-            <div class="ar-stats-daily-xaxis">
-              <div v-for="bucket in dailyBuckets" :key="bucket.key" class="ar-stats-daily-xlabel">
-                <span v-if="bucket.showLabel">{{ bucket.axisLabel }}</span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <div class="ar-stats-two-col">
-          <section class="ar-stats-section">
-            <div class="ar-stats-section-head">
-              <span class="ar-stats-section-title">{{ t("commonApp.autoRoute.statsBySource") }}</span>
+            <div class="ar-stats-section-title-wrap">
+              <span class="ar-stats-section-title">{{ t("commonApp.autoRoute.statsChartTitle") }}</span>
               <span class="ar-stats-section-hint">{{ rangeSpanText }}</span>
             </div>
-            <div v-if="!rangeSourceRows.length" class="ar-stats-chart-empty">
-              {{ hasLegacyRange ? t("commonApp.autoRoute.statsLegacyHint") : t("commonApp.autoRoute.statsNoData") }}
-            </div>
-            <div v-else class="ar-stats-rank-list">
-              <div v-for="row in rangeSourceRows" :key="row.key" class="ar-stats-rank-row" :title="`${sourceLabel(row.key)} · ${fmtExact(row.requests)} · ${fmtExact(row.tokens)} Tokens`">
-                <div class="ar-stats-rank-head">
-                  <span class="ar-stats-rank-name">
-                    <AgentIcon v-if="sourceAgent(row.key)" :src="AGENT_META[sourceAgent(row.key)].icon" :size="14" :alt="sourceLabel(row.key)" />
-                    <span class="ar-stats-rank-text">{{ sourceLabel(row.key) }}</span>
-                  </span>
-                  <span class="ar-stats-rank-value">{{ metricText(row) }}<span class="ar-stats-rank-share">{{ pctText(row.value, rangeSourceTotal) }}</span></span>
-                </div>
-                <div class="ar-stats-rank-track">
-                  <div class="ar-stats-rank-fill" :style="{ width: barWidth(row.value, sourceMax) }"></div>
-                </div>
-                <div class="ar-stats-rank-sub">{{ secondaryMetricText(row) }}</div>
-              </div>
-            </div>
-          </section>
-
-          <section class="ar-stats-section">
-            <div class="ar-stats-section-head">
-              <span class="ar-stats-section-title">{{ t("commonApp.autoRoute.statsByModel") }}</span>
-              <span class="ar-stats-section-hint">{{ rangeSpanText }}</span>
-            </div>
-            <div v-if="!rangeModelRows.length" class="ar-stats-chart-empty">
-              {{ hasLegacyRange ? t("commonApp.autoRoute.statsLegacyHint") : t("commonApp.autoRoute.statsNoData") }}
-            </div>
-            <div v-else class="ar-stats-rank-list">
-              <div v-for="row in rangeModelRows" :key="row.key" class="ar-stats-rank-row" :title="`${modelLabel(row.key)} · ${fmtExact(row.requests)} · ${fmtExact(row.tokens)} Tokens`">
-                <div class="ar-stats-rank-head">
-                  <span class="ar-stats-rank-name">
-                    <BrandMark v-if="modelBrand(row.key)" :brand="modelBrand(row.key)" :name="modelLabel(row.key)" :size="14" class="ar-stats-model-mark" />
-                    <span class="ar-stats-rank-text">{{ modelLabel(row.key) }}</span>
-                  </span>
-                  <span class="ar-stats-rank-value">{{ metricText(row) }}<span class="ar-stats-rank-share">{{ pctText(row.value, rangeModelTotal) }}</span></span>
-                </div>
-                <div class="ar-stats-rank-track">
-                  <div class="ar-stats-rank-fill" :style="{ width: barWidth(row.value, modelMax) }"></div>
-                </div>
-                <div class="ar-stats-rank-sub">{{ secondaryMetricText(row) }}</div>
-              </div>
-            </div>
-          </section>
-        </div>
-
-        <section class="ar-stats-section">
-          <div class="ar-stats-section-head">
-            <span class="ar-stats-section-title">
-              {{ pinnedDay ? t("commonApp.autoRoute.statsDayBreakdownTitle", { date: pinnedDay }) : t("commonApp.autoRoute.statsBreakdownTitle") }}
-            </span>
-            <Button v-if="pinnedDay" size="small" variant="text" @click="pinnedDay = ''">
-              {{ t("commonApp.autoRoute.statsShowRange") }}
-            </Button>
+            <RadioGroup v-model="chartDimension" variant="default-filled" size="small">
+              <RadioButton value="source">{{ t("commonApp.autoRoute.statsDimensionSource") }}</RadioButton>
+              <RadioButton value="model">{{ t("commonApp.autoRoute.statsDimensionModel") }}</RadioButton>
+            </RadioGroup>
           </div>
-          <div v-if="!detailSourceRows.length" class="ar-stats-chart-empty">
-            {{ detailHasLegacy ? t("commonApp.autoRoute.statsLegacyHint") : t("commonApp.autoRoute.statsNoData") }}
-          </div>
-          <div v-else class="ar-stats-detail-grid">
-            <div v-for="group in detailSourceRows" :key="group.key" class="ar-stats-detail-card">
-              <div class="ar-stats-detail-head">
-                <span class="ar-stats-rank-name">
-                  <AgentIcon v-if="sourceAgent(group.key)" :src="AGENT_META[sourceAgent(group.key)].icon" :size="15" :alt="sourceLabel(group.key)" />
-                  <span class="ar-stats-rank-text">{{ sourceLabel(group.key) }}</span>
-                </span>
-                <span class="ar-stats-detail-total">{{ metricText(group) }}</span>
-              </div>
-              <div class="ar-stats-detail-meta">
-                {{ successRateText(group) }} · {{ cacheHitText(group) }}
-              </div>
-              <div v-if="!group.modelRows.length" class="ar-stats-detail-empty">{{ t("commonApp.autoRoute.statsNoData") }}</div>
-              <div v-for="model in group.modelRows" :key="model.key" class="ar-stats-detail-line">
-                <span class="ar-stats-rank-name">
-                  <BrandMark v-if="modelBrand(model.key)" :brand="modelBrand(model.key)" :name="modelLabel(model.key)" :size="13" class="ar-stats-model-mark" />
-                  <span class="ar-stats-rank-text" :title="modelLabel(model.key)">{{ modelLabel(model.key) }}</span>
-                </span>
-                <span class="ar-stats-detail-value">
-                  {{ metricText(model) }}
-                  <span class="ar-stats-detail-sub">{{ secondaryMetricText(model) }}</span>
-                </span>
-              </div>
-            </div>
-          </div>
+          <AutoRouteStatsChart
+            :days="chartDays"
+            :dimension="chartDimension"
+            :metric="metric"
+            :empty-description="hasLegacyRange ? t('commonApp.autoRoute.statsLegacyHint') : t('commonApp.autoRoute.statsNoData')"
+          />
         </section>
 
         <div v-if="hasLegacyRange" class="ar-stats-legacy-hint">{{ t("commonApp.autoRoute.statsLegacyHint") }}</div>
       </template>
 
       <Teleport to="body">
-      <div
-        v-if="hover"
-        ref="tipRef"
-        class="ar-stats-tip"
-        :style="{ left: hover.x + 'px', top: hover.y + 'px', visibility: hover.ready ? 'visible' : 'hidden' }"
-      >
-        <div class="ar-stats-tip-header">
-          <span>{{ hover.date }}</span>
-          <span v-if="hoverDay">{{ metricText({ requests: hoverDay.requests, tokens: tokensOf(hoverDay) }) }}</span>
-        </div>
-        <div v-if="hoverDay" class="ar-stats-tip-summary">
-          {{ t("commonApp.autoRoute.statsTooltipSummary", { requests: fmtExact(hoverDay.requests), tokens: fmtExact(tokensOf(hoverDay)) }) }}
-        </div>
-        <div v-for="group in hoverRows" :key="group.key" class="ar-stats-tip-group">
-          <div class="ar-stats-tip-group-head">
-            <span class="ar-stats-rank-name">
-              <AgentIcon v-if="sourceAgent(group.key)" :src="AGENT_META[sourceAgent(group.key)].icon" :size="13" :alt="sourceLabel(group.key)" />
-              <span>{{ sourceLabel(group.key) }}</span>
-            </span>
-            <span>{{ metricText(group) }}</span>
+        <div
+          v-if="hover"
+          ref="tipRef"
+          class="ar-stats-tip"
+          :style="{ left: hover.x + 'px', top: hover.y + 'px', visibility: hover.ready ? 'visible' : 'hidden' }"
+        >
+          <div class="ar-stats-tip-header">
+            <span>{{ hover.date }}</span>
+            <span v-if="hoverDay">{{ metricText({ requests: hoverDay.requests, tokens: tokensOf(hoverDay) }) }}</span>
           </div>
-          <div v-for="model in group.modelRows" :key="model.key" class="ar-stats-tip-line">
-            <span class="ar-stats-rank-name">
-              <BrandMark v-if="modelBrand(model.key)" :brand="modelBrand(model.key)" :name="modelLabel(model.key)" :size="12" class="ar-stats-model-mark" />
-              <span>{{ modelLabel(model.key) }}</span>
-            </span>
-            <span>{{ metricText(model) }}</span>
+          <div v-if="hoverDay" class="ar-stats-tip-summary">
+            {{ t("commonApp.autoRoute.statsTooltipSummary", { requests: fmtExact(hoverDay.requests), tokens: fmtExact(tokensOf(hoverDay)) }) }}
+          </div>
+          <div v-for="group in hoverRows" :key="group.key" class="ar-stats-tip-group">
+            <div class="ar-stats-tip-group-head">
+              <span class="ar-stats-rank-name">
+                <AgentIcon v-if="sourceAgent(group.key)" :src="AGENT_META[sourceAgent(group.key)].icon" :size="13" :alt="sourceLabel(group.key)" />
+                <span>{{ sourceLabel(group.key) }}</span>
+              </span>
+              <span>{{ metricText(group) }}</span>
+            </div>
+            <div v-for="model in group.modelRows" :key="model.key" class="ar-stats-tip-line">
+              <span class="ar-stats-rank-name">
+                <BrandMark v-if="modelBrand(model.key)" :brand="modelBrand(model.key)" :name="modelLabel(model.key)" :size="12" class="ar-stats-model-mark" />
+                <span>{{ modelLabel(model.key) }}</span>
+              </span>
+              <span>{{ metricText(model) }}</span>
+            </div>
           </div>
         </div>
-      </div>
       </Teleport>
     </div>
   </Dialog>
@@ -961,18 +714,8 @@ onUnmounted(() => {
   font-weight: 600;
   color: var(--td-text-color-primary);
 }
-.ar-stats-section-hint,
-.ar-stats-chart-info {
+.ar-stats-section-hint {
   font-size: 12px;
-  color: var(--td-text-color-placeholder);
-}
-.ar-stats-chart-info {
-  font-variant-numeric: tabular-nums;
-}
-.ar-stats-chart-empty {
-  padding: 18px 0;
-  font-size: 12px;
-  text-align: center;
   color: var(--td-text-color-placeholder);
 }
 
@@ -1095,19 +838,12 @@ onUnmounted(() => {
 :root[theme-mode="dark"] .ar-stats-heat-swatch.level-4 {
   background: #39d353;
 }
-.ar-stats-heat-cell.is-clickable {
-  cursor: pointer;
-}
 .ar-stats-heat-cell:hover {
   outline: 1px solid var(--td-text-color-primary);
   outline-offset: 1px;
 }
-.ar-stats-heat-cell.is-pinned {
-  outline: 2px solid var(--td-text-color-primary);
-  outline-offset: 1px;
-}
 
-/* 悬浮浮层采用 fixed 定位，挂在 body 之上，不受弹窗滚动裁切 */
+/* 热力图悬浮浮层：fixed 定位，挂在 body 之上，不受弹窗滚动裁切 */
 .ar-stats-tip {
   position: fixed;
   z-index: 6000;
@@ -1160,230 +896,16 @@ onUnmounted(() => {
   padding-left: 10px;
   opacity: 0.88;
 }
-
-/* ---------- 每日柱状图 ---------- */
-.ar-stats-daily-chart {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.ar-stats-daily-plot {
-  position: relative;
-  height: 184px;
-  padding-left: 48px;
-}
-.ar-stats-daily-gridline {
-  position: absolute;
-  left: 48px;
-  right: 0;
-  border-top: 1px dashed var(--td-component-stroke);
-  pointer-events: none;
-}
-.ar-stats-daily-gridlabel {
-  position: absolute;
-  left: 0;
-  width: 42px;
-  text-align: right;
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--td-text-color-placeholder);
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-}
-.ar-stats-daily-bars {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: flex-end;
-  gap: 4px;
-  height: 100%;
-}
-.ar-stats-daily-col {
-  flex: 1 1 0;
-  min-width: 2px;
-  height: 100%;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  cursor: default;
-}
-.ar-stats-daily-bar {
-  width: 100%;
-  max-width: 28px;
-  min-height: 1px;
-  border-radius: 3px 3px 0 0;
-  background: var(--td-success-color);
-  opacity: 0.82;
-  transition: opacity 0.12s ease, filter 0.12s ease;
-}
-.ar-stats-daily-col:hover .ar-stats-daily-bar,
-.ar-stats-daily-bar.is-hovered {
-  opacity: 1;
-  filter: brightness(1.08);
-}
-.ar-stats-daily-xaxis {
-  display: flex;
-  gap: 4px;
-  padding-left: 48px;
-  min-height: 16px;
-}
-.ar-stats-daily-xlabel {
-  flex: 1 1 0;
-  min-width: 0;
-  font-size: 11px;
-  color: var(--td-text-color-placeholder);
-  text-align: center;
-  white-space: nowrap;
-  overflow: visible;
-  font-variant-numeric: tabular-nums;
-}
-
-/* ---------- 来源 / 模型排行 ---------- */
-.ar-stats-two-col {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-.ar-stats-rank-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  max-height: 280px;
-  overflow-y: auto;
-  padding-right: 2px;
-}
-.ar-stats-rank-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.ar-stats-rank-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
 .ar-stats-rank-name {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 12px;
-  color: var(--td-text-color-primary);
-}
-.ar-stats-rank-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .ar-stats-model-mark {
   flex: 0 0 auto;
 }
-.ar-stats-rank-value {
-  flex-shrink: 0;
-  font-size: 12px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.ar-stats-rank-share {
-  margin-left: 6px;
-  font-weight: 400;
-  font-size: 11px;
-  color: var(--td-text-color-placeholder);
-}
-.ar-stats-rank-track {
-  height: 6px;
-  border-radius: 3px;
-  background: var(--td-bg-color-component);
-  overflow: hidden;
-}
-.ar-stats-rank-fill {
-  height: 100%;
-  border-radius: 3px;
-  background: var(--td-success-color);
-  opacity: 0.82;
-  transition: width 0.25s ease;
-}
-.ar-stats-rank-sub {
-  font-size: 11px;
-  color: var(--td-text-color-placeholder);
-  font-variant-numeric: tabular-nums;
-}
 
-/* ---------- 来源 × 模型明细 ---------- */
-.ar-stats-detail-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 10px;
-}
-.ar-stats-detail-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px;
-  border-radius: var(--td-radius-default);
-  background: var(--td-bg-color-container-hover);
-  border: 1px solid var(--td-component-stroke);
-  min-width: 0;
-}
-.ar-stats-detail-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-.ar-stats-detail-head .ar-stats-rank-name {
-  font-weight: 600;
-}
-.ar-stats-detail-total {
-  flex-shrink: 0;
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.ar-stats-detail-meta {
-  font-size: 11px;
-  color: var(--td-text-color-placeholder);
-  font-variant-numeric: tabular-nums;
-}
-.ar-stats-detail-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 5px;
-  border-top: 1px solid var(--td-component-stroke);
-  min-width: 0;
-}
-.ar-stats-detail-line .ar-stats-rank-name {
-  font-size: 12px;
-  flex: 1 1 auto;
-}
-.ar-stats-detail-value {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 1px;
-  flex-shrink: 0;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.ar-stats-detail-sub {
-  font-size: 10px;
-  color: var(--td-text-color-placeholder);
-}
-.ar-stats-detail-empty {
-  font-size: 12px;
-  color: var(--td-text-color-placeholder);
-  padding: 4px 0;
-}
 .ar-stats-legacy-hint {
   padding: 8px 10px;
   border-radius: var(--td-radius-default);
@@ -1400,9 +922,6 @@ onUnmounted(() => {
 @media (max-width: 760px) {
   .ar-stats-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .ar-stats-two-col {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>
