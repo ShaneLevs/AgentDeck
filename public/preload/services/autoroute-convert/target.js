@@ -27,6 +27,7 @@ const {
   safeJsonParse,
 } = require("./canonical");
 const { safeParseArguments } = require("./source");
+const { isServerToolUseBlock, isServerToolResultBlock } = require("../output-rate");
 const { StringDecoder } = require("string_decoder");
 
 // ==================== 上游 SSE 通用解析 ====================
@@ -374,7 +375,9 @@ const anthropicTarget = {
     let sawTool = false;
     const usage = {};
     const ordinalByBlock = new Map();
+    const blockTypes = new Map();
     let nextOrdinal = 0;
+    let toolWaiting = false;
     for await (const { data } of sseEvents(res)) {
       const evt = safeJsonParse(data);
       if (!evt || !evt.type) continue;
@@ -387,14 +390,30 @@ const anthropicTarget = {
         yield { type: "start", model: (evt.message && evt.message.model) || "" };
       } else if (evt.type === "content_block_start") {
         const cb = evt.content_block;
+        if (cb && cb.type) blockTypes.set(evt.index, cb.type);
+        if (cb && isServerToolResultBlock(cb.type) && toolWaiting) {
+          toolWaiting = false;
+          yield { type: "tool_wait", active: false };
+        }
         if (cb && cb.type === "tool_use") {
           ordinalByBlock.set(evt.index, nextOrdinal);
           sawTool = true;
           yield { type: "tool_start", index: nextOrdinal, id: cb.id, name: cb.name };
           nextOrdinal += 1;
         }
+      } else if (evt.type === "content_block_stop") {
+        const blockType = blockTypes.get(evt.index);
+        blockTypes.delete(evt.index);
+        if (isServerToolUseBlock(blockType) && !toolWaiting) {
+          toolWaiting = true;
+          yield { type: "tool_wait", active: true };
+        }
       } else if (evt.type === "content_block_delta") {
         const d = evt.delta || {};
+        if (toolWaiting && (d.type === "text_delta" || d.type === "thinking_delta" || d.type === "input_json_delta")) {
+          toolWaiting = false;
+          yield { type: "tool_wait", active: false };
+        }
         if (d.type === "text_delta") yield { type: "text_delta", delta: d.text || "" };
         else if (d.type === "thinking_delta") yield { type: "reasoning_delta", delta: d.thinking || "" };
         else if (d.type === "signature_delta") yield { type: "reasoning_signature", signature: d.signature || "" };
@@ -411,6 +430,7 @@ const anthropicTarget = {
           if (evt.usage.cache_creation_input_tokens) usage.cacheWriteTokens = evt.usage.cache_creation_input_tokens;
         }
       } else if (evt.type === "message_stop") {
+        if (toolWaiting) yield { type: "tool_wait", active: false };
         yield { type: "end", stopReason: finish || (sawTool ? "tool" : "stop"), usage: normalizeUsage(usage) };
         return;
       } else if (evt.type === "error") {
@@ -519,6 +539,15 @@ const responsesTarget = {
     let sawTool = false;
     const ordinalByItem = new Map();
     let nextOrdinal = 0;
+    let toolWaiting = false;
+    const serverItems = new Set(["web_search_call", "file_search_call", "code_interpreter_call", "computer_call", "image_generation_call", "mcp_call"]);
+    const runningToolRe = /^response\.(?:web_search_call|file_search_call|code_interpreter_call|computer_call|image_generation_call|mcp_call)\.(?:in_progress|searching|interpreting|generating)$/;
+    const doneToolRe = /^response\.(?:web_search_call|file_search_call|code_interpreter_call|computer_call|image_generation_call|mcp_call)\.(?:completed|failed)$/;
+    const setToolWait = function* (active) {
+      if (toolWaiting === active) return;
+      toolWaiting = active;
+      yield { type: "tool_wait", active };
+    };
     for await (const { event, data } of sseEvents(res)) {
       const payload = safeJsonParse(data);
       const type = payload && payload.type ? payload.type : event;
@@ -529,21 +558,34 @@ const responsesTarget = {
           yield { type: "start", model: (payload.response && payload.response.model) || "" };
         }
       } else if (type === "response.output_text.delta") {
+        if (toolWaiting) yield* setToolWait(false);
         if (payload.delta) yield { type: "text_delta", delta: payload.delta };
       } else if (type === "response.reasoning_summary_text.delta" || type === "response.reasoning_text.delta") {
+        if (toolWaiting) yield* setToolWait(false);
         if (payload.delta) yield { type: "reasoning_delta", delta: payload.delta };
       } else if (type === "response.output_item.added") {
         const item = payload.item;
-        if (item && item.type === "function_call") {
+        if (item && serverItems.has(item.type)) {
+          yield* setToolWait(true);
+        } else if (item && item.type === "function_call") {
           const key = item.id || item.call_id;
           ordinalByItem.set(key, nextOrdinal);
           sawTool = true;
           yield { type: "tool_start", index: nextOrdinal, id: item.call_id || item.id, name: item.name };
           nextOrdinal += 1;
         }
+      } else if (type === "response.output_item.done") {
+        const item = payload.item;
+        if (item && serverItems.has(item.type)) yield* setToolWait(false);
+      } else if (runningToolRe.test(type)) {
+        yield* setToolWait(true);
+      } else if (doneToolRe.test(type)) {
+        yield* setToolWait(false);
       } else if (type === "response.function_call_arguments.delta") {
+        if (toolWaiting) yield* setToolWait(false);
         if (payload.delta) yield { type: "tool_delta", index: ordinalByItem.get(payload.item_id) || 0, delta: payload.delta };
       } else if (type === "response.completed" || type === "response.incomplete") {
+        if (toolWaiting) yield* setToolWait(false);
         const resp = payload.response || {};
         yield { type: "end", stopReason: type === "response.incomplete" ? "length" : sawTool ? "tool" : "stop", usage: normalizeUsage(resp.usage) };
         finished = true;

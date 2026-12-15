@@ -249,11 +249,13 @@
 .autoroute-log-fact.is-client { color: var(--td-text-color-secondary); }
 .autoroute-log-fact.is-input { color: #3f6ea8; }
 .autoroute-log-fact.is-output { color: #9a6a2f; }
+.autoroute-log-fact.is-speed { color: #a8526b; }
 .autoroute-log-fact.is-cache-read { color: #3f7d7a; }
 .autoroute-log-fact.is-cache-write { color: #6b5aa6; }
 .autoroute-log-fact.is-cache-hit { color: #4a7c4e; }
 :root[theme-mode="dark"] .autoroute-log-fact.is-input { color: #7f9cc4; }
 :root[theme-mode="dark"] .autoroute-log-fact.is-output { color: #c9a06a; }
+:root[theme-mode="dark"] .autoroute-log-fact.is-speed { color: #d39ab0; }
 :root[theme-mode="dark"] .autoroute-log-fact.is-cache-read { color: #74b3ad; }
 :root[theme-mode="dark"] .autoroute-log-fact.is-cache-write { color: #a396d0; }
 :root[theme-mode="dark"] .autoroute-log-fact.is-cache-hit { color: #7fb383; }

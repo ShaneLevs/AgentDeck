@@ -243,7 +243,7 @@ Claude:
       （三个 FrameWriter 都只从 start 事件取 model，所以只改那一处）。关掉即恢复字节级透传——客户端按响应模型名
       推断上下文窗口 / 定价时（映射名不在其内置表里会退化成默认值）可用它自救。网关自己的请求日志不受影响：仍记真实模型 ID + alias
     最近请求：解析出目标模型即插入 status=null 的「进行中」行，完成时原地补全状态/耗时/usage（流式旁路扫描的 token 随流实时累加），页面 500ms 轮询 getAutoRouteStatus；映射模式额外带 alias 字段，日志行显示「映射名 → 实际模型」（多个映射可指向同一模型，只显示模型名无法区分）
-    统计落库：会话统计 serverState.stats 随网关启动清零；同一口径按本地日期聚合到 agentdeck_autoroute_usage_<nativeId>_<desktop|utools>（days: 日期 → requests/successes/promptTokens/cachedTokens/outputTokens，每次请求完成即写，stopAutoRoute 再兜底 flush；旧机器档 agentdeck_autoroute_usage_<nativeId> 只作首次读取的种子）；getAutoRouteStatus 返回 stats（本次，含实时 outputTps）与 history.today/month/total/since，网关页与托盘统一切换「本次 / 今日 / 本月 / 累积」（网关页首次进入默认今日，托盘默认今日，无今日调用时依次回退本次 / 本月 / 累积）。实时 TPS 来自流式增量内容的滑动窗口估算，不属于历史统计；网关口径独立于各 agent 的本地日志统计，不能直接并入「通用统计」求和
+    统计落库：会话统计 serverState.stats 随网关启动清零；同一口径按本地日期聚合到 agentdeck_autoroute_usage_<nativeId>_<desktop|utools>（days: 日期 → requests/successes/promptTokens/cachedTokens/outputTokens，每次请求完成即写，stopAutoRoute 再兜底 flush；旧机器档 agentdeck_autoroute_usage_<nativeId> 只作首次读取的种子）；getAutoRouteStatus 返回 stats（本次，含实时 outputTps）与 history.today/month/total/since，网关页与托盘统一切换「本次 / 今日 / 本月 / 累积」（网关页首次进入默认今日，托盘默认今日，无今日调用时依次回退本次 / 本月 / 累积）。实时 TPS 来自流式增量内容的滑动窗口估算，不属于历史统计；单条请求日志另带 avgTps（输出 token ÷ 纯 Token 输出耗时：按 Token 增量时间戳累计短间隔，扣除服务端工具执行等待与超过 1s 的停顿，不计首 Token 等待；非流式退回请求总耗时），同样不落历史；网关口径独立于各 agent 的本地日志统计，不能直接并入「通用统计」求和
     usage 采集（日志行 / 会话统计口径）：
       **canonical / scanUsageFromText 的 inputTokens 一律是「未缓存输入」**，缓存永远单列在
         cacheReadTokens / cacheWriteTokens；含缓存总量用 totalInputTokens() 取。normalizeUsage 按

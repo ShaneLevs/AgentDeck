@@ -149,6 +149,8 @@
       "logInput": "Input",
       "logInputHint": "total input including cache",
       "logOutput": "Output",
+      "logAvgTps": "Avg rate",
+      "logAvgTpsHint": "Average output rate = output tokens ÷ token-output time only, excluding time to first token, tool execution and other non-output time",
       "logCacheHit": "Cache hit",
       "logCacheHitHint": "Cache hit rate = cache-read tokens ÷ total input tokens (uncached input + cache read + cache write), same basis as the stats above.",
       "logCacheHitNoData": "upstream reported no cache data",

@@ -5,6 +5,16 @@
 
 const RATE_WINDOW_MS = 1000;
 const MIN_RATE_SPAN_MS = 200;
+// 单条请求平均输出速率用：相邻 Token 增量间隔超过该值视为等待（工具执行 / 网络停顿等），
+// 整段不计入「纯 Token 输出耗时」；正常流式分片间隔远小于此值。
+const OUTPUT_IDLE_GAP_MS = 1000;
+
+// Anthropic 服务端工具（web_search / web_fetch / mcp 等）：客户端工具 `tool_use` 的参数本身也是
+// 模型输出的 Token，不计等待；服务端工具块结束到结果 / 下一段输出之间才是工具执行时间。
+const isServerToolUseBlock = (type) =>
+  typeof type === "string" && type !== "tool_use" && type.endsWith("_tool_use");
+const isServerToolResultBlock = (type) =>
+  typeof type === "string" && type.endsWith("_tool_result");
 
 // ASCII 按约 4 字符 / token，CJK 与其它非 ASCII 字符按 1 token 估算。
 const estimateTokenCount = (value) => {
@@ -79,19 +89,69 @@ const outputTokenDeltaFromSseData = (payload) => {
   return tokens;
 };
 
+// 服务端工具执行状态（SSE 原始事件）。返回 true/false 表示进入 / 离开工具执行等待，
+// null 表示该事件不改变状态。客户端工具调用不在此列。
+const RESPONSES_SERVER_TOOL_ITEMS = new Set([
+  "web_search_call", "file_search_call", "code_interpreter_call", "computer_call",
+  "image_generation_call", "mcp_call",
+]);
+const RESPONSES_TOOL_RUNNING_RE = /^response\.(?:web_search_call|file_search_call|code_interpreter_call|computer_call|image_generation_call|mcp_call)\.(?:in_progress|searching|interpreting|generating)$/;
+const RESPONSES_TOOL_DONE_RE = /^response\.(?:web_search_call|file_search_call|code_interpreter_call|computer_call|image_generation_call|mcp_call)\.(?:completed|failed)$/;
+
+const sseToolWaitState = (payload, blockTypes) => {
+  if (!payload || typeof payload !== "object") return null;
+  const type = payload.type || "";
+  if (type === "content_block_start") {
+    const block = payload.content_block || {};
+    if (block.type) blockTypes.set(payload.index, block.type);
+    if (isServerToolResultBlock(block.type)) return false;
+  } else if (type === "content_block_stop") {
+    const blockType = blockTypes.get(payload.index);
+    blockTypes.delete(payload.index);
+    if (isServerToolUseBlock(blockType)) return true;
+  } else if (type === "message_delta" || type === "message_stop" || type === "error") {
+    return false;
+  } else if (typeof type === "string" && type.startsWith("response.")) {
+    if (RESPONSES_TOOL_RUNNING_RE.test(type)) return true;
+    if (RESPONSES_TOOL_DONE_RE.test(type)) return false;
+    if (type === "response.output_item.added") {
+      const item = payload.item || {};
+      if (RESPONSES_SERVER_TOOL_ITEMS.has(item.type)) return true;
+    } else if (type === "response.output_item.done") {
+      const item = payload.item || {};
+      if (RESPONSES_SERVER_TOOL_ITEMS.has(item.type)) return false;
+    }
+  }
+  return null;
+};
+
 // 原样透传流没有 canonical 事件，按完整 SSE 帧旁路解析 data JSON。
-const createSseOutputTokenProbe = (onTokens) => {
+// onToolWait(active) 可选：通知进入 / 离开服务端工具执行等待（仅供单请求平均速率扣除工具耗时）。
+const createSseOutputTokenProbe = (onTokens, onToolWait) => {
   let buffer = "";
   let dataLines = [];
   let flushed = false;
+  let toolWaiting = false;
+  const blockTypes = new Map();
+  const notifyToolWait = (next) => {
+    if (toolWaiting === next) return;
+    toolWaiting = next;
+    if (typeof onToolWait === "function") onToolWait(next);
+  };
   const emit = () => {
     if (!dataLines.length) return;
     const data = dataLines.join("\n");
     dataLines = [];
     if (!data || data === "[DONE]") return;
     try {
-      const tokens = outputTokenDeltaFromSseData(JSON.parse(data));
-      if (tokens > 0 && typeof onTokens === "function") onTokens(tokens);
+      const payload = JSON.parse(data);
+      const waitState = sseToolWaitState(payload, blockTypes);
+      if (waitState !== null) notifyToolWait(waitState);
+      const tokens = outputTokenDeltaFromSseData(payload);
+      if (tokens > 0) {
+        notifyToolWait(false);
+        if (typeof onTokens === "function") onTokens(tokens);
+      }
     } catch (e) {
       /* 非 JSON / 异常帧不参与实时估算，转发与 usage 统计不受影响 */
     }
@@ -165,10 +225,77 @@ const createOutputRateMeter = () => {
   };
 };
 
+// 单条请求的「纯 Token 输出耗时」：只累计相邻 Token 增量之间的短间隔，
+// 去掉首 Token 之前等待、超过 OUTPUT_IDLE_GAP_MS 的停顿，以及服务端工具执行等待。
+// 返回 durationMs(fallbackMs)：没有可用的流式耗时（非流式 / 只有单块 / 全部被判定为等待）时，
+// 非流式等无停顿场景退回总耗时，其余返回 null 让调用方不展示速率。
+const createOutputTiming = () => {
+  let firstAt = 0;
+  let lastAt = 0;
+  let activeMs = 0;
+  let events = 0;
+  let toolWaiting = false;
+  let pausedAt = 0;
+  let excludedGap = false;
+  return {
+    record(now = Date.now()) {
+      events += 1;
+      if (toolWaiting) {
+        toolWaiting = false;
+        if (pausedAt && now > pausedAt) excludedGap = true;
+        pausedAt = 0;
+        if (!firstAt) firstAt = now;
+        lastAt = now;
+        return;
+      }
+      if (!firstAt) {
+        firstAt = now;
+        lastAt = now;
+        return;
+      }
+      const gap = now - lastAt;
+      if (gap > 0) {
+        if (gap <= OUTPUT_IDLE_GAP_MS) activeMs += gap;
+        else excludedGap = true;
+      }
+      lastAt = now;
+    },
+    setToolWait(active, now = Date.now()) {
+      if (active) {
+        if (!toolWaiting) {
+          toolWaiting = true;
+          pausedAt = now;
+        }
+        return;
+      }
+      if (!toolWaiting) return;
+      toolWaiting = false;
+      if (pausedAt && now > pausedAt) {
+        excludedGap = true;
+        if (firstAt) lastAt = now;
+      }
+      pausedAt = 0;
+    },
+    durationMs(fallbackMs) {
+      if (events === 0) {
+        const fallback = Number(fallbackMs);
+        return fallback > 0 ? fallback : null;
+      }
+      if (activeMs > 0) return activeMs;
+      if (excludedGap) return null;
+      const fallback = Number(fallbackMs);
+      return fallback > 0 ? fallback : null;
+    },
+  };
+};
+
 module.exports = {
   estimateTokenCount,
   outputTokenDeltaFromCanonical,
   outputTokenDeltaFromSseData,
   createSseOutputTokenProbe,
   createOutputRateMeter,
+  createOutputTiming,
+  isServerToolUseBlock,
+  isServerToolResultBlock,
 };

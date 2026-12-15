@@ -28,7 +28,7 @@ const { getTarget } = require("./autoroute-convert/target");
 const { pipeStream, collectBody } = require("./autoroute-convert/stream");
 const { rewriteJsonModel, createSseModelRewriter } = require("./autoroute-convert/model-alias");
 const { buildUpstreamUrl, buildUpstreamHeaders, errorBody, extractUpstreamErrorMessage, scanUsageFromText, retryAfterMs, isRetryableStatus, refusedOptionalFields, refusedBetaHeader } = require("./autoroute-convert/canonical");
-const { createSseOutputTokenProbe, createOutputRateMeter } = require("./output-rate");
+const { createSseOutputTokenProbe, createOutputRateMeter, createOutputTiming } = require("./output-rate");
 
 // 网关配置按「电脑 + 运行形态」隔离：网关是本机服务（开关/端口/key/模型勾选都只对本机有意义），
 // 而同一台电脑上桌面版与 uTools 版可以同时运行、各自监听不同端口，所以文档 ID 在设备码之后再
@@ -335,15 +335,45 @@ const localDateKey = (time) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
 
+const statNum = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
+const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+// 来源 / 模型名来自 User-Agent 和配置，需防御 "__proto__" 这类特殊键污染原型
+const setOwn = (obj, key, value) => {
+  if (key === "__proto__") {
+    Object.defineProperty(obj, key, { value, enumerable: true, configurable: true, writable: true });
+  } else {
+    obj[key] = value;
+  }
+  return value;
+};
+const ownGet = (obj, key) => (obj && hasOwn(obj, key) ? obj[key] : undefined);
+const normalizeCounts = (raw) => ({
+  requests: statNum(raw && raw.requests),
+  successes: statNum(raw && raw.successes),
+  promptTokens: statNum(raw && raw.promptTokens),
+  cachedTokens: statNum(raw && raw.cachedTokens),
+  outputTokens: statNum(raw && raw.outputTokens),
+});
+const normalizeSourceStat = (raw) => {
+  const out = normalizeCounts(raw);
+  out.models = {};
+  if (raw && raw.models && typeof raw.models === "object" && !Array.isArray(raw.models)) {
+    for (const [model, modelRaw] of Object.entries(raw.models)) {
+      setOwn(out.models, model, normalizeCounts(modelRaw));
+    }
+  }
+  return out;
+};
+// 兼容旧版每日档：只有顶层计数、没有 sources 时仍按原值保留，明细留空
 const normalizeDay = (raw) => {
-  const num = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
-  return {
-    requests: num(raw && raw.requests),
-    successes: num(raw && raw.successes),
-    promptTokens: num(raw && raw.promptTokens),
-    cachedTokens: num(raw && raw.cachedTokens),
-    outputTokens: num(raw && raw.outputTokens),
-  };
+  const day = normalizeCounts(raw);
+  day.sources = {};
+  if (raw && raw.sources && typeof raw.sources === "object" && !Array.isArray(raw.sources)) {
+    for (const [source, sourceRaw] of Object.entries(raw.sources)) {
+      setOwn(day.sources, source, normalizeSourceStat(sourceRaw));
+    }
+  }
+  return day;
 };
 
 const loadHistory = () => {
@@ -351,13 +381,16 @@ const loadHistory = () => {
   const days = {};
   let rev;
   try {
-    const doc = db.get(getHistoryDocId()) || db.get(getLegacyHistoryDocId());
+    // 兼容从旧机器档（agentdeck_autoroute_usage_<nativeId>）首次读取；
+    // _rev 只认本运行形态自己的文档，避免把旧文档的版本号写到新文档上。
+    const ownDoc = db.get(getHistoryDocId());
+    const doc = ownDoc || db.get(getLegacyHistoryDocId());
     if (doc && doc.days && typeof doc.days === "object") {
       for (const [date, raw] of Object.entries(doc.days)) {
-        if (/^\d{4}-\d{2}-\d{2}$/.test(date)) days[date] = normalizeDay(raw);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(date)) setOwn(days, date, normalizeDay(raw));
       }
     }
-    if (doc && doc._rev) rev = doc._rev;
+    if (ownDoc && ownDoc._rev) rev = ownDoc._rev;
   } catch (e) {
     console.error("[autoroute] 读取历史统计失败:", e.message || e);
   }
@@ -395,15 +428,30 @@ const flushHistory = () => {
   }
 };
 
-const recordHistoryStats = (time, success, promptTokens, cachedTokens, outputTokens) => {
+const addCounts = (target, success, promptTokens, cachedTokens, outputTokens) => {
+  target.requests++;
+  if (success) target.successes++;
+  target.promptTokens += promptTokens;
+  target.cachedTokens += cachedTokens;
+  target.outputTokens += outputTokens;
+};
+
+const recordHistoryStats = (time, success, promptTokens, cachedTokens, outputTokens, source = "", model = "") => {
   const state = loadHistory();
   const date = localDateKey(time);
-  const day = state.days[date] || (state.days[date] = emptyStats());
-  day.requests++;
-  if (success) day.successes++;
-  day.promptTokens += promptTokens;
-  day.cachedTokens += cachedTokens;
-  day.outputTokens += outputTokens;
+  const day = state.days[date] || setOwn(state.days, date, normalizeDay(null));
+  addCounts(day, success, promptTokens, cachedTokens, outputTokens);
+
+  // 分层明细：日期 → 来源（client）→ 模型（映射模式优先记映射名，与日志统计口径一致）
+  const sourceKey = typeof source === "string" ? source : "";
+  let sourceStat = ownGet(day.sources, sourceKey);
+  if (!sourceStat) sourceStat = setOwn(day.sources, sourceKey, normalizeSourceStat(null));
+  addCounts(sourceStat, success, promptTokens, cachedTokens, outputTokens);
+  const modelKey = typeof model === "string" ? model : "";
+  let modelStat = ownGet(sourceStat.models, modelKey);
+  if (!modelStat) modelStat = setOwn(sourceStat.models, modelKey, normalizeCounts(null));
+  addCounts(modelStat, success, promptTokens, cachedTokens, outputTokens);
+
   historyDirty = true;
   // 请求完成就落库：调用频率低（一次 API 调用一行），避免退出/崩溃时丢最后几条；
   // 桌面 sidecar 的 db.put 只改内存、磁盘写入由 shim 自己 debounce
@@ -901,6 +949,8 @@ const handleRequest = async (req, res) => {
   let logged = false;
   let targetApi = ""; // 出站协议，进入转发阶段才记录（供日志展示转换链路）
   let liveLog = null; // 进行中的日志行：解析出目标模型时创建，finish 原地补全
+  let outputTiming = null; // 本次请求的纯 Token 输出耗时（流式路径按 Token 增量时间戳累计）
+  const getOutputTiming = () => outputTiming || (outputTiming = createOutputTiming());
   const client = clientLabelOf(req); // 客户端来源标签（认不出为空串，日志行不展示）
   const finish = (entry) => {
     if (logged) return;
@@ -911,6 +961,13 @@ const handleRequest = async (req, res) => {
     if (guard.gone) {
       done.status = 499;
       done.error = t("serviceAgent.autoroute.clientDisconnected");
+    }
+    // 单条请求平均输出速率：输出 token ÷ 纯 Token 输出耗时（不含首 Token 等待与工具执行时间）；
+    // 非流式没有增量时间戳，退回请求总耗时。失败请求不计算。
+    const outputTokens = done.usage && Number(done.usage.outputTokens);
+    if (done.status < 400 && outputTokens > 0) {
+      const duration = outputTiming ? outputTiming.durationMs(done.ms) : done.ms;
+      if (duration > 0) done.avgTps = Math.round((outputTokens * 1000 / duration) * 10) / 10;
     }
     if (liveLog) {
       Object.assign(liveLog, done);
@@ -1097,7 +1154,14 @@ const handleRequest = async (req, res) => {
           // 旁路采集：扫原始 SSE 分片里的 usage 数值字段供统计（不影响转发的字节流）；
           // 流结束（end/close/error）才记日志，成功时 usage = 扫描到的各字段最大值
           const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-          const outputProbe = createSseOutputTokenProbe((tokens) => outputRateMeter.record(tokens));
+          const timing = getOutputTiming();
+          const outputProbe = createSseOutputTokenProbe(
+            (tokens) => {
+              timing.record();
+              outputRateMeter.record(tokens);
+            },
+            (active) => timing.setToolWait(active),
+          );
           beginStreamRate();
           if (liveLog) liveLog.usage = usage; // 与旁路扫描共用同一对象 → 流式期间 token 数可见地累加
           let pending = "";
@@ -1235,6 +1299,7 @@ const handleRequest = async (req, res) => {
         let clientGone = false;
         beginStreamRate();
         let usage = null;
+        const timing = getOutputTiming();
         try {
           usage = await pipeStream({
             upstreamRes,
@@ -1242,7 +1307,11 @@ const handleRequest = async (req, res) => {
             source,
             res,
             onClientGone: () => (clientGone = true),
-            onOutputTokens: (tokens) => outputRateMeter.record(tokens),
+            onOutputTokens: (tokens) => {
+              timing.record();
+              outputRateMeter.record(tokens);
+            },
+            onToolWait: (active) => timing.setToolWait(active),
             modelOverride: displayModel,
           });
         } finally {

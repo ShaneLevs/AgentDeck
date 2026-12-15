@@ -151,6 +151,7 @@ const startUpstream = () => new Promise((resolve) => {
   ok(response.peakTps > 0, `直通流式期间采样到 TPS（${response.peakTps}）`)
   ok(status.stats.activeStreams === 0, '流结束后在途流计数归零')
   ok(status.stats.outputTokens === 4 && status.history.today.outputTokens === 4, 'usage 仍使用上游最终 output_tokens=4')
+  ok(status.logs[0] && status.logs[0].avgTps > 0, `直通请求日志记录平均输出速率（${status.logs[0] && status.logs[0].avgTps}）`)
   await sleep(1100)
   ok(autoroute.getAutoRouteStatus().stats.outputTps === 0, '流结束且超出窗口后 TPS 归零')
 
@@ -166,6 +167,7 @@ const startUpstream = () => new Promise((resolve) => {
   const convertedStatus = autoroute.getAutoRouteStatus()
   ok(converted.peakTps > 0, `转换路径采样到 TPS（${converted.peakTps}）`)
   ok(convertedStatus.stats.outputTokens === 4, '转换路径仍使用上游最终 usage')
+  ok(convertedStatus.logs[0] && convertedStatus.logs[0].avgTps > 0, `转换路径请求日志记录平均输出速率（${convertedStatus.logs[0] && convertedStatus.logs[0].avgTps}）`)
 
   await autoroute.stopAutoRoute()
   ok(autoroute.getAutoRouteStatus().stats.outputTps === 0, '停止网关后 TPS 归零')

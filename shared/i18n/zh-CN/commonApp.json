@@ -149,6 +149,8 @@
       "logInput": "输入",
       "logInputHint": "含缓存的输入总量",
       "logOutput": "输出",
+      "logAvgTps": "平均速率",
+      "logAvgTpsHint": "平均输出速率 = 输出 token ÷ 纯 Token 输出耗时，不含等待首 Token、工具执行等非输出时间",
       "logCacheHit": "缓存命中",
       "logCacheHitHint": "缓存命中率 = 缓存读 token ÷ 总输入 token（未缓存输入 + 缓存读 + 缓存写），与上方统计区同一口径。",
       "logCacheHitNoData": "上游未返回缓存数据",

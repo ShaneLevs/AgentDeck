@@ -6,6 +6,7 @@ const {
   outputTokenDeltaFromSseData,
   createSseOutputTokenProbe,
   createOutputRateMeter,
+  createOutputTiming,
 } = require('../public/preload/services/output-rate')
 
 let passed = 0
@@ -46,6 +47,49 @@ probe.flush()
 ok(observed.length === 2, '重复 flush 不重复计数')
 probe.push(`data: ${JSON.stringify({ type: 'response.output_text.delta', delta: 'after flush' })}\n\n`)
 ok(observed.length === 2, 'flush 后不再接收迟到分片')
+
+console.log('单条请求纯 Token 输出耗时')
+{
+  const t = createOutputTiming()
+  ok(t.durationMs(500) === 500, '非流式无增量时退回请求总耗时')
+  t.record(1000)
+  ok(t.durationMs(500) === 500, '只有一个 Token 块时退回请求总耗时')
+  t.record(1100)
+  t.record(1200)
+  ok(near(t.durationMs(9999), 200), '只累计相邻 Token 增量的短间隔')
+  const gap = createOutputTiming()
+  gap.record(1000)
+  gap.record(1100)
+  gap.record(5000) // 4s 停顿 / 工具等待：整段不计入
+  ok(near(gap.durationMs(9000), 100), '长停顿不计入纯 Token 输出耗时')
+  const wait = createOutputTiming()
+  wait.record(1000)
+  wait.record(1100)
+  wait.setToolWait(true, 1150)
+  wait.setToolWait(false, 2500)
+  wait.record(2550)
+  ok(near(wait.durationMs(9999), 150), '服务端工具执行等待被扣除')
+  const waitOnly = createOutputTiming()
+  waitOnly.record(1000)
+  waitOnly.setToolWait(true, 1100)
+  waitOnly.record(2200) // 工具等待后直接收尾：没有可测的输出间隔
+  ok(waitOnly.durationMs(9999) === null, '只有工具等待时不给误导性速率')
+}
+
+console.log('服务端工具等待事件')
+{
+  const waits = []
+  const probe = createSseOutputTokenProbe(() => {}, (active) => waits.push(active))
+  const send = (data) => probe.push(`data: ${JSON.stringify(data)}\n\n`)
+  send({ type: 'content_block_start', index: 1, content_block: { type: 'server_tool_use', id: 's1', name: 'web_search' } })
+  send({ type: 'content_block_stop', index: 1 })
+  send({ type: 'content_block_start', index: 2, content_block: { type: 'web_search_tool_result' } })
+  ok(waits.length === 2 && waits[0] === true && waits[1] === false, 'Anthropic 服务端工具块结束到结果之间进入 / 离开等待')
+  waits.length = 0
+  send({ type: 'response.web_search_call.in_progress' })
+  send({ type: 'response.web_search_call.completed' })
+  ok(waits.length === 2 && waits[0] === true && waits[1] === false, 'Responses 服务端工具调用同样扣等待')
+}
 
 console.log('滑动窗口与并发聚合')
 const meter = createOutputRateMeter()

@@ -28,7 +28,7 @@ const collectBody = async (res, limit = 32 * 1024 * 1024) => {
 // onClientGone: 客户端提前断开时回调（上游随之被中止，统计侧据此记 499）
 // modelOverride: 非空时把 start 事件的 model（上游真实模型名）换成映射名，三个 FrameWriter 都从
 //   start 事件取 model，改这一处即可让整条流的响应 model 与 /v1/models 暴露的映射名一致
-const pipeStream = async ({ upstreamRes, target, source, res, onClientGone, onOutputTokens, modelOverride }) => {
+const pipeStream = async ({ upstreamRes, target, source, res, onClientGone, onOutputTokens, onToolWait, modelOverride }) => {
   // 客户端在等待上游响应头的这段时间里已经断开：直接释放上游，别往销毁的 socket 写
   if (res.destroyed || res.writableEnded) {
     try {
@@ -57,6 +57,11 @@ const pipeStream = async ({ upstreamRes, target, source, res, onClientGone, onOu
   try {
     for await (const event of target.readStream(upstreamRes)) {
       if (modelOverride && event && event.type === "start") event.model = modelOverride;
+      // 服务端工具执行等待只用于耗时统计，不对客户端透传
+      if (event.type === "tool_wait") {
+        if (typeof onToolWait === "function") onToolWait(!!event.active);
+        continue;
+      }
       if (event.type === "end" && event.usage) endUsage = event.usage;
       if (typeof onOutputTokens === "function") {
         const tokens = outputTokenDeltaFromCanonical(event);
