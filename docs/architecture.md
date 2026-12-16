@@ -63,7 +63,7 @@ docs/         # 架构文档
 - **文档文件名**：本地库文件名由 `_id` 派生（`<slug>-<sha1(id) 前 12 位>.json`，见 `local-db.js` 的 `canonicalDocName`）。`put` / `putForce` 写完后会调用 `dropStaleFiles()` 删掉同一 `_id` 的其他文件名，`remove` 删该 `_id` 的全部文件；启动期 `services.js` 在迁移之后再跑一次 `repairDocFileNames()`，把历史遗留的「文件名与 `_id` 不匹配」文件归一到规范名（目标名已存在时保留规范名那份、丢弃另一份）。这样 `allDocs()` 不会把旧 `ccconfig_*.json` 当成第二份文档读回来，磁盘上也不会双份并存。
 - **密文**：旧格式 `<iv>:<ct>` 与固定盐 `v2:<iv>:<ct>` 都迁移为 `v3:<iv>:<ct>`。`v3` 的 32 字节密钥随机生成在本机 `~/.agentdeck/crypto.key`（0600，不进入同步库）；密文带版本前缀而不是「逐把钥匙试解」：AES-CBC 用错钥匙解密有约 1/256 概率填充合法，会静默返回乱码。
   - **读路径绝不创建密钥**：`crypto.js` 的 `decrypt()` 缺密钥时抛 `code === 'ENOKEY'`，`readKey()` 同理，`tryReadKey()` 返回 `null`。只有真正要加密时（`encrypt()` → `createKey()`）或显式 `ensureCurrentKey()` 才 `mkdir` + 写 `crypto.key`。展示类读路径用 `decryptSafe()`（缺钥给空串并告警一次）。
-  - **根因**：旧版 `decrypt()` 调 `readOrCreateKey()`，任何一次只读探测都会在空的 `~/.agentdeck` 里钉一把 `crypto.key`，随后数据目录迁移把「目标已存在」当成「用户已经跑过新版」而跳过，升级后配置、统计、订阅全空。`dispatch.js` 的 `syncClaudeRouterEnv()` 缺密钥时直接放弃本次同步，不把空串写进 `settings.json`。
+  - **根因**：旧版 `decrypt()` 调 `readOrCreateKey()`，任何一次只读探测都会在空的 `~/.agentdeck` 里钉一把 `crypto.key`，随后数据目录迁移把「目标已存在」当成「用户已经跑过新版」而跳过，升级后配置、统计、订阅全空。`dispatch.js` 的 `activateClaudeRouter()` 缺密钥时直接放弃本次同步，不把空串写进 `settings.json`。
 - **uTools 云端旧档**：`db-import.js` 的 `importLegacyCloudDocs()` 把云端残留的 `ccconfig_*` 可移植文档（供应商、MCP、Claude 配置、group_order、extra_field_keys）以新 ID 单向写进本地库，不写回云端、不删云端旧档，用 `agentdeck_utools_import_v2` 标记守住一次。
 
 冒烟测试：`node tests/smoke-db-migrate-test.cjs`（前缀迁移 + 密文换盐）、`node tests/smoke-db-migrate-rename-test.cjs`（`ccconfig_* → agentdeck_*` 专项）、`node tests/smoke-datadir-migrate-test.cjs`（目录搬迁：残壳、残壳挪不开、已有数据、幂等）、`node tests/smoke-doc-filename-test.cjs`（文件名与 `_id` 一致、旧文件名清理、`remove` 兜底）、`node tests/smoke-crypto-readonly-test.cjs`（空 HOME 读密钥零副作用）、`node tests/smoke-db-import-test.cjs`（宿主库导入）。桌面版的数据目录状态机另有 Rust 单测 `cargo test --bin agentdeck data_dir_tests`。
@@ -282,7 +282,10 @@ Claude:
       协议：由 AUTOROUTE_APP_APIS（各 agent 真实能表达的协议）+ AUTOROUTE_API_PRIORITY（responses > anthropic > chat）
         选出 pickGatewayApi(app)，写入后记进 takeover[app].api。协议变化属于接管指纹的一部分，
         升级后由 dispatch.syncGatewayProtocols 在启动/进入时把旧协议的托管 agent 重建一次（指纹不符则不覆盖）
-      继承生效状态：router 原本是该 agent 的当前/默认供应商 → 重建后继续生效（Claude 还要同步 settings.json 的托管 env）
+      继承生效状态：router 原本是该 agent 的当前/默认供应商 → 重建后继续生效；Claude 例外：
+        网关下发后无条件自动启用 router 配置（写 settings.json 托管 env + 额外字段合并、改
+        agentdeck_active_config_id 激活指针，不依赖 prior.active；首次下发也执行 after），
+        同时确保 ~/.claude.json 的 hasCompletedOnboarding = true（「跳过登录验证」未开启则点开）
       继承默认模型：原默认模型仍在新清单里就沿用，否则取新清单第一个；ZCode 非首选时还会把 providerOrder 位置还回去
       继承停用开关：MiniMax provider.enabled / Command Code provider.disabled / Cline 条目 enabled 原样保留
       各 agent 的「生效点」：Claude 激活配置（agentdeck_active_config_id）、OpenCode 顶层 model、Pi defaultProvider、

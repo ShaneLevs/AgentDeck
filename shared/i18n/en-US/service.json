@@ -126,6 +126,8 @@
       "claudeSlotsFull": "All 6 model slots in Claude config \"{name}\" are full. Clean up the Claude config page before dispatching",
       "claudeSaveFailed": "Failed to save Claude config",
       "claudeSaveFailedReason": "Failed to save Claude config: {message}",
+      "claudeActivateFailed": "Failed to activate Claude config automatically",
+      "claudeActivateFailedReason": "Failed to activate Claude config automatically: {message}",
       "claudeDispatched": "Written to Claude config \"{name}\": {model} → {slot}",
       "claudeModelUpdated": "Updated Claude config \"{name}\": {model} → {slot}",
       "claude1mNote": " (1m context enabled)",

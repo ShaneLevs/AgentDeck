@@ -1018,26 +1018,31 @@ const cleanupLegacyAutoRoute = (app) => {
 const AUTOROUTE_ACTIVE_CLAUDE_DOC = 'agentdeck_active_config_id'
 const claudeRouterDocId = () => DISPATCH_DB_PREFIX + AUTOROUTE_PROVIDER_NAME
 const pickAppliedModel = (prior, applied) => (prior && applied.includes(prior.model) ? prior.model : applied[0])
+const CLAUDE_AUTH_ENVS = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY']
+const CLAUDE_MANAGED_ENVS = [
+  ...CLAUDE_AUTH_ENVS,
+  'ANTHROPIC_BASE_URL',
+  ...CLAUDE_SLOT_ENVS.map(([, env]) => env),
+]
 
-// 生效中的 Claude 配置被重建后同步 settings.json：只动托管 env 字段。
-// 全局额外字段是激活该配置时写入的，重建不改它们（与 useConfigSwitch 的托管字段清单一致）
-const syncClaudeRouterEnv = (doc) => {
+// 把 router 配置的受管 env 写进 settings.json（返回被修改的 settings 对象）。
+// 缺本机密钥时解不出 key：此时绝不能把空串写进 settings.json，那会覆盖用户原来的凭据。
+// 直接放弃这次写入，等密钥恢复（用户重新填写）后再写。
+const buildClaudeRouterSettings = (doc) => {
   const settings = claudeConfig.readClaudeSettings() || {}
   if (!settings.env || typeof settings.env !== 'object') settings.env = {}
   const authVar = doc.authVar === 'ANTHROPIC_API_KEY' ? 'ANTHROPIC_API_KEY' : 'ANTHROPIC_AUTH_TOKEN'
-  // 缺本机密钥时解不出 key：此时绝不能把空串写进 settings.json，那会覆盖用户原来的凭据。
-  // 直接放弃这次同步，等密钥恢复（用户重新填写）后再写。
   let plainKey
   try {
     plainKey = crypto.decrypt(doc.key || '')
   } catch (e) {
     if (e && e.code === crypto.NO_KEY) {
       console.error('[dispatch] 本机密钥缺失，跳过 settings.json 同步（不覆盖原凭据）')
-      return
+      return null
     }
     throw e
   }
-  for (const v of ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY']) {
+  for (const v of CLAUDE_AUTH_ENVS) {
     if (v !== authVar) delete settings.env[v]
   }
   settings.env[authVar] = plainKey
@@ -1047,13 +1052,78 @@ const syncClaudeRouterEnv = (doc) => {
     if (value) settings.env[env] = value
     else delete settings.env[env]
   }
-  claudeConfig.writeClaudeSettings(settings)
+  return settings
+}
+
+// 与配置页「启用」（useConfigSwitch）一致：写受管 env、清掉非托管旧值，再合并全局额外字段
+// 与该配置的 extraFields。网关下发后 Claude 配置自动启用，正是走这条路径。
+const activateClaudeRouter = (doc) => {
+  const settings = buildClaudeRouterSettings(doc)
+  if (!settings) return false
+  const currentEnv = settings.env
+  let baseExtras = claudeConfig.getOverriddenEnv()
+  if (!baseExtras || typeof baseExtras !== 'object') {
+    baseExtras = {}
+    for (const key of Object.keys(currentEnv)) {
+      if (!CLAUDE_MANAGED_ENVS.includes(key)) baseExtras[key] = currentEnv[key]
+    }
+    claudeConfig.saveOverriddenEnv(baseExtras)
+  }
+  for (const key of Object.keys(currentEnv)) {
+    if (!CLAUDE_MANAGED_ENVS.includes(key)) delete currentEnv[key]
+  }
+  const mergedExtras = { ...baseExtras }
+  for (const field of Array.isArray(doc.extraFields) ? doc.extraFields : []) {
+    const k = field && typeof field.key === 'string' ? field.key.trim() : ''
+    if (!k) continue
+    mergedExtras[k] = String((field && field.value) ?? '').trim()
+  }
+  for (const [key, value] of Object.entries(mergedExtras)) {
+    if (CLAUDE_MANAGED_ENVS.includes(key)) continue
+    currentEnv[key] = value
+  }
+  if (!claudeConfig.writeClaudeSettings(settings)) {
+    throw new Error(t('service.dispatch.claudeActivateFailed'))
+  }
+  // 激活指针与配置页启用保持一致
+  let existing = null
+  try { existing = db.get(AUTOROUTE_ACTIVE_CLAUDE_DOC) } catch (e) { existing = null }
+  const activeDoc = { _id: AUTOROUTE_ACTIVE_CLAUDE_DOC, configId: doc._id }
+  if (existing) activeDoc._rev = existing._rev
+  const res = db.put(activeDoc)
+  if (!res || !res.ok) {
+    throw new Error(
+      res && res.message
+        ? t('service.dispatch.claudeActivateFailedReason', { message: res.message })
+        : t('service.dispatch.claudeActivateFailed'),
+    )
+  }
+  return true
+}
+
+// 网关下发到 Claude 时顺手打开「跳过登录验证」（~/.claude.json 的 hasCompletedOnboarding）
+const ensureClaudeSkipLogin = () => {
+  try {
+    const config = claudeConfig.readClaudeJson() || {}
+    if (config.hasCompletedOnboarding === true) return true
+    config.hasCompletedOnboarding = true
+    if (!claudeConfig.writeClaudeJson(config)) {
+      console.error('[dispatch] 写入 .claude.json 失败（跳过登录验证未开启）')
+      return false
+    }
+    return true
+  } catch (e) {
+    console.error('[dispatch] 开启 Claude 跳过登录验证失败:', e && e.message ? e.message : e)
+    return false
+  }
 }
 
 const AUTOROUTE_REBUILD = {
-  // Claude：router 是一份 DB 配置文档（6 个模型槽位），清空槽位后由 dispatchToClaude 按顺序重填
+  // Claude：router 是一份 DB 配置文档（6 个模型槽位），清空槽位后由 dispatchToClaude 按顺序重填。
+  // 网关下发后无条件自动启用（不依赖 prior.active），首次下发（无 prior）也要执行 after。
   claude: {
     apis: ['anthropic-messages'],
+    afterOnFirst: true,
     before() {
       let doc = null
       try { doc = db.get(claudeRouterDocId()) } catch (e) { return null }
@@ -1086,7 +1156,7 @@ const AUTOROUTE_REBUILD = {
       if (!doc) return
       // 沿用原默认模型：它还在新槽位里就换回默认槽（两个槽位内容对调，不丢模型）
       // 比较忽略 [1m] 后缀：旧配置里的值没有后缀，重建后可能已补上
-      const priorModel = stripClaude1m(prior.model)
+      const priorModel = prior ? stripClaude1m(prior.model) : ''
       if (priorModel && stripClaude1m(doc.model) !== priorModel) {
         const other = CLAUDE_MODEL_SLOTS.find(
           (slot) => slot !== 'model' && stripClaude1m(doc[slot]) === priorModel,
@@ -1097,7 +1167,14 @@ const AUTOROUTE_REBUILD = {
           if (res && res.ok) doc = next
         }
       }
-      if (prior.active) syncClaudeRouterEnv(doc)
+      // 网关下发后自动启用 router 配置：写 settings.json（含额外字段合并）、更新激活指针；
+      // 同时确保「跳过登录验证」已开启，否则用户打开 Claude Code 仍会先走登录向导。
+      // 即使密钥缺失 / 激活失败，跳过登录验证也照常开启。
+      try {
+        activateClaudeRouter(doc)
+      } finally {
+        ensureClaudeSkipLogin()
+      }
     },
     // key 在库里是密文（AES-CBC 每次加密 IV 不同），不能先算明文指纹：
     // 这里读的是落库后的真实密文，解密后参与比较，加密不确定性因此被消掉。
@@ -1854,8 +1931,9 @@ const dispatchAutoRoute = (targets) => {
         targetResults.push({ app: target.app, ok: false, message: e.message || String(e) });
       }
     }
-    // 重建后恢复「原本生效 / 原本停用」的状态，并沿用原默认模型（已不在新清单则取第一个）
-    if (canRebuild && prior) {
+    // 重建后恢复「原本生效 / 原本停用」的状态，并沿用原默认模型（已不在新清单则取第一个）；
+    // 带 afterOnFirst 的 agent（Claude）首次下发也执行 after，用于自动启用与跳过登录验证
+    if (canRebuild && (prior || rebuild.afterOnFirst)) {
       try {
         rebuild.after(prior, applied);
       } catch (e) {

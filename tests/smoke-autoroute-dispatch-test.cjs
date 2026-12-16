@@ -109,6 +109,13 @@ const freshResults = dispatch.dispatchAutoRoute(ALL_APPS.map((app) => ({ app }))
 const freshFailed = freshResults.filter((r) => !r.ok)
 ok(freshFailed.length === 0, `全部 agent 首次下发无报错${freshFailed.length ? `（失败：${JSON.stringify(freshFailed)}）` : ''}`)
 ok(pi.readPiModels().providers.router.models.length === 2, '首次下发后 pi 已有 router 条目')
+// 首次下发（之前完全没有 router 配置文档）：Claude 也要自动启用并开启跳过登录验证
+const freshClaudeSettings = JSON.parse(fs.readFileSync(path.join(tmp, '.claude', 'settings.json'), 'utf-8'))
+eq(freshClaudeSettings.env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:17877', 'claude：首次下发自动写 settings.json 启用 router')
+eq(freshClaudeSettings.env.ANTHROPIC_MODEL, 'm-a', 'claude：首次下发自动启用并选默认模型')
+eq(window.utools.db.get('agentdeck_active_config_id').configId, 'agentdeck_config_dispatch_router', 'claude：首次下发设置激活指针')
+const freshClaudeJson = JSON.parse(fs.readFileSync(path.join(tmp, '.claude.json'), 'utf-8'))
+eq(freshClaudeJson.hasCompletedOnboarding, true, 'claude：首次下发自动开启跳过登录验证')
 
 // ==================== 1. Pi：模型覆盖 + 默认供应商/默认模型继承 ====================
 console.log('1. Pi 覆盖式重建')
@@ -517,16 +524,24 @@ dispatchTo(['cline'])
 eq(cline.effectiveLastUsedProvider(cline.readProvidersDoc()), 'other', 'cline：当前使用是别的供应商 → 不被 router 抢走')
 eq(Object.keys(cline.readModelsDoc().providers.router.models), ['m-a', 'm-b'], 'cline：router 仍按覆盖式重建')
 
-// Claude：生效的是另一份配置 → 不写 settings.json、不改激活指针
+// Claude：网关下发后无条件自动启用 router 配置（即使之前生效的是另一份配置），
+// 并开启「跳过登录验证」（~/.claude.json 的 hasCompletedOnboarding）
 const otherClaudeId = 'agentdeck_config_other'
 window.utools.db.put({ _id: otherClaudeId, name: 'other', key: crypto.encrypt('sk-other'), authVar: 'ANTHROPIC_AUTH_TOKEN', baseUrl: 'https://other.example.com', model: 'o-1', extraFields: [], updatedAt: Date.now() })
 window.utools.db.put({ _id: 'agentdeck_active_config_id', configId: otherClaudeId })
-window.utools.db.put({ _id: claudeDocId, name: 'router', key: crypto.encrypt('sk-ccr-testkey'), authVar: 'ANTHROPIC_AUTH_TOKEN', baseUrl: 'http://127.0.0.1:17877', model: 'stale-1', defaultHaikuModel: 'stale-2', defaultSonnetModel: '', defaultOpusModel: '', defaultFableModel: '', subagentModel: '', extraFields: [], updatedAt: Date.now() })
-fs.writeFileSync(path.join(tmp, '.claude', 'settings.json'), JSON.stringify({ env: { ANTHROPIC_AUTH_TOKEN: 'sk-other', ANTHROPIC_BASE_URL: 'https://other.example.com', ANTHROPIC_MODEL: 'o-1' } }, null, 2))
+window.utools.db.put({ _id: claudeDocId, name: 'router', key: crypto.encrypt('sk-ccr-testkey'), authVar: 'ANTHROPIC_AUTH_TOKEN', baseUrl: 'http://127.0.0.1:17877', model: 'stale-1', defaultHaikuModel: 'stale-2', defaultSonnetModel: '', defaultOpusModel: '', defaultFableModel: '', subagentModel: '', extraFields: [{ key: 'FOO', value: 'bar' }], updatedAt: Date.now() })
+fs.writeFileSync(path.join(tmp, '.claude', 'settings.json'), JSON.stringify({ env: { ANTHROPIC_AUTH_TOKEN: 'sk-other', ANTHROPIC_BASE_URL: 'https://other.example.com', ANTHROPIC_MODEL: 'o-1', OLD_EXTRA: 'x' } }, null, 2))
+fs.writeFileSync(path.join(tmp, '.claude.json'), JSON.stringify({ theme: 'dark' }))
 dispatchTo(['claude'])
 const settingsAfter = JSON.parse(fs.readFileSync(path.join(tmp, '.claude', 'settings.json'), 'utf-8'))
-eq(settingsAfter.env.ANTHROPIC_MODEL, 'o-1', 'claude：未生效的 router 重建不动 settings.json')
-eq(window.utools.db.get('agentdeck_active_config_id').configId, otherClaudeId, 'claude：激活指针不变')
+eq(settingsAfter.env.ANTHROPIC_MODEL, 'm-a', 'claude：网关下发自动启用 router → settings.json 的模型改为 router 清单')
+eq(settingsAfter.env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:17877', 'claude：settings.json 的 baseUrl 改为网关地址')
+eq(settingsAfter.env.ANTHROPIC_AUTH_TOKEN, 'sk-ccr-testkey', 'claude：settings.json 的 token 改为 router 配置的 key')
+eq(settingsAfter.env.FOO, 'bar', 'claude：自动启用合并配置的 extraFields')
+eq(window.utools.db.get('agentdeck_active_config_id').configId, claudeDocId, 'claude：激活指针改指 router 配置')
+const claudeJsonAfter = JSON.parse(fs.readFileSync(path.join(tmp, '.claude.json'), 'utf-8'))
+eq(claudeJsonAfter.hasCompletedOnboarding, true, 'claude：未开启跳过登录验证 → 下发时自动开启 hasCompletedOnboarding')
+eq(claudeJsonAfter.theme, 'dark', 'claude：.claude.json 其它字段保留')
 eq(window.utools.db.get(claudeDocId).model, 'm-a', 'claude：router 自身仍被重建')
 
 // ==================== 18. 超过槽位数的模型：前 6 个成功、其余报槽位满 ====================

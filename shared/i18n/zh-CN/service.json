@@ -126,6 +126,8 @@
       "claudeSlotsFull": "Claude 配置「{name}」6 个模型槽位已满，请先在 Claude 配置页清理后再下发",
       "claudeSaveFailed": "保存 Claude 配置失败",
       "claudeSaveFailedReason": "保存 Claude 配置失败：{message}",
+      "claudeActivateFailed": "自动启用 Claude 配置失败",
+      "claudeActivateFailedReason": "自动启用 Claude 配置失败：{message}",
       "claudeDispatched": "已写入 Claude 配置「{name}」：{model} → {slot}",
       "claudeModelUpdated": "已更新 Claude 配置「{name}」：{model} → {slot}",
       "claude1mNote": "（已勾选 1m 上下文）",
