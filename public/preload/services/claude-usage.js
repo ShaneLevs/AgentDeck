@@ -78,6 +78,7 @@ function _processSingleJsonlFile(
   sessionMap,
   projectMap,
   projectPathMap,
+  seenMessageIds,
 ) {
   const homeDir = window.utools.getPath("home");
   const projectsDir = path.join(homeDir, ".claude", "projects");
@@ -106,6 +107,18 @@ function _processSingleJsonlFile(
         const sessionId = data.sessionId || "unknown";
 
         if (inputTokens + outputTokens > 0) {
+          // Claude Code 会按内容块（thinking / tool_use / text）把同一次响应拆成多行写入
+          // JSONL，每行共享同一 message.id 和完全相同的 usage。不按消息去重会把一次调用
+          // 重复计 2~4 倍。优先用 message.id，缺失时退回 requestId / requestRef / uuid。
+          const messageKey =
+            data.message?.id ||
+            data.requestId ||
+            data.requestRef ||
+            data.uuid;
+          if (messageKey) {
+            if (seenMessageIds.has(messageKey)) continue;
+            seenMessageIds.add(messageKey);
+          }
           messageRecords.push({
             sessionId,
             model,
@@ -222,6 +235,7 @@ function _processAllUsageData(projectsDir) {
   const sessionMap = new Map();
   const projectMap = new Map();
   const messageRecords = [];
+  const seenMessageIds = new Set();
   const jsonlFiles = _findAllJsonlFiles(projectsDir);
   for (const filePath of jsonlFiles) {
     _processSingleJsonlFile(
@@ -230,6 +244,7 @@ function _processAllUsageData(projectsDir) {
       sessionMap,
       projectMap,
       projectPathMap,
+      seenMessageIds,
     );
   }
   return { messageRecords, sessionMap, projectMap };
