@@ -237,6 +237,10 @@ const manualCookie = ref("");
 
 // 真正要存进订阅的 Cookie：手填优先，其次才是自动读取的结果
 const effectiveCookie = computed(() => (manualCookie.value || "").trim() || capturedCookie.value);
+// 平台登录态是可选字段：留空表示沿用已存值。
+// 声明在 watch(effectivePlatformToken) 之前：const 在初始化前被 watch 求值会抛 TDZ ReferenceError，
+// setup 中断导致整个订阅页白屏（与 readSeq 的 TDZ 同类问题）。
+const effectivePlatformToken = computed(() => (form.value.platformToken || "").trim());
 
 // 平台登录态的读取结果：idle | reading | found | notfound | stored
 const platformState = ref("idle");
@@ -498,9 +502,6 @@ const openLogin = () => {
 };
 
 const saving = ref(false);
-
-// 平台登录态是可选字段：留空表示沿用已存值
-const effectivePlatformToken = computed(() => (form.value.platformToken || "").trim());
 
 // 通用 extraFields 的提交值：编辑时与已保存的非敏感值完全相同就不提交，
 // 避免只改备注名也触发一次取数；Cookie 型（如 Alibaba 控制台版本）同样适用。
