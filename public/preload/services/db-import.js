@@ -17,11 +17,14 @@
 // 2.x 前缀的可移植文档。新设备从没跑过旧版时本地没有对应数据，这里做一次单向导入。
 const localDb = require('./local-db')
 const legacy = require('./legacy')
-const { isPortableDoc } = require('./portable-docs')
+const syncKeyStore = require('./sync-key')
+const { isPortableDoc, isBookkeepingDoc, SYNC_MANIFEST_ID, SYNC_KEY_ID } = require('./portable-docs')
 const {
   mergeLocalSensitive,
   mergePortableDoc,
   shouldKeepLocalMaster,
+  restoreMirrorDoc,
+  hasSyncCiphertext,
 } = require('./portable-sanitize')
 
 const MARKER_ID = 'agentdeck_utools_import_v1'
@@ -128,7 +131,7 @@ const NATIVE_ID_RE = /_([0-9a-f]{32})(?:_|$)/
 // 只导入本机旧文档、可移植文档和无 nativeId 的旧共享档；
 // 其他设备同步到宿主 DB 的机器档（统计/外观/显隐等）不搬进本机。
 const shouldImport = (id, hostIds, sharedId) => {
-  if (id === MARKER_ID || id === SYNC_STATE_ID) return false
+  if (isBookkeepingDoc(id) || id === MARKER_ID || id === SYNC_STATE_ID || id === SYNC_MANIFEST_ID) return false
   if (isPortableDoc(id)) return true
   const match = NATIVE_ID_RE.exec(id)
   if (!match) return true
@@ -177,71 +180,125 @@ const importUtoolsData = (force = false) => {
   // uTools 重装后宿主 ID 可能变化：上一次导入记录的 ID 也要一起改写，
   // 否则同名文档会以新旧两个 ID 各存一份。
   const hostIds = [...new Set([hostId, marker && marker.sourceNativeId].filter(Boolean))]
+  let hostSyncKey = null
+  try {
+    const keyDoc = hostDb.get(SYNC_KEY_ID)
+    hostSyncKey = keyDoc ? syncKeyStore.normalizeKey(keyDoc.key) : null
+  } catch (e) {
+    hostSyncKey = null
+  }
+  // 宿主镜像文档（含共享同步密钥密文）：能读出宿主密钥就解回本地形态，
+  // 读不到则跳过（交给 utools-sync 拉取，避免把 s1 密文原样落进本地库）。
+  const convertIncomingPortable = (incoming) => {
+    if (!hasSyncCiphertext(incoming)) return { ok: true, doc: incoming, converted: false }
+    if (!hostSyncKey) return { ok: false, reason: 'no-sync-key' }
+    try {
+      return { ok: true, doc: restoreMirrorDoc(incoming, hostSyncKey), converted: true }
+    } catch (e) {
+      console.error(`[db-import] 还原宿主同步文档失败: ${e.message || e}`)
+      return { ok: false, reason: 'restore-failed' }
+    }
+  }
+  const hadManifest = !!localDb.readSyncManifest()
   let imported = 0
   let merged = 0
   let kept = 0
   let ignored = 0
   let failed = 0
+  let portableChanged = false
 
-  for (const doc of docs) {
-    if (!doc || typeof doc._id !== 'string' || !doc._id) continue
-    // 设备 ID 由共享库自己维护，宿主 ID 导入进来会让两边再次分叉
-    if (doc._id === localDb.RUNTIME_ID_DOC || doc._id === legacy.RUNTIME_ID_DOC) {
-      ignored += 1
-      continue
-    }
-    const id = rewriteId(doc._id, hostIds, sharedId)
-    const incoming = rewriteDoc(doc, id, hostIds, sharedId)
-    if (!shouldImport(id, hostIds, sharedId)) {
-      ignored += 1
-      continue
-    }
-    const existing = localDb.get(id)
-
-    if (!existing) {
-      const next = isPortableDoc(id) ? mergeLocalSensitive(incoming, null) : incoming
-      if (localDb.putForce(next).ok) imported += 1
-      else failed += 1
-      continue
-    }
-
-    // 统计历史：按天合并，本地较新但天数更少时补齐 uTools 的日期
-    if (isDayMergeDoc(id)) {
-      const result = mergeDayDocs(existing, incoming)
-      if (!result.changed) {
-        kept += 1
-      } else if (localDb.putForce(result.doc).ok) {
-        merged += 1
-      } else {
-        failed += 1
+  // 导入写入走静默模式：不逐条推进清单/触发镜像；收尾时若原本已有清单再统一推进一次。
+  localDb.withSyncApplying(() => {
+    for (const doc of docs) {
+      if (!doc || typeof doc._id !== 'string' || !doc._id) continue
+      // 设备 ID 由共享库自己维护，宿主 ID 导入进来会让两边再次分叉
+      if (doc._id === localDb.RUNTIME_ID_DOC || doc._id === legacy.RUNTIME_ID_DOC) {
+        ignored += 1
+        continue
       }
-      continue
+      const id = rewriteId(doc._id, hostIds, sharedId)
+      let incoming = rewriteDoc(doc, id, hostIds, sharedId)
+      if (!shouldImport(id, hostIds, sharedId)) {
+        ignored += 1
+        continue
+      }
+      const existing = localDb.get(id)
+
+      // 新协议镜像文档：已完整携带配置（敏感字段为同步密钥密文），解成本地形态后
+      // 直接按 updatedAt 合并，不再走旧版「空字段恢复本机凭据」的合并。
+      if (isPortableDoc(id) && hasSyncCiphertext(incoming)) {
+        const converted = convertIncomingPortable(incoming)
+        if (!converted.ok) {
+          ignored += 1
+          continue
+        }
+        incoming = converted.doc
+        if (!existing) {
+          if (localDb.putForce(incoming).ok) {
+            imported += 1
+            portableChanged = true
+          } else failed += 1
+        } else if (newer(incoming, existing)) {
+          if (localDb.putForce(incoming).ok) {
+            imported += 1
+            portableChanged = true
+          } else failed += 1
+        } else {
+          kept += 1
+        }
+        continue
+      }
+
+      if (!existing) {
+        const next = isPortableDoc(id) ? mergeLocalSensitive(incoming, null) : incoming
+        if (localDb.putForce(next).ok) {
+          imported += 1
+          if (isPortableDoc(id)) portableChanged = true
+        } else failed += 1
+        continue
+      }
+
+      // 统计历史：按天合并，本地较新但天数更少时补齐 uTools 的日期
+      if (isDayMergeDoc(id)) {
+        const result = mergeDayDocs(existing, incoming)
+        if (!result.changed) {
+          kept += 1
+        } else if (localDb.putForce(result.doc).ok) {
+          merged += 1
+        } else {
+          failed += 1
+        }
+        continue
+      }
+
+      if (isPortableDoc(id) && shouldKeepLocalMaster(incoming, existing)) {
+        kept += 1
+      } else if (newer(incoming, existing)) {
+        if (localDb.putForce(mergePortableDoc(incoming, existing)).ok) {
+          imported += 1
+          if (isPortableDoc(id)) portableChanged = true
+        } else failed += 1
+      } else {
+        kept += 1
+      }
     }
 
-    if (isPortableDoc(id) && shouldKeepLocalMaster(incoming, existing)) {
-      kept += 1
-    } else if (newer(incoming, existing)) {
-      if (localDb.putForce(mergePortableDoc(incoming, existing)).ok) imported += 1
-      else failed += 1
-    } else {
-      kept += 1
+    // 有失败项时不写标记：下次启动重试（已成功的文档会按合并规则收敛）
+    if (failed === 0) {
+      localDb.putForce({
+        _id: MARKER_ID,
+        version: IMPORT_VERSION,
+        sourceNativeId: hostId,
+        sharedNativeId: sharedId,
+        imported,
+        merged,
+        kept,
+        failed,
+        importedAt: Date.now(),
+      })
     }
-  }
-
-  // 有失败项时不写标记：下次启动重试（已成功的文档会按合并规则收敛）
-  if (failed === 0) {
-    localDb.putForce({
-      _id: MARKER_ID,
-      version: IMPORT_VERSION,
-      sourceNativeId: hostId,
-      sharedNativeId: sharedId,
-      imported,
-      merged,
-      kept,
-      failed,
-      importedAt: Date.now(),
-    })
-  }
+  })
+  if (hadManifest && portableChanged) localDb.advanceSyncManifest()
 
   console.log(
     `[db-import] 已从 uTools 旧库迁移到 ~/.agentdeck：导入 ${imported} 个、` +
@@ -298,33 +355,37 @@ const importLegacyCloudDocs = (force = false) => {
   let kept = 0
   let failed = 0
   let ignored = 0
-  for (const doc of candidates) {
-    if (!doc || typeof doc._id !== 'string' || !doc._id.startsWith(LEGACY_CLOUD_PREFIX)) continue
-    const nextId = 'agentdeck_' + doc._id.slice(LEGACY_CLOUD_PREFIX.length)
-    // 只处理当前版本的便携白名单：白名单本身就是按新前缀写的
-    if (!isPortableDoc(nextId)) {
-      ignored += 1
-      continue
+  const hadManifest = !!localDb.readSyncManifest()
+  localDb.withSyncApplying(() => {
+    for (const doc of candidates) {
+      if (!doc || typeof doc._id !== 'string' || !doc._id.startsWith(LEGACY_CLOUD_PREFIX)) continue
+      const nextId = 'agentdeck_' + doc._id.slice(LEGACY_CLOUD_PREFIX.length)
+      // 只处理当前版本的便携白名单：白名单本身就是按新前缀写的
+      if (!isPortableDoc(nextId)) {
+        ignored += 1
+        continue
+      }
+      if (localDb.get(nextId)) {
+        kept += 1
+        continue
+      }
+      const { _rev, ...fields } = doc
+      if (localDb.putForce({ ...fields, _id: nextId }).ok) imported += 1
+      else failed += 1
     }
-    if (localDb.get(nextId)) {
-      kept += 1
-      continue
-    }
-    const { _rev, ...fields } = doc
-    if (localDb.putForce({ ...fields, _id: nextId }).ok) imported += 1
-    else failed += 1
-  }
 
-  if (failed === 0) {
-    localDb.putForce({
-      _id: LEGACY_CLOUD_MARKER_ID,
-      imported,
-      kept,
-      ignored,
-      failed,
-      importedAt: Date.now(),
-    })
-  }
+    if (failed === 0) {
+      localDb.putForce({
+        _id: LEGACY_CLOUD_MARKER_ID,
+        imported,
+        kept,
+        ignored,
+        failed,
+        importedAt: Date.now(),
+      })
+    }
+  })
+  if (hadManifest && imported > 0) localDb.advanceSyncManifest()
   if (imported || failed) {
     console.log(
       `[db-import] 云端旧前缀文档导入 ${imported} 个、保留本地 ${kept} 个、` +
@@ -340,4 +401,5 @@ module.exports = {
   MARKER_ID,
   LEGACY_CLOUD_MARKER_ID,
   IMPORT_VERSION,
+  SYNC_MANIFEST_ID,
 }

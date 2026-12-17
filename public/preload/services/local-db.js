@@ -14,6 +14,13 @@ const os = require('node:os')
 const path = require('node:path')
 const crypto = require('node:crypto')
 const legacy = require('./legacy')
+const { isPortableDoc, SYNC_MANIFEST_ID } = require('./portable-docs')
+const {
+  buildEntriesFromDocs,
+  normalizeManifest,
+  makeManifest,
+  nextVersion,
+} = require('./sync-manifest')
 
 const MAX_DOC_BYTES = 1024 * 1024
 const RUNTIME_ID_DOC = 'agentdeck_runtime_id'
@@ -25,8 +32,23 @@ const setWriteHook = (fn) => {
   _writeHook = typeof fn === 'function' ? fn : null
 }
 
+// 静默应用模式：utools-sync 用云端清单覆盖本地时，写入既不推进本地清单版本，
+// 也不触发写钩子（避免拉取过程中再次触发 reconcile / 镜像）。
+let _syncApplyingDepth = 0
+
+const withSyncApplying = (fn) => {
+  _syncApplyingDepth += 1
+  try {
+    return fn()
+  } finally {
+    _syncApplyingDepth -= 1
+  }
+}
+
+const isSyncApplying = () => _syncApplyingDepth > 0
+
 const notifyWrite = (op, value) => {
-  if (!_writeHook) return
+  if (!_writeHook || isSyncApplying()) return
   try {
     _writeHook(op, value)
   } catch (e) {
@@ -169,6 +191,78 @@ const ensureDir = () => {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
 }
 
+// ==================== 跨进程共享锁 ====================
+// 桌面端与 uTools 端可能同时写同一数据目录：保护「读当前清单 → 重算 entries /
+// 推进 version → 写回清单」以及 pull 的「复核本地清单 → 应用云端快照 → 写本地清单」。
+// 锁文件 `~/.agentdeck/sync.lock`，open(..., 'wx') 原子创建；超时清理陈旧锁。
+// 同步等待很短（默认 1.5s），超时后仍然执行回调：entries 每次从磁盘重算，
+// 版本在锁内基于最新值递增，并发下最终状态仍能收敛。
+
+const SYNC_LOCK_NAME = 'sync.lock'
+const SYNC_LOCK_STALE_MS = 10 * 1000
+const SYNC_LOCK_DEFAULT_TIMEOUT_MS = 1500
+
+const sleepSync = (ms) => {
+  try {
+    const sab = new SharedArrayBuffer(4)
+    Atomics.wait(new Int32Array(sab), 0, 0, ms)
+  } catch (e) {
+    const end = Date.now() + ms
+    while (Date.now() < end) { /* busy wait fallback */ }
+  }
+}
+
+const lockFile = () => path.join(dataDir(), SYNC_LOCK_NAME)
+
+const acquireSyncLock = ({ timeoutMs = SYNC_LOCK_DEFAULT_TIMEOUT_MS, staleMs = SYNC_LOCK_STALE_MS } = {}) => {
+  const file = lockFile()
+  const deadline = Date.now() + Math.max(0, Number(timeoutMs) || 0)
+  for (;;) {
+    try {
+      fs.mkdirSync(dataDir(), { recursive: true, mode: 0o700 })
+      const fd = fs.openSync(file, 'wx', 0o600)
+      try {
+        fs.writeSync(fd, JSON.stringify({ pid: process.pid, ts: Date.now() }))
+      } catch (e) { /* 锁内容只用于排查 */ }
+      fs.closeSync(fd)
+      return () => {
+        try {
+          fs.unlinkSync(file)
+        } catch (e) {
+          if (e.code !== 'ENOENT') console.error(`[local-db] 释放同步锁失败: ${e.message}`)
+        }
+      }
+    } catch (e) {
+      if (e.code !== 'EEXIST') {
+        console.error(`[local-db] 创建同步锁失败: ${e.message}`)
+        return null
+      }
+      try {
+        const st = fs.statSync(file)
+        if (Date.now() - st.mtimeMs > staleMs) {
+          fs.unlinkSync(file)
+          continue
+        }
+      } catch (e2) {
+        if (e2.code === 'ENOENT') continue
+      }
+      if (Date.now() >= deadline) return null
+      sleepSync(15)
+    }
+  }
+}
+
+// 返回 { acquired, value }；拿不到锁时 acquired=false 但仍执行 fn。
+const withSyncLock = (fn, options = {}) => {
+  const release = acquireSyncLock(options)
+  const acquired = !!release
+  try {
+    return { acquired, value: fn(acquired) }
+  } finally {
+    if (release) release()
+  }
+}
+
 /**
  * 文档文件名（不含目录）：可读 slug + `_id` 的 sha1 前 12 位。
  *
@@ -250,6 +344,66 @@ const writeDocFile = (file, doc) => {
     }
     throw e
   }
+}
+
+// ==================== 本地同步清单 ====================
+// 每次可移植文档成功写入/删除后推进 `agentdeck_sync_manifest`：
+// entries 从磁盘实际文档重算，version.ts 单调递增（max(now, prev+1, floor+1)）。
+// 清单自身写回走低层写入，不再触发推进或写钩子。
+
+const portableDocsOnDisk = () => {
+  const seen = new Map()
+  for (const entry of listDocFiles()) {
+    const doc = entry.doc
+    if (!doc || typeof doc._id !== 'string') continue
+    if (!isPortableDoc(doc._id)) continue
+    if (!seen.has(doc._id)) seen.set(doc._id, doc)
+  }
+  return [...seen.values()]
+}
+
+const writeSyncManifestRaw = (manifest) => {
+  const stored = clone(manifest)
+  if (!stored || typeof stored !== 'object') return null
+  stored._id = SYNC_MANIFEST_ID
+  const cur = readDoc(SYNC_MANIFEST_ID)
+  delete stored._rev
+  stored._rev = nextRev(cur && cur._rev)
+  const file = docFile(SYNC_MANIFEST_ID)
+  try {
+    writeDocFile(file, stored)
+    dropStaleFiles(SYNC_MANIFEST_ID, file)
+  } catch (e) {
+    console.error(`[local-db] 写入同步清单失败: ${e.message}`)
+    return null
+  }
+  return stored
+}
+
+// 从磁盘重算 entries 并推进一个版本（迁移收尾/损坏修复也用它）。
+const advanceSyncManifest = ({ floorTs = 0 } = {}) => {
+  const { value } = withSyncLock(() => {
+    const prev = readDoc(SYNC_MANIFEST_ID)
+    const entries = buildEntriesFromDocs(portableDocsOnDisk())
+    const version = nextVersion({
+      prev: normalizeManifest(prev) || prev,
+      device: getNativeId(),
+      floorTs,
+    })
+    const manifest = makeManifest({ version, entries, updatedAt: version.ts })
+    return writeSyncManifestRaw(manifest)
+  })
+  return value ? normalizeManifest(value) : null
+}
+
+const readSyncManifest = () => normalizeManifest(readDoc(SYNC_MANIFEST_ID))
+
+// pull 时把本地清单写成与云端完全一致（不带本地 _rev 旧值）；调用方负责加锁/静默。
+const writeSyncManifest = (manifest) => {
+  const normalized = normalizeManifest(manifest)
+  if (!normalized) return null
+  const stored = writeSyncManifestRaw(normalized)
+  return stored ? normalizeManifest(stored) : null
 }
 
 /**
@@ -384,6 +538,7 @@ const put = (doc) => {
   } catch (e) {
     return { error: true, name: 'io_error', message: e.message, id }
   }
+  if (!isSyncApplying() && isPortableDoc(id)) advanceSyncManifest()
   notifyWrite('put', stored)
   return { ok: true, id, rev }
 }
@@ -414,6 +569,7 @@ const putForce = (doc) => {
   } catch (e) {
     return { error: true, name: 'io_error', message: e.message, id }
   }
+  if (!isSyncApplying() && isPortableDoc(id)) advanceSyncManifest()
   notifyWrite('put', stored)
   return { ok: true, id, rev: stored._rev }
 }
@@ -439,6 +595,7 @@ const remove = (idOrDoc, maybeRev) => {
   } catch (e) {
     if (e.code !== 'ENOENT') return { error: true, name: 'io_error', message: e.message, id }
   }
+  if (!isSyncApplying() && isPortableDoc(id)) advanceSyncManifest()
   notifyWrite('remove', id)
   return { ok: true, id }
 }
@@ -507,6 +664,13 @@ module.exports = {
   allDocs,
   getNativeId,
   setWriteHook,
+  withSyncApplying,
+  isSyncApplying,
+  withSyncLock,
+  readSyncManifest,
+  writeSyncManifest,
+  advanceSyncManifest,
+  syncLockPath: lockFile,
   dataDir,
   migrateLegacyDataDir,
   dataDirHasData,

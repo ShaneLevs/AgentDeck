@@ -136,7 +136,9 @@ console.log('文档 ID → 文件名：')
     read.every((doc, i) => doc && doc.n === i && doc._id === ids[i]),
     '每个特殊 ID 读回自己那条（大小写 / NFC-NFD 不串档）'
   )
-  ok(docFiles().length === ids.length, `一个文档一个文件（${docFiles().length}/${ids.length}）`)
+  ok(docFiles().length === ids.length + 2, `一个文档一个文件（${docFiles().length}/${ids.length + 2}）`)
+  ok(fileOf('agentdeck_sync_manifest') !== null, '可移植写入自动生成同步清单文件')
+  ok(fileOf('agentdeck_runtime_id') !== null, '推进清单时补齐设备 ID 文档')
   ok(docFiles().every((f) => f.name.length <= 120), '文件名长度受控')
 }
 
@@ -144,7 +146,7 @@ console.log('文档 ID → 文件名：')
 console.log('allDocs：')
 {
   const all = inChild(`return db.allDocs();`)
-  ok(Array.isArray(all) && all.length === 9, `无参返回全部文档（${all.length}）`)
+  ok(Array.isArray(all) && all.length === 11, `无参返回全部文档（${all.length}）`)
 
   const prefix = inChild(`return db.allDocs('agentdeck_case_');`)
   ok(prefix.length === 2 && prefix.every((d) => d._id.startsWith('agentdeck_case_')), '字符串参数按 ID 前缀过滤')
@@ -156,7 +158,7 @@ console.log('allDocs：')
   fs.writeFileSync(path.join(DB_DIR, 'leftover.1234abcd.tmp'), '{"_id":"tmp"}')
   fs.writeFileSync(path.join(DB_DIR, 'broken.json'), '{not json')
   const afterJunk = inChild(`return db.allDocs();`)
-  ok(afterJunk.length === 9, '跳过 .tmp 与无法解析的文件')
+  ok(afterJunk.length === 11, '跳过 .tmp 与无法解析的文件')
   fs.unlinkSync(path.join(DB_DIR, 'leftover.1234abcd.tmp'))
   fs.unlinkSync(path.join(DB_DIR, 'broken.json'))
 }

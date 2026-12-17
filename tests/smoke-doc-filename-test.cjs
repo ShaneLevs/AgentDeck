@@ -105,7 +105,9 @@ cleanDbDir()
     ok(afterFiles.includes(canonicalName(nextId)), `文件按新 ID 命名：${canonicalName(nextId)}`)
   }
   ok(afterFiles.includes(canonicalName('extra_field_keys')), '无前缀文档文件名保持不变')
-  ok(afterFiles.length === 3, `文件数量与文档数一致（got=${afterFiles.length}）`)
+  // 可移植文档写入会自动维护同步清单（agentdeck_sync_manifest），文件数 = 业务文档 + 清单
+  ok(afterFiles.includes(canonicalName('agentdeck_sync_manifest')), '可移植写入自动生成同步清单文件')
+  ok(afterFiles.length === 4, `文件数量与文档数一致（含同步清单，got=${afterFiles.length}）`)
 
   // 每份文件的 _id 与文件名都自洽
   const mismatched = afterFiles.filter((f) => {
@@ -113,7 +115,10 @@ cleanDbDir()
     return canonicalName(doc._id) !== f
   })
   ok(mismatched.length === 0, `每份文件名都等于 canonical(name)：不匹配 ${JSON.stringify(mismatched)}`)
-  ok(localDb.allDocs().length === 3, 'allDocs 看到 3 份文档（旧文件不会复活）')
+  ok(
+    localDb.allDocs().filter((d) => d._id !== 'agentdeck_sync_manifest').length === 3,
+    'allDocs 看到 3 份业务文档（旧文件不会复活；另有同步清单）',
+  )
   ok(!localDb.allDocs().some((d) => String(d._id).startsWith(OLD)), 'allDocs 里没有旧前缀文档')
 }
 

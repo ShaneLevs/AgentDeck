@@ -1,44 +1,341 @@
-// 可移植文档只同步非敏感结构。MCP env/headers、供应商与模型请求头、
-// Claude 配置 extraFields 都可能含 token / 密码，统一剥离后再写入 uTools DB。
+// 可移植文档的镜像变换：本地库形态（本机 `crypto.key` 加密的凭据 + 明文结构）
+// 与 `utools.db` 镜像形态（共享同步密钥加密成 `s1:` 的敏感值）之间互转。
+//
+// 镜像包含完整用户配置：供应商 apiKey / headers / 模型 extraHeaders、MCP env/headers、
+// Claude 配置 key / extraFields 都会被共享密钥加密后写入宿主库，新设备同步过去后
+// 能直接解密并转为本地形态使用。共享密钥文档 `agentdeck_sync_key` 本身是记账文档，
+// 不进入业务快照。
+//
+// 兼容：旧版（无 `agentdeck_sync_key` 文档）写出的脱敏快照仍按遗留规则合并，
+// 拉取时保留本机已有凭据（下面的 mergeLocalSensitive / mergePortableDoc）。
+const nodeCrypto = require('node:crypto')
+const localCrypto = require('./crypto')
+const syncKeyStore = require('./sync-key')
+
 const isObject = (value) =>
   value && typeof value === 'object' && !Array.isArray(value)
 
-const MCP_SENSITIVE_KEYS = ['env', 'headers', 'http_headers', 'httpHeaders', 'request_headers', 'requestHeaders', 'extra_headers', 'extraHeaders']
-
-const clearMcpSecrets = (config) => {
-  const next = { ...config }
-  for (const key of MCP_SENSITIVE_KEYS) {
-    if (next[key]) next[key] = {}
-  }
-  return next
-}
-
-const restoreMcpSecrets = (config, local) => {
-  if (!isObject(config)) return config
-  const next = { ...config }
-  const prev = isObject(local) ? local : {}
-  for (const key of MCP_SENSITIVE_KEYS) {
-    if (prev[key] && Object.keys(next[key] || {}).length === 0) next[key] = prev[key]
-  }
-  return next
-}
-
-const isEmptyCollection = (value) =>
-  Array.isArray(value)
-    ? value.length === 0
-    : isObject(value)
-      ? Object.keys(value).length === 0
-      : false
-
-const isNonEmptyCollection = (value) =>
-  Array.isArray(value)
-    ? value.length > 0
-    : isObject(value)
-      ? Object.keys(value).length > 0
-      : false
-
 const clone = (value) =>
   value === undefined ? undefined : JSON.parse(JSON.stringify(value))
+
+const MCP_SENSITIVE_KEYS = ['env', 'headers', 'http_headers', 'httpHeaders', 'request_headers', 'requestHeaders', 'extra_headers', 'extraHeaders']
+
+// ==================== 新协议：完整配置 + 共享密钥加密镜像 ====================
+
+const syncKeyError = (message = '同步密钥缺失或不匹配') => {
+  const err = new Error(message)
+  err.code = 'ESYNCKEY'
+  return err
+}
+
+const resolveMirrorKey = (options) => {
+  if (options && options.key) {
+    const key = syncKeyStore.normalizeKey(options.key)
+    if (!key) throw syncKeyError()
+    return key
+  }
+  return syncKeyStore.getOrCreateSyncKey()
+}
+
+// 本地 v3/v2/旧格式密文 → 明文；不是密文则原样返回；解不开按空值处理。
+const localCipherToPlain = (value) => {
+  if (typeof value !== 'string' || !value) return value
+  const looksCipher =
+    value.startsWith('v3:') ||
+    value.startsWith('v2:') ||
+    localCrypto.isLegacyCiphertext(value)
+  if (!looksCipher) return value
+  try {
+    const plain = localCrypto.decrypt(value)
+    if (plain === value) return ''
+    return typeof plain === 'string' ? plain : ''
+  } catch (e) {
+    return ''
+  }
+}
+
+const plainToLocalCipher = (plain) => {
+  if (typeof plain !== 'string' || !plain) return ''
+  return localCrypto.encrypt(plain)
+}
+
+const mirrorEncryptPlain = (value, options) => {
+  if (typeof value !== 'string' || value === '') return value
+  if (syncKeyStore.isSyncCiphertext(value)) return value
+  return syncKeyStore.encryptWithSyncKey(resolveMirrorKey(options), value)
+}
+
+const mirrorEncryptCipher = (value, options) => {
+  if (typeof value !== 'string' || value === '') return value
+  if (syncKeyStore.isSyncCiphertext(value)) return value
+  const plain = localCipherToPlain(value)
+  if (!plain) return ''
+  return syncKeyStore.encryptWithSyncKey(resolveMirrorKey(options), plain)
+}
+
+const mirrorEncryptMap = (map, options) => {
+  if (!isObject(map)) return map
+  const out = {}
+  for (const [key, value] of Object.entries(map)) {
+    out[key] = mirrorEncryptPlain(value, options)
+  }
+  return out
+}
+
+const mirrorEncryptExtraFields = (fields, options) => {
+  if (!Array.isArray(fields)) return fields
+  return fields.map((field) => {
+    if (!isObject(field) || !Object.prototype.hasOwnProperty.call(field, 'value')) return field
+    return { ...field, value: mirrorEncryptPlain(field.value, options) }
+  })
+}
+
+const mirrorEncryptProviders = (providers, options) => {
+  if (!Array.isArray(providers)) return providers
+  return providers.map((provider) => {
+    if (!isObject(provider)) return provider
+    const next = { ...provider }
+    if (Object.prototype.hasOwnProperty.call(next, 'apiKey')) {
+      next.apiKey = mirrorEncryptCipher(next.apiKey, options)
+    }
+    if (Object.prototype.hasOwnProperty.call(next, 'headers')) {
+      next.headers = mirrorEncryptMap(next.headers, options)
+    }
+    if (Array.isArray(next.models)) {
+      next.models = next.models.map((model) => {
+        if (!isObject(model)) return model
+        if (!Object.prototype.hasOwnProperty.call(model, 'extraHeaders')) return model
+        return { ...model, extraHeaders: mirrorEncryptMap(model.extraHeaders, options) }
+      })
+    }
+    return next
+  })
+}
+
+const mirrorEncryptMcpServers = (servers, options) => {
+  if (!isObject(servers)) return servers
+  const out = {}
+  for (const [name, config] of Object.entries(servers)) {
+    if (!isObject(config)) {
+      out[name] = config
+      continue
+    }
+    const next = { ...config }
+    for (const key of MCP_SENSITIVE_KEYS) {
+      if (isObject(next[key])) next[key] = mirrorEncryptMap(next[key], options)
+    }
+    out[name] = next
+  }
+  return out
+}
+
+// 本地文档 → 镜像文档（不修改入参）。`s1:` 密文原样保留，保证重复变换幂等。
+const toMirrorDoc = (data, options = {}) => {
+  const next = clone(data)
+  if (!isObject(next)) return next
+  if (Array.isArray(next.providers)) {
+    next.providers = mirrorEncryptProviders(next.providers, options)
+  }
+  if (isObject(next.mcpServers)) {
+    next.mcpServers = mirrorEncryptMcpServers(next.mcpServers, options)
+  }
+  if (Array.isArray(next.extraFields)) {
+    next.extraFields = mirrorEncryptExtraFields(next.extraFields, options)
+  }
+  if (isObject(next.data)) {
+    if (Array.isArray(next.data.providers)) {
+      next.data.providers = mirrorEncryptProviders(next.data.providers, options)
+    }
+    if (isObject(next.data.mcpServers)) {
+      next.data.mcpServers = mirrorEncryptMcpServers(next.data.mcpServers, options)
+    }
+    if (Array.isArray(next.data.extraFields)) {
+      next.data.extraFields = mirrorEncryptExtraFields(next.data.extraFields, options)
+    }
+  }
+  if (typeof next._id === 'string' && next._id.startsWith('agentdeck_config_') && next.key !== undefined) {
+    next.key = mirrorEncryptCipher(next.key, options)
+  }
+  return next
+}
+
+const restoreDecryptPlain = (value, key) => {
+  if (typeof value !== 'string' || value === '') return value
+  if (!syncKeyStore.isSyncCiphertext(value)) return value
+  const plain = syncKeyStore.decryptWithSyncKey(key, value)
+  if (plain === null) throw syncKeyError()
+  return plain
+}
+
+const restoreDecryptCipher = (value, key) => {
+  if (typeof value !== 'string' || value === '') return value
+  if (value.startsWith('v3:') || value.startsWith('v2:')) return value
+  let plain
+  if (syncKeyStore.isSyncCiphertext(value)) {
+    plain = syncKeyStore.decryptWithSyncKey(key, value)
+    if (plain === null) throw syncKeyError()
+  } else {
+    plain = value
+  }
+  return plainToLocalCipher(plain)
+}
+
+const restoreDecryptMap = (map, key) => {
+  if (!isObject(map)) return map
+  const out = {}
+  for (const [name, value] of Object.entries(map)) {
+    out[name] = restoreDecryptPlain(value, key)
+  }
+  return out
+}
+
+const restoreDecryptExtraFields = (fields, key) => {
+  if (!Array.isArray(fields)) return fields
+  return fields.map((field) => {
+    if (!isObject(field) || !Object.prototype.hasOwnProperty.call(field, 'value')) return field
+    return { ...field, value: restoreDecryptPlain(field.value, key) }
+  })
+}
+
+const restoreDecryptProviders = (providers, key) => {
+  if (!Array.isArray(providers)) return providers
+  return providers.map((provider) => {
+    if (!isObject(provider)) return provider
+    const next = { ...provider }
+    if (Object.prototype.hasOwnProperty.call(next, 'apiKey')) {
+      next.apiKey = restoreDecryptCipher(next.apiKey, key)
+    }
+    if (Object.prototype.hasOwnProperty.call(next, 'headers')) {
+      next.headers = restoreDecryptMap(next.headers, key)
+    }
+    if (Array.isArray(next.models)) {
+      next.models = next.models.map((model) => {
+        if (!isObject(model)) return model
+        if (!Object.prototype.hasOwnProperty.call(model, 'extraHeaders')) return model
+        return { ...model, extraHeaders: restoreDecryptMap(model.extraHeaders, key) }
+      })
+    }
+    return next
+  })
+}
+
+const restoreDecryptMcpServers = (servers, key) => {
+  if (!isObject(servers)) return servers
+  const out = {}
+  for (const [name, config] of Object.entries(servers)) {
+    if (!isObject(config)) {
+      out[name] = config
+      continue
+    }
+    const next = { ...config }
+    for (const field of MCP_SENSITIVE_KEYS) {
+      if (isObject(next[field])) next[field] = restoreDecryptMap(next[field], key)
+    }
+    out[name] = next
+  }
+  return out
+}
+
+// 镜像文档 → 本地形态：共享密钥密文解密后，凭据字段用本机 crypto.key 重新加密，
+// 请求头 / MCP env / extraFields 这类本机明文存储的字段还原为明文。
+const restoreMirrorDoc = (data, key) => {
+  const normalizedKey = syncKeyStore.normalizeKey(key)
+  const next = clone(data)
+  if (!isObject(next)) return next
+  if (Array.isArray(next.providers)) {
+    next.providers = restoreDecryptProviders(next.providers, normalizedKey)
+  }
+  if (isObject(next.mcpServers)) {
+    next.mcpServers = restoreDecryptMcpServers(next.mcpServers, normalizedKey)
+  }
+  if (Array.isArray(next.extraFields)) {
+    next.extraFields = restoreDecryptExtraFields(next.extraFields, normalizedKey)
+  }
+  if (isObject(next.data)) {
+    if (Array.isArray(next.data.providers)) {
+      next.data.providers = restoreDecryptProviders(next.data.providers, normalizedKey)
+    }
+    if (isObject(next.data.mcpServers)) {
+      next.data.mcpServers = restoreDecryptMcpServers(next.data.mcpServers, normalizedKey)
+    }
+    if (Array.isArray(next.data.extraFields)) {
+      next.data.extraFields = restoreDecryptExtraFields(next.data.extraFields, normalizedKey)
+    }
+  }
+  if (typeof next._id === 'string' && next._id.startsWith('agentdeck_config_') && next.key !== undefined) {
+    next.key = restoreDecryptCipher(next.key, normalizedKey)
+  }
+  return next
+}
+
+const collectSyncKeyIds = (value, out = new Set()) => {
+  if (typeof value === 'string') {
+    if (syncKeyStore.isSyncCiphertext(value)) {
+      out.add(value.slice(3, 11).toLowerCase())
+    }
+    return out
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectSyncKeyIds(item, out)
+    return out
+  }
+  if (isObject(value)) {
+    for (const item of Object.values(value)) collectSyncKeyIds(item, out)
+  }
+  return out
+}
+
+const hasSyncCiphertext = (doc) => collectSyncKeyIds(doc).size > 0
+
+const syncKeyMatchesDoc = (doc, key) => {
+  const ids = collectSyncKeyIds(doc)
+  if (ids.size === 0) return true
+  const normalized = syncKeyStore.normalizeKey(key)
+  if (!normalized) return false
+  const id = syncKeyStore.keyIdOf(normalized)
+  for (const item of ids) {
+    if (item !== id) return false
+  }
+  return true
+}
+
+// 宿主库里已有的镜像文档：只去掉同步库私有 _rev，不做二次变换。
+const hostMirrorPayload = (doc) => {
+  const next = clone(doc)
+  if (next && typeof next === 'object') delete next._rev
+  return next
+}
+
+const sortDeep = (value) => {
+  if (Array.isArray(value)) return value.map(sortDeep)
+  if (value && typeof value === 'object') {
+    const out = {}
+    for (const key of Object.keys(value).sort()) out[key] = sortDeep(value[key])
+    return out
+  }
+  return value
+}
+
+const canonicalJSON = (value) => JSON.stringify(sortDeep(value))
+
+const hashPayload = (payload) =>
+  nodeCrypto.createHash('sha1').update(canonicalJSON(payload)).digest('hex')
+
+// 镜像形态：写入 utools.db 的文档（完整配置，敏感字段为共享密钥密文，去 _rev）。
+// 本地完整文档与宿主镜像文档都经过这一步计算哈希，必须得到同一个值。
+const mirrorPayload = (doc, options = {}) => {
+  const next = toMirrorDoc(doc, options)
+  if (next && typeof next === 'object') delete next._rev
+  return next
+}
+
+const mirrorHash = (doc, options = {}) => hashPayload(mirrorPayload(doc, options))
+
+const hostMirrorHash = (doc) => hashPayload(hostMirrorPayload(doc))
+
+// ==================== 旧协议：脱敏快照兼容（遗留合并） ====================
+// 旧版镜像清空敏感字段，本机凭据只留本机；升级过渡期（宿主尚无同步密钥文档）
+// 按这里的规则合并，避免旧版脱敏快照覆盖本机已有凭据。
 
 const clearSensitiveFields = (data) => {
   const next = clone(data)
@@ -104,9 +401,40 @@ const clearSensitiveFields = (data) => {
   return next
 }
 
+const clearMcpSecrets = (config) => {
+  const next = { ...config }
+  for (const key of MCP_SENSITIVE_KEYS) {
+    if (next[key]) next[key] = {}
+  }
+  return next
+}
+
+const restoreMcpSecrets = (config, local) => {
+  if (!isObject(config)) return config
+  const next = { ...config }
+  const prev = isObject(local) ? local : {}
+  for (const key of MCP_SENSITIVE_KEYS) {
+    if (prev[key] && Object.keys(next[key] || {}).length === 0) next[key] = prev[key]
+  }
+  return next
+}
+
+const isEmptyCollection = (value) =>
+  Array.isArray(value)
+    ? value.length === 0
+    : isObject(value)
+      ? Object.keys(value).length === 0
+      : false
+
+const isNonEmptyCollection = (value) =>
+  Array.isArray(value)
+    ? value.length > 0
+    : isObject(value)
+      ? Object.keys(value).length > 0
+      : false
+
 // 云端旧档缺少敏感字段时，不能为空值覆盖本机库里的真实配置。
-// 供应商改名后云端条目是新名字、本机凭据还挂在旧名字下：按 renamedFrom 回查一次，
-// 避免跨设备改名把 apiKey / 请求头清空（改名入口见 services/rename.js）。
+// 供应商改名后云端条目是新名字、本机凭据还挂在旧名字下：按 renamedFrom 回查一次。
 const findLocalProvider = (localProviders, provider) => {
   const byName = localProviders.find((item) => item && item.name === provider.name)
   if (byName) return byName
@@ -190,9 +518,6 @@ const mergeLocalSensitive = (incoming, local) => {
   return next
 }
 
-// uTools 的脱敏镜像和历史默认壳都可能把主档写成空集合。删除单项仍会正常同步，
-// 但“整份主档从非空变成空”不能由一次旧宿主导入/云端冲突静默完成：本地已有
-// 非空主档时先保留本地，等用户在本机明确清空后本地自身就是空的，不会触发这层保护。
 const shouldKeepLocalMaster = (incoming, local) => {
   if (!isObject(incoming) || !isObject(local)) return false
   if (
@@ -245,12 +570,27 @@ const preserveNonEmptyMaster = (next, local) => {
   return out
 }
 
-// 可移植文档从宿主/云端并入本地时的统一入口：先恢复本机凭据，再阻止空主档
-// 覆盖非空主档。调用方只应在 incoming 被判定为应采纳时调用。
-const mergePortableDoc = (incoming, local) =>
-  preserveNonEmptyMaster(mergeLocalSensitive(incoming, local), local)
+// 旧协议合并入口（db-import、旧快照迁移、尚无同步密钥时拉取）：
+// 先恢复本机凭据，再阻止空主档覆盖非空主档。
+const mergePortableDoc = (incoming, local, options = {}) => {
+  const merged = mergeLocalSensitive(incoming, local)
+  if (options && options.authoritative) return merged
+  return preserveNonEmptyMaster(merged, local)
+}
 
 module.exports = {
+  // 新协议
+  toMirrorDoc,
+  restoreMirrorDoc,
+  mirrorPayload,
+  mirrorHash,
+  hostMirrorPayload,
+  hostMirrorHash,
+  hasSyncCiphertext,
+  syncKeyMatchesDoc,
+  canonicalJSON,
+  sortDeep,
+  // 旧协议兼容
   clearSensitiveFields,
   mergeLocalSensitive,
   mergePortableDoc,

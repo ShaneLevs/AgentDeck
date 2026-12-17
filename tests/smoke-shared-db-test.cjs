@@ -95,32 +95,38 @@ ok(dbFiles().length >= beforeFiles, '共享库文档文件已落盘')
 eq(hostCalls.put, hostPutsBefore, '机器档写入不回写 uTools 宿主 DB')
 eq(hostCalls.remove, 0, '运行期不删 uTools 宿主 DB')
 
-// 可移植文档（通用供应商）写入应镜像到 uTools DB，供 uTools 云同步。
-// 渲染层只能通过 window.services 访问这类业务文档；测试直接走本地库验证镜像链路。
-const providersDoc = localDb.db.get('agentdeck_common_providers')
-ok(!!providersDoc?._rev, '通用供应商文档已从宿主导入')
-const putsBeforePortable = hostCalls.put
-localDb.db.put({
-  ...providersDoc,
-  data: { providers: [...providersDoc.data.providers, { name: 'P2', apiKey: '', baseUrl: '', api: 'openai-completions', models: [] }] },
-  updatedAt: Date.now(),
-})
-ok(hostCalls.put > putsBeforePortable, '可移植文档写入镜像到 uTools 宿主 DB')
-const mirrored = hostStore.get('agentdeck_common_providers')
-ok(
-  mirrored && mirrored.data.providers.some((p) => p.name === 'P2'),
-  'uTools 宿主 DB 中能看到新供应商',
-)
-ok(hostStore.has(`agentdeck_locale_${HOST_ID}`), '宿主旧库文档保留')
-ok(hostStore.has('agentdeck_common_providers'), '宿主共享档保留')
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-// 导入标记：再次装载 preload 不应该重复导入
-const marker = localDb.get('agentdeck_utools_import_v1')
-eq(marker?.sourceNativeId, HOST_ID, '导入标记记录宿主 nativeId')
-eq(marker?.sharedNativeId, sharedId, '导入标记记录共享 nativeId')
+;(async () => {
+  // 可移植文档（通用供应商）写入后经 debounce 触发一次 reconcile，整份快照镜像到 uTools DB。
+  // 渲染层只能通过 window.services 访问这类业务文档；测试直接走本地库验证镜像链路。
+  const providersDoc = localDb.db.get('agentdeck_common_providers')
+  ok(!!providersDoc?._rev, '通用供应商文档已从宿主导入')
+  const putsBeforePortable = hostCalls.put
+  localDb.db.put({
+    ...providersDoc,
+    data: { providers: [...providersDoc.data.providers, { name: 'P2', apiKey: '', baseUrl: '', api: 'openai-completions', models: [] }] },
+    updatedAt: Date.now(),
+  })
+  ok(localDb.readSyncManifest()?.entries?.['agentdeck_common_providers'], '可移植文档写入推进本地同步清单')
+  await sleep(420)
+  ok(hostCalls.put > putsBeforePortable, '可移植文档写入经 debounce reconcile 镜像到 uTools 宿主 DB')
+  const mirrored = hostStore.get('agentdeck_common_providers')
+  ok(
+    mirrored && mirrored.data.providers.some((p) => p.name === 'P2'),
+    'uTools 宿主 DB 中能看到新供应商',
+  )
+  ok(hostStore.has(`agentdeck_locale_${HOST_ID}`), '宿主旧库文档保留')
+  ok(hostStore.has('agentdeck_common_providers'), '宿主共享档保留')
 
-fs.rmSync(HOME, { recursive: true, force: true })
-fs.rmSync(DATA, { recursive: true, force: true })
+  // 导入标记：再次装载 preload 不应该重复导入
+  const marker = localDb.get('agentdeck_utools_import_v1')
+  eq(marker?.sourceNativeId, HOST_ID, '导入标记记录宿主 nativeId')
+  eq(marker?.sharedNativeId, sharedId, '导入标记记录共享 nativeId')
 
-console.log(`\n${passed} passed, ${failed} failed`)
-process.exit(failed ? 1 : 0)
+  fs.rmSync(HOME, { recursive: true, force: true })
+  fs.rmSync(DATA, { recursive: true, force: true })
+
+  console.log(`\n${passed} passed, ${failed} failed`)
+  process.exit(failed ? 1 : 0)
+})()

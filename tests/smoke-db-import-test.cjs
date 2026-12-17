@@ -32,6 +32,7 @@ global.window = {
 
 const localDb = require('../public/preload/services/local-db')
 const dbImport = require('../public/preload/services/db-import')
+const { SYNC_MANIFEST_ID, LEGACY_SYNC_STATE_ID } = require('../public/preload/services/portable-docs')
 
 let passed = 0
 let failed = 0
@@ -62,20 +63,34 @@ hostStore.set(`agentdeck_locale_${HOST_ID}`, hostDoc(`agentdeck_locale_${HOST_ID
 hostStore.set(`agentdeck_dark_background_${HOST_ID}`, hostDoc(`agentdeck_dark_background_${HOST_ID}`, { theme: 'dark', updatedAt: 200 }))
 hostStore.set(`agentdeck_stats_unit_${HOST_ID}`, hostDoc(`agentdeck_stats_unit_${HOST_ID}`, { unit: 'cn', updatedAt: 100 }))
 hostStore.set('ccswitch_runtime_id', hostDoc('ccswitch_runtime_id', { value: HOST_ID }))
+// 同步记账文档：清单、旧同步状态不进入业务导入
+hostStore.set(SYNC_MANIFEST_ID, hostDoc(SYNC_MANIFEST_ID, {
+  schema: 2,
+  version: { ts: 5000, device: 'peer-device' },
+  entries: { agentdeck_config_peer_only: 'hash' },
+  updatedAt: 5000,
+}))
+hostStore.set(LEGACY_SYNC_STATE_ID, hostDoc(LEGACY_SYNC_STATE_ID, {
+  ids: { agentdeck_config_peer_only: { updatedAt: 5000, hash: 'hash' } },
+  updatedAt: 5000,
+}))
 
 // 本地已有文档：一份较旧（应被覆盖）、一份较新（应保留）、一份无时间戳（应保留）、
-// 一份统计档「更新但天数更少」（应补齐 uTools 的天数）
-localDb.putForce({ _id: localId('agentdeck_dark_background'), theme: 'light', updatedAt: 100 })
-localDb.putForce({ _id: localId('agentdeck_stats_unit'), unit: 'K/M/B', updatedAt: 300 })
-localDb.putForce({ _id: localId('agentdeck_locale'), locale: 'zh-CN' })
-localDb.putForce({
-  _id: localId('agentdeck_agent_usage_claude'), agent: 'claude', nativeId: SHARED_ID,
-  days: { '2026-01-01': { tokens: 300 }, '2026-01-03': { tokens: 50 } }, updatedAt: 400,
-})
-localDb.putForce({
-  _id: 'agentdeck_common_providers',
-  data: { providers: [{ name: 'desktop-provider', apiKey: 'v3:secret' }] },
-  updatedAt: 100,
+// 一份统计档「更新但天数更少」（应补齐 uTools 的天数）。
+// 用静默模式写入：模拟旧版本升级前的本地库（还没有 schema 2 清单）。
+localDb.withSyncApplying(() => {
+  localDb.putForce({ _id: localId('agentdeck_dark_background'), theme: 'light', updatedAt: 100 })
+  localDb.putForce({ _id: localId('agentdeck_stats_unit'), unit: 'K/M/B', updatedAt: 300 })
+  localDb.putForce({ _id: localId('agentdeck_locale'), locale: 'zh-CN' })
+  localDb.putForce({
+    _id: localId('agentdeck_agent_usage_claude'), agent: 'claude', nativeId: SHARED_ID,
+    days: { '2026-01-01': { tokens: 300 }, '2026-01-03': { tokens: 50 } }, updatedAt: 400,
+  })
+  localDb.putForce({
+    _id: 'agentdeck_common_providers',
+    data: { providers: [{ name: 'desktop-provider', apiKey: 'v3:secret' }] },
+    updatedAt: 100,
+  })
 })
 
 const result = dbImport.importUtoolsData()
@@ -105,6 +120,8 @@ eq(localDb.get(localId('agentdeck_locale'))?.locale, 'zh-CN', '无时间戳时�
 ok(localDb.get('agentdeck_runtime_id')?.value === SHARED_ID, '宿主设备 ID 文档不导入，共享设备 ID 由本地库维护')
 
 ok(hostStore.has(`agentdeck_config_${HOST_ID}`), '宿主旧库不删除')
+eq(localDb.get(SYNC_MANIFEST_ID), null, '宿主同步清单不被导入（首次升级留给 utools-sync 初始化）')
+eq(localDb.get(LEGACY_SYNC_STATE_ID), null, '旧同步状态不被导入')
 eq(localDb.get(dbImport.MARKER_ID)?.sourceNativeId, HOST_ID, '写入导入标记')
 eq(localDb.get(dbImport.MARKER_ID)?.version, dbImport.IMPORT_VERSION, '导入标记带合并逻辑版本')
 
@@ -116,6 +133,22 @@ hostStore.set(`agentdeck_config_${HOST_ID}`, hostDoc(`agentdeck_config_${HOST_ID
 global.window.utools.getNativeId = () => 'another-host-id'
 const changed = dbImport.importUtoolsData()
 ok(changed.skipped === false, '宿主 ID 变化时重新导入')
+
+// 本地已有清单时，导入收尾推进清单版本并把新导入的可移植文档纳入 entries
+localDb.putForce({ _id: 'agentdeck_config_manifest_seed', name: 'seed', updatedAt: 50 })
+const manifestBefore = localDb.readSyncManifest()
+hostStore.set('agentdeck_config_manifest_new', hostDoc('agentdeck_config_manifest_new', {
+  name: 'manifest-new',
+  updatedAt: 9999,
+}))
+const forced = dbImport.importUtoolsData(true)
+ok(forced.imported >= 1, '强制重导导入宿主新增可移植文档')
+const manifestAfter = localDb.readSyncManifest()
+ok(!!manifestAfter && manifestAfter.schema === 2, '已有本地清单在新版本导入后保持 schema 2')
+ok(manifestAfter.version.ts > manifestBefore.version.ts, '导入收尾推进清单版本')
+ok(!!localDb.get('agentdeck_config_manifest_new'), '宿主新增可移植文档写入本地')
+ok('agentdeck_config_manifest_new' in manifestAfter.entries, '导入的可移植文档进入清单 entries')
+ok(!(SYNC_MANIFEST_ID in manifestAfter.entries), '宿主清单文档不会被当作业务文档进入 entries')
 
 // 云端尚未拉完：宿主里看似“更新”的副本只是上次启动的缓存，不能写共享库。
 // 拉取完成后 utools-sync 会 force 重跑导入。
