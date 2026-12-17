@@ -1755,7 +1755,16 @@ fn build_guide_window(
         i18n::Locale::Zh => "zh-CN",
         i18n::Locale::En => "en-US",
     };
-    let title = i18n::native(locale, &["guide", "title"]);
+    let kind = fail
+        .get("kind")
+        .and_then(|value| value.as_str())
+        .unwrap_or("node");
+    let title_key = if kind == "sidecar" {
+        "titleStartupFailed"
+    } else {
+        "title"
+    };
+    let title = i18n::native(locale, &["guide", title_key]);
     WebviewWindowBuilder::new(app, GUIDE_WINDOW, WebviewUrl::App("guide.html".into()))
         .title(title)
         .inner_size(720.0, 560.0)

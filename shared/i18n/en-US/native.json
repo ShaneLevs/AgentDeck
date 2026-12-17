@@ -85,6 +85,8 @@
       "subtitleStartupFailed": "AgentDeck desktop needs a background Node service, and it failed to start this time. The reason is shown below.",
       "failTitle": "Startup failure details",
       "failTriedTitle": "Paths / steps tried",
+      "restartApp": "Restart AgentDeck",
+      "restarting": "Restarting…",
       "installTitle": "Install",
       "installBrewPrefix": "Using Homebrew: ",
       "installWingetPrefix": "Or use winget: ",

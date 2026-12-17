@@ -68,6 +68,25 @@
   a { color: var(--accent); text-decoration: none; }
   a:hover { text-decoration: underline; }
   .foot { color: var(--muted); font-size: 12.5px; margin-top: 22px; }
+  .actions { display: flex; gap: 10px; margin: 18px 0 22px; }
+  .btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--fg);
+    border-radius: 8px;
+    padding: 8px 14px;
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .btn.primary {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #ffffff;
+  }
+  .btn:hover { filter: brightness(1.06); }
+  .btn:disabled { opacity: .6; cursor: default; filter: none; }
   /* 引导页同时服务 macOS / Windows：只显示当前平台的安装与排障说明 */
   .win-only { display: none; }
   html.is-win .mac-only { display: none; }
@@ -78,6 +97,9 @@
 <body>
   <h1 data-i18n="heading">需要 Node.js 才能启动</h1>
   <p class="sub" data-i18n="subtitle">AgentDeck 桌面版直接复用你已安装的 Node.js 运行本地服务，不内置运行时。</p>
+  <div class="actions">
+    <button id="restart-app" class="btn primary" type="button" data-i18n="restartApp">重启 AgentDeck</button>
+  </div>
 
   <div class="card" id="fail-card" style="display:none">
     <h2 data-i18n="failTitle">启动失败详情</h2>
@@ -133,6 +155,31 @@ setx AGENTDECK_NODE "C:\Program Files\nodejs\node.exe"</pre>
     var locale = window.__CC_LOCALE__ ||
       ((navigator.language || '').toLowerCase().indexOf('zh') === 0 ? 'zh-CN' : 'en-US');
     document.documentElement.lang = locale;
+
+    // 重启按钮：装好 Node / 排查完不必去任务管理器结束进程
+    var restartBtn = document.getElementById('restart-app');
+    var tauriInvoke = window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke;
+    if (restartBtn) {
+      if (typeof tauriInvoke !== 'function') {
+        restartBtn.style.display = 'none';
+      } else {
+        restartBtn.addEventListener('click', function () {
+          restartBtn.disabled = true;
+          if (guide && typeof guide.restarting === 'string') {
+            restartBtn.textContent = guide.restarting;
+          }
+          Promise.resolve(tauriInvoke('restart_app')).catch(function (e) {
+            // 重启命令会让进程退出，invoke 可能以连接断开结束
+            console.error('restart_app failed:', e);
+            restartBtn.disabled = false;
+            if (guide && typeof guide.restartApp === 'string') {
+              restartBtn.textContent = guide.restartApp;
+            }
+          });
+        });
+      }
+    }
+
     if (!guide) return;
     document.querySelectorAll('[data-i18n]').forEach(function (el) {
       var key = el.getAttribute('data-i18n');
