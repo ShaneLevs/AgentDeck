@@ -576,7 +576,7 @@ const pushLog = (entry) => {
 };
 
 const beginLog = (entry) => {
-  const log = { seq: ++serverState.logSeq, time: Date.now(), status: null, ms: 0, ...entry };
+  const log = { seq: ++serverState.logSeq, time: Date.now(), status: null, ms: 0, firstTokenMs: null, ...entry };
   serverState.logs.unshift(log);
   trimLogs();
   return log;
@@ -1038,15 +1038,31 @@ const handleRequest = async (req, res) => {
   let outputTiming = null; // 本次请求的纯 Token 输出耗时（流式路径按 Token 增量时间戳累计）
   const getOutputTiming = () => outputTiming || (outputTiming = createOutputTiming());
   const client = clientLabelOf(req); // 客户端来源标签（认不出为空串，日志行不展示）
+  // 首个输出 Token 到达时立刻写进进行中日志行，页面无需等请求结束就能看到首字耗时。
+  const recordOutputTokens = (tokens) => {
+    const at = Date.now();
+    getOutputTiming().record(at);
+    if (liveLog && liveLog.firstTokenMs == null) {
+      liveLog.firstTokenMs = Math.max(0, Math.round(at - started));
+    }
+    outputRateMeter.record(tokens, at);
+  };
   const finish = (entry) => {
     if (logged) return;
     logged = true;
-    const done = { status: entry.status, ms: Date.now() - started, target: targetApi, ...entry };
+    const done = { status: entry.status, ms: Date.now() - started, target: targetApi, firstTokenMs: null, ...entry };
     if (client && !done.client) done.client = client;
     // 客户端已经走了（上游被守卫中止）：对客户端来说这次调用就是 499，不计成功
     if (guard.gone) {
       done.status = 499;
       done.error = t("serviceAgent.autoroute.clientDisconnected");
+    }
+    if (done.firstTokenMs == null) {
+      const firstAt = outputTiming ? outputTiming.firstTokenAt() : 0;
+      if (firstAt) done.firstTokenMs = Math.max(0, Math.round(firstAt - started));
+      // 非流式成功响应没有中途 Token 信号，用完整响应耗时作为首字耗时；
+      // 模型列表、失败请求与尚未出字的进行中请求保持 null，界面显示占位。
+      else if (liveLog && done.status < 400) done.firstTokenMs = done.ms;
     }
     // 单条请求平均输出速率：输出 token ÷ 纯 Token 输出耗时（不含首 Token 等待与工具执行时间）；
     // 非流式没有增量时间戳，退回请求总耗时。失败请求不计算。
@@ -1243,13 +1259,9 @@ const handleRequest = async (req, res) => {
           // 旁路采集：扫原始 SSE 分片里的 usage 数值字段供统计（不影响转发的字节流）；
           // 流结束（end/close/error）才记日志，成功时 usage = 扫描到的各字段最大值
           const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-          const timing = getOutputTiming();
           const outputProbe = createSseOutputTokenProbe(
-            (tokens) => {
-              timing.record();
-              outputRateMeter.record(tokens);
-            },
-            (active) => timing.setToolWait(active),
+            recordOutputTokens,
+            (active) => getOutputTiming().setToolWait(active),
           );
           beginStreamRate();
           if (liveLog) liveLog.usage = usage; // 与旁路扫描共用同一对象 → 流式期间 token 数可见地累加
@@ -1399,7 +1411,6 @@ const handleRequest = async (req, res) => {
         let clientGone = false;
         beginStreamRate();
         let usage = null;
-        const timing = getOutputTiming();
         try {
           usage = await pipeStream({
             upstreamRes,
@@ -1407,11 +1418,8 @@ const handleRequest = async (req, res) => {
             source,
             res,
             onClientGone: () => (clientGone = true),
-            onOutputTokens: (tokens) => {
-              timing.record();
-              outputRateMeter.record(tokens);
-            },
-            onToolWait: (active) => timing.setToolWait(active),
+            onOutputTokens: recordOutputTokens,
+            onToolWait: (active) => getOutputTiming().setToolWait(active),
             modelOverride: displayModel,
           });
         } finally {

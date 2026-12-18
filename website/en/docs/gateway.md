@@ -115,7 +115,7 @@ After a dispatch, the apps you picked become **managed**: the gateway keeps thei
 
 ## Request log and stats
 
-The gateway page lists the last ten requests: target model, status, duration, input and output tokens, cache behavior. Mapping mode shows "alias → real model".
+The gateway page lists the last ten requests: target model, status, duration, time to first token, input and output tokens, and cache behavior. Mapping mode shows "alias → real model". Time to first token is measured from the request entering the gateway to the first output token and automatically switches between ms, s, and min; successful non-streaming requests use total response time.
 
 Four scopes are available:
 

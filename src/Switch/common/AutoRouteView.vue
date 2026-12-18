@@ -9,6 +9,7 @@ import { usePageRefresh } from "../../composables/usePageRefresh";
 import { useUnitFormat } from "../../composables/useUnitFormat";
 import { agentLabel, AGENT_META } from "../../composables/agentMeta";
 import { modelBrandFor, modelBrandFromName } from "../../utils/modelBrands";
+import { formatDuration } from "../../utils/duration";
 import ModelCascader from "../../components/ModelCascader.vue";
 import BrandMark from "../../components/BrandMark.vue";
 import AgentIcon from "../../components/AgentIcon.vue";
@@ -834,6 +835,21 @@ const fmtElapsed = (ms) => {
   if (value < 60000) return `${(value / 1000).toFixed(1)}s`;
   return `${Math.floor(value / 60000)}m${String(Math.round((value % 60000) / 1000)).padStart(2, "0")}s`;
 };
+const firstTokenMs = (log) => {
+  if (!log || log.firstTokenMs === null || log.firstTokenMs === undefined) return null;
+  const value = Number(log.firstTokenMs);
+  return Number.isFinite(value) && value >= 0 ? value : null;
+};
+const fmtFirstToken = (log) => {
+  const value = firstTokenMs(log);
+  return value === null ? "—" : formatDuration(value);
+};
+const firstTokenTitle = (log) => {
+  const value = firstTokenMs(log);
+  return value === null
+    ? t("commonApp.autoRoute.logFirstTokenUnavailable")
+    : `${t("commonApp.autoRoute.logFirstToken")} ${value}ms — ${t("commonApp.autoRoute.logFirstTokenHint")}`;
+};
 // 映射日志展示用户在下拉框里看到的完整目标路径；直连模式仍展示网关实际使用的模型 ID
 const logModelLabel = (log) => (log.alias ? routeTargetLabel(log.provider, log.model) : log.model || "-");
 // 映射日志里的模型图标与供应商无关：同一个模型 ID 恒对应同一个品牌。
@@ -1418,6 +1434,9 @@ onUnmounted(() => {
           <Tag v-else size="small" :theme="log.status < 400 ? 'success' : 'danger'">{{ log.status }}</Tag>
           <span class="autoroute-log-elapsed" :title="`${t('commonApp.autoRoute.logElapsed')} ${elapsedMs(log)}ms`">
             {{ t('commonApp.autoRoute.logElapsed') }} {{ fmtElapsed(elapsedMs(log)) }}
+          </span>
+          <span class="autoroute-log-fact is-first-token" :title="firstTokenTitle(log)">
+            {{ t('commonApp.autoRoute.logFirstToken') }} {{ fmtFirstToken(log) }}
           </span>
           <span
             v-for="part in logParts(log)"

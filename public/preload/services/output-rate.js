@@ -276,6 +276,9 @@ const createOutputTiming = () => {
       }
       pausedAt = 0;
     },
+    firstTokenAt() {
+      return firstAt;
+    },
     durationMs(fallbackMs) {
       if (events === 0) {
         const fallback = Number(fallbackMs);
