@@ -208,7 +208,26 @@ const saveAgentUsage = (agent, contributions) => {
     }
     if (Object.keys(days).length === 0) return false
     const existing = db.get(docId)
-    const mergedDays = mergeUsageDays(existing && existing.days, days)
+    let storedDays = existing && existing.days
+    // OpenCode 旧版读取器把 session_v2（model 为空）的会话记成了 unknown 模型，
+    // 新版按 assistant 消息还原出真实模型后，同一天里残留的旧 unknown 条目必须丢掉，
+    // 否则落库合并会永久保留这份错误归属。
+    if (agent === 'opencode' && storedDays) {
+      const cleaned = {}
+      for (const [date, day] of Object.entries(storedDays)) {
+        const incomingModels = days[date]?.models || {}
+        const hasRealIncoming = Object.keys(incomingModels).some((name) => name !== 'unknown')
+        if (!day?.models?.unknown || !hasRealIncoming) {
+          cleaned[date] = day
+          continue
+        }
+        const models = { ...day.models }
+        delete models.unknown
+        cleaned[date] = { ...day, models }
+      }
+      storedDays = cleaned
+    }
+    const mergedDays = mergeUsageDays(storedDays, days)
     const doc = { _id: docId, nativeId: getNativeId(), agent, days: mergedDays, updatedAt: Date.now() }
     if (existing) doc._rev = existing._rev
     db.put(doc)

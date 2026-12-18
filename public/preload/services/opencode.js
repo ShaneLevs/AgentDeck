@@ -365,13 +365,13 @@ const readOpencodeUsageFromDb = (dbPath) => {
 const parseOpenCodeModel = (raw) => {
   if (!raw || raw === 'unknown') return 'unknown'
   try {
-    const m = JSON.parse(raw)
+    const m = typeof raw === 'string' ? JSON.parse(raw) : raw
     if (typeof m === 'object' && m !== null) {
       return m.id || m.model || m.name || 'unknown'
     }
     if (typeof m === 'string' && m) return m
   } catch { /* not JSON */ }
-  return raw
+  return typeof raw === 'string' ? raw : 'unknown'
 }
 
 // 从 part 表 data JSON 提取 token（回退逻辑：当 session 表 token 全为 0 时）
@@ -408,14 +408,13 @@ const readOpencodeUsageFromDbNative = (dbPath, DatabaseSync) => {
 
     const sessionMap = new Map()
     const messageRecords = []
+
+    // 会话元数据（timestamp / project 等）先建好；token 稍后从消息记录或会话汇总列填充
     for (const tbl of sessionTables) {
       const cols = new Set(db.prepare(`PRAGMA table_info(${tbl})`).all().map(c => c.name))
       if (!cols.has('id') || !cols.has('time_created')) continue
       const has = (n) => (cols.has(n) ? n : null)
       const sel = (c, alias) => (c ? `${c} as ${alias}` : `null as ${alias}`)
-      const sInputCol = has('tokens_input')
-      const sOutputCol = has('tokens_output')
-
       const sessions = db.prepare(
         `SELECT id, ${sel(has('title'), 'title')}, ${sel(has('directory'), 'directory')}, ${sel(has('model'), 'model')}, time_created, time_updated FROM ${tbl}`
       ).all()
@@ -432,6 +431,70 @@ const readOpencodeUsageFromDbNative = (dbPath, DatabaseSync) => {
           model: parseOpenCodeModel(s.model),
         })
       }
+    }
+
+    // 新 schema（OpenCode 1.3+）：session_v2.model 为空，逐条 assistant 消息的 data 里
+    // 才带 model { id, providerID } 与 tokens { input, output, reasoning, cache }。
+    // 必须先按消息统计，否则模型全落成 unknown、日期也只能按会话创建时间算。
+    const messageSessionIds = new Set()
+    if (tables.includes('session_message')) {
+      const msgCols = new Set(db.prepare('PRAGMA table_info(session_message)').all().map(c => c.name))
+      if (msgCols.has('session_id') && msgCols.has('data') && msgCols.has('type')) {
+        const timeSel = msgCols.has('time_created') ? 'time_created' : 'null as time_created'
+        const rows = db.prepare(`SELECT session_id, data, ${timeSel} FROM session_message WHERE type = 'assistant'`).all()
+        for (const r of rows) {
+          let data
+          try { data = JSON.parse(r.data) } catch { continue }
+          const t = data && data.tokens
+          if (!t) continue
+          const inp = t.input || 0
+          const out = t.output || 0
+          const reas = t.reasoning || 0
+          const cread = (t.cache && t.cache.read) || 0
+          const cwrite = (t.cache && t.cache.write) || 0
+          const total = inp + out + reas + cread + cwrite
+          if (total <= 0) continue
+          const tsMs = r.time_created || (data.time && data.time.created)
+          if (!tsMs || tsMs <= 0) continue
+          const ts = new Date(tsMs).toISOString()
+          const sess = sessionMap.get(r.session_id)
+          const parsedModel = parseOpenCodeModel(data.model)
+          const model = parsedModel !== 'unknown' ? parsedModel : (sess?.model || 'unknown')
+          if (sess && model !== 'unknown' && sess.model === 'unknown') sess.model = model
+          messageRecords.push({
+            sessionId: r.session_id,
+            model,
+            project: sess?.project || 'unknown',
+            projectPath: sess?.projectPath || 'unknown',
+            timestamp: ts,
+            date: usage.localDayKey(ts),
+            inputTokens: inp,
+            outputTokens: out,
+            cacheReadTokens: cread,
+            cacheCreationTokens: cwrite,
+            totalTokens: total,
+          })
+          messageSessionIds.add(r.session_id)
+          if (sess) {
+            sess.inputTokens += inp
+            sess.outputTokens += out
+            sess.cacheReadTokens += cread
+            sess.cacheCreationTokens += cwrite
+            if (ts > sess.timestamp) sess.timestamp = ts
+          }
+        }
+      }
+    }
+
+    // 旧 schema / 没有逐条消息记录的历史会话：退回会话表的 token 汇总列
+    const seenTokenSessions = new Set()
+    for (const tbl of sessionTables) {
+      const cols = new Set(db.prepare(`PRAGMA table_info(${tbl})`).all().map(c => c.name))
+      if (!cols.has('id') || !cols.has('time_created')) continue
+      const has = (n) => (cols.has(n) ? n : null)
+      const sel = (c, alias) => (c ? `${c} as ${alias}` : `null as ${alias}`)
+      const sInputCol = has('tokens_input')
+      const sOutputCol = has('tokens_output')
 
       // WHERE 子句动态构建，避免引用不存在的列导致 SQL 报错
       const conditions = []
@@ -441,14 +504,17 @@ const readOpencodeUsageFromDbNative = (dbPath, DatabaseSync) => {
       const tokenSql = `SELECT id, ${sel(has('model'), 'model')}, ${sel(sInputCol, 'inp')}, ${sel(sOutputCol, 'out')}, ${sel(has('tokens_reasoning'), 'reas')}, ${sel(has('tokens_cache_read'), 'cread')}, ${sel(has('tokens_cache_write'), 'cwrite')}, time_created FROM ${tbl}${whereClause}`
       const rows = db.prepare(tokenSql).all()
       for (const r of rows) {
+        if (messageSessionIds.has(r.id) || seenTokenSessions.has(r.id)) continue
+        seenTokenSessions.add(r.id)
         const tsMs = r.time_created
         if (!tsMs || tsMs <= 0) continue
         const ts = new Date(tsMs).toISOString()
         const total = (r.inp || 0) + (r.out || 0) + (r.reas || 0) + (r.cread || 0) + (r.cwrite || 0)
         if (total === 0) continue
+        const parsedModel = parseOpenCodeModel(r.model)
         messageRecords.push({
           sessionId: r.id,
-          model: parseOpenCodeModel(r.model) || sessionMap.get(r.id)?.model || 'unknown',
+          model: parsedModel || sessionMap.get(r.id)?.model || 'unknown',
           project: sessionMap.get(r.id)?.project || 'unknown',
           projectPath: sessionMap.get(r.id)?.projectPath || 'unknown',
           timestamp: ts,
@@ -516,7 +582,6 @@ const readOpencodeUsageFromDbViaChildProcess = (dbPath) => {
     const db = new DatabaseSync(${JSON.stringify(dbPath)}, {open:true, readOnly:true});
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>r.name);
     const sessionTables = ['session','session_v2'].filter(t=>tables.includes(t));
-    if (!sessionTables.length) { db.close(); process.stdout.write('[]'); process.exit(0); }
     const rows = [];
     const seen = new Set();
     for (const tbl of sessionTables) {
@@ -527,9 +592,38 @@ const readOpencodeUsageFromDbViaChildProcess = (dbPath) => {
       for (const r of db.prepare(sql).all()) { if (!seen.has(r.id)) { seen.add(r.id); rows.push(r); } }
     }
 
-    // 回退：session token 全为 0 时，从 part 表计算
+    // 新 schema：session_message（assistant）逐条带 model 与 tokens
+    const messages = [];
+    if (tables.includes('session_message')) {
+      try {
+        const mcols = new Set(db.prepare('PRAGMA table_info(session_message)').all().map(c=>c.name));
+        if (mcols.has('session_id') && mcols.has('data') && mcols.has('type')) {
+          const timeSel = mcols.has('time_created') ? 'time_created' : 'null as time_created';
+          const msgRows = db.prepare('SELECT session_id, data, '+timeSel+' FROM session_message WHERE type = ?').all('assistant');
+          for (const r of msgRows) {
+            try {
+              const d = JSON.parse(r.data);
+              const t = d && d.tokens;
+              if (!t) continue;
+              messages.push({
+                sessionId: r.session_id,
+                model: d.model ? JSON.stringify(d.model) : null,
+                inp: t.input || 0,
+                out: t.output || 0,
+                reas: t.reasoning || 0,
+                cread: (t.cache && t.cache.read) || 0,
+                cwrite: (t.cache && t.cache.write) || 0,
+                time_created: r.time_created || (d.time && d.time.created) || 0,
+              });
+            } catch {}
+          }
+        }
+      } catch {}
+    }
+
+    // 回退：没有逐条消息且 session token 全为 0 时，从旧 part 表计算
     const allZero = rows.every(r => !((r.inp||0) + (r.out||0) + (r.reas||0) + (r.cread||0) + (r.cwrite||0)));
-    if (allZero) {
+    if (!messages.length && allZero) {
       try {
         const parts = db.prepare("SELECT session_id, data FROM part WHERE json_extract(data, '$.type') = 'step-finish'").all();
         const partMap = {};
@@ -561,40 +655,88 @@ const readOpencodeUsageFromDbViaChildProcess = (dbPath) => {
     }
 
     db.close();
-    process.stdout.write(JSON.stringify(rows));
+    process.stdout.write(JSON.stringify({ sessions: rows, messages }));
   `
   fs.writeFileSync(tmpScript, script)
   try {
     const stdout = execFileSync('node', ['--experimental-sqlite', tmpScript], {
       encoding: 'utf-8',
       timeout: 15_000,
+      maxBuffer: 128 * 1024 * 1024,
       env: { ...process.env, NODE_OPTIONS: '--experimental-sqlite' },
     })
-    let rows = []
-    try { rows = JSON.parse(stdout) } catch { return usage.calculateStats([], new Map()) }
+    let payload = null
+    try { payload = JSON.parse(stdout) } catch { return usage.calculateStats([], new Map()) }
+    const rows = Array.isArray(payload) ? payload : (payload.sessions || [])
+    const messages = Array.isArray(payload) ? [] : (payload.messages || [])
     const sessionMap = new Map()
     const messageRecords = []
     for (const r of rows) {
       const tsMs = r.time_created
       if (!tsMs || tsMs <= 0) continue
       const ts = new Date(tsMs).toISOString()
-      const inp = r.inp || 0, out = r.out || 0, reas = r.reas || 0, cread = r.cread || 0, cwrite = r.cwrite || 0
-      const total = inp + out + reas + cread + cwrite
       sessionMap.set(r.id, {
         sessionId: r.id,
         timestamp: ts,
-        inputTokens: inp, outputTokens: out,
-        cacheReadTokens: cread, cacheCreationTokens: cwrite,
+        inputTokens: 0, outputTokens: 0,
+        cacheReadTokens: 0, cacheCreationTokens: 0,
         project: r.directory || r.title || 'unknown',
         projectPath: r.directory || 'unknown',
         title: r.title || '',
         model: parseOpenCodeModel(r.model),
       })
+    }
+
+    const messageSessionIds = new Set()
+    for (const m of messages) {
+      const tsMs = m.time_created
+      if (!tsMs || tsMs <= 0) continue
+      const inp = m.inp || 0, out = m.out || 0, reas = m.reas || 0, cread = m.cread || 0, cwrite = m.cwrite || 0
+      const total = inp + out + reas + cread + cwrite
+      if (total <= 0) continue
+      const ts = new Date(tsMs).toISOString()
+      const sess = sessionMap.get(m.sessionId)
+      const parsedModel = parseOpenCodeModel(m.model)
+      const model = parsedModel !== 'unknown' ? parsedModel : (sess?.model || 'unknown')
+      if (sess && model !== 'unknown' && sess.model === 'unknown') sess.model = model
+      messageRecords.push({
+        sessionId: m.sessionId, model,
+        project: sess?.project || 'unknown',
+        projectPath: sess?.projectPath || 'unknown',
+        timestamp: ts, date: usage.localDayKey(ts),
+        inputTokens: inp, outputTokens: out,
+        cacheReadTokens: cread, cacheCreationTokens: cwrite,
+        totalTokens: total,
+      })
+      messageSessionIds.add(m.sessionId)
+      if (sess) {
+        sess.inputTokens += inp
+        sess.outputTokens += out
+        sess.cacheReadTokens += cread
+        sess.cacheCreationTokens += cwrite
+        if (ts > sess.timestamp) sess.timestamp = ts
+      }
+    }
+
+    for (const r of rows) {
+      if (messageSessionIds.has(r.id)) continue
+      const tsMs = r.time_created
+      if (!tsMs || tsMs <= 0) continue
+      const ts = new Date(tsMs).toISOString()
+      const inp = r.inp || 0, out = r.out || 0, reas = r.reas || 0, cread = r.cread || 0, cwrite = r.cwrite || 0
+      const total = inp + out + reas + cread + cwrite
+      const sess = sessionMap.get(r.id)
+      if (!sess) continue
+      sess.inputTokens = inp
+      sess.outputTokens = out
+      sess.cacheReadTokens = cread
+      sess.cacheCreationTokens = cwrite
+      sess.timestamp = ts
       if (total > 0) {
         messageRecords.push({
-          sessionId: r.id, model: parseOpenCodeModel(r.model),
-          project: r.directory || r.title || 'unknown',
-          projectPath: r.directory || 'unknown',
+          sessionId: r.id, model: parseOpenCodeModel(r.model) || sess.model || 'unknown',
+          project: sess.project,
+          projectPath: sess.projectPath,
           timestamp: ts, date: usage.localDayKey(ts),
           inputTokens: inp, outputTokens: out,
           cacheReadTokens: cread, cacheCreationTokens: cwrite,
@@ -652,7 +794,7 @@ const readOpencodeUsageFromJson = (storageDir) => {
           const ts = p.createdAt || p.timestamp || ''
           messageRecords.push({
             sessionId,
-            model: p.model || 'unknown',
+            model: parseOpenCodeModel(p.model),
             project: sessionMap.get(sessionId)?.project || 'unknown',
             projectPath: sessionMap.get(sessionId)?.projectPath || 'unknown',
             timestamp: ts,
