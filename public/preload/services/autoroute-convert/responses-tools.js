@@ -25,9 +25,12 @@ const listInputItems = (input) => {
 const analyzeCustomTools = (body) => {
   const names = new Set();
   let hasCustomTools = false;
+  let hasExtraTools = false;
   if (Array.isArray(body && body.tools)) {
     for (const tool of body.tools) {
-      if (!isObject(tool) || tool.type !== "custom") continue;
+      if (!isObject(tool) || typeof tool.type !== "string") continue;
+      if (tool.type !== "function" && tool.type !== "custom") hasExtraTools = true;
+      if (tool.type !== "custom") continue;
       hasCustomTools = true;
       if (typeof tool.name === "string" && tool.name) names.add(tool.name);
     }
@@ -40,13 +43,15 @@ const analyzeCustomTools = (body) => {
       if (item.type === "custom_tool_call" && typeof item.name === "string" && item.name) names.add(item.name);
     }
   }
-  return { names, hasCustomTools, hasCustomHistory };
+  return { names, hasCustomTools, hasCustomHistory, hasExtraTools };
 };
 
 const needsCustomToolAdaptation = (body) => {
   const info = analyzeCustomTools(body);
   return info.hasCustomTools || info.hasCustomHistory;
 };
+
+const hasExtraResponsesTools = (body) => analyzeCustomTools(body).hasExtraTools;
 
 // 上游 function_call.arguments（JSON 字符串）→ 原 freeform 文本。
 // 兼容模型没按 schema 包装的情况：解析失败或找不到字符串字段时把原参数文本当 freeform 输入，
@@ -177,6 +182,25 @@ const downgradeCustomToolsRequest = (body) => {
 
   if (!changed) return null;
   return { body: next, names: [...info.names] };
+};
+
+// Responses 里的非 function/custom 工具（Codex 的 tool_search / web_search 等内建工具）：
+// 部分中转只收 function 工具（CommandCode 等），遇到 400 时整项去掉再重试。
+const stripUnsupportedToolsRequest = (body) => {
+  if (!isObject(body) || !Array.isArray(body.tools)) return null;
+  let changed = false;
+  const tools = body.tools.filter((tool) => {
+    if (!isObject(tool) || typeof tool.type !== "string") return true;
+    if (tool.type === "function" || tool.type === "custom") return true;
+    changed = true;
+    return false;
+  });
+  if (!changed) return null;
+  const next = { ...body, tools };
+  if (isObject(body.tool_choice) && typeof body.tool_choice.type === "string" && body.tool_choice.type !== "function" && body.tool_choice.type !== "custom") {
+    next.tool_choice = "auto";
+  }
+  return { body: next };
 };
 
 // 单个 Responses output item：function_call（名字在 names 内）→ custom_tool_call
@@ -417,8 +441,10 @@ module.exports = {
   CUSTOM_INPUT_FIELD,
   analyzeCustomTools,
   needsCustomToolAdaptation,
+  hasExtraResponsesTools,
   extractCustomToolInput,
   downgradeCustomToolsRequest,
+  stripUnsupportedToolsRequest,
   adaptOutputItem,
   rewriteResponsesJson,
   createResponsesToolSseRewriter,

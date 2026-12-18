@@ -28,7 +28,7 @@ const { getSource } = require("./autoroute-convert/source");
 const { getTarget } = require("./autoroute-convert/target");
 const { pipeStream, collectBody } = require("./autoroute-convert/stream");
 const { rewriteJsonModel, createSseModelRewriter } = require("./autoroute-convert/model-alias");
-const { needsCustomToolAdaptation, downgradeCustomToolsRequest, rewriteResponsesJson, createResponsesToolSseRewriter } = require("./autoroute-convert/responses-tools");
+const { needsCustomToolAdaptation, hasExtraResponsesTools, downgradeCustomToolsRequest, stripUnsupportedToolsRequest, rewriteResponsesJson, createResponsesToolSseRewriter } = require("./autoroute-convert/responses-tools");
 const { buildUpstreamUrl, buildUpstreamHeaders, errorBody, extractUpstreamErrorMessage, scanUsageFromText, retryAfterMs, isRetryableStatus, refusedOptionalFields, refusedBetaHeader } = require("./autoroute-convert/canonical");
 const { createSseOutputTokenProbe, createOutputRateMeter, createOutputTiming } = require("./output-rate");
 
@@ -908,14 +908,20 @@ const rememberRefusedFields = (provider, fields) => {
   refusedFieldsByProvider.set(key, set);
 };
 
-// 上游不支持 Responses custom tool（CommandCode / wylon 等只收 function 工具）：进程内记住，
-// 后续请求直接走工具降级；仅内存，网关每次重新启动清空（供应商能力可能会变，不能长期固化）。
-const customToolFallbackByProvider = new Map();
-const providerNeedsCustomToolFallback = (provider) => customToolFallbackByProvider.has(refusedKey(provider));
-const rememberCustomToolFallback = (provider) => {
-  customToolFallbackByProvider.set(refusedKey(provider), true);
+// 上游不支持 Responses custom tool（CommandCode / wylon 等只收 function 工具）或内建工具
+// （tool_search / web_search 等）：进程内按供应商记住 { custom, extraTools }，后续请求直接走兼容处理；
+// 仅内存，网关每次重新启动清空（供应商能力可能会变，不能长期固化）。
+const toolFallbackByProvider = new Map();
+const providerToolFallback = (provider) => toolFallbackByProvider.get(refusedKey(provider)) || null;
+const rememberToolFallback = (provider, patch) => {
+  if (!patch || (!patch.custom && !patch.extraTools)) return;
+  const prev = providerToolFallback(provider) || {};
+  toolFallbackByProvider.set(refusedKey(provider), {
+    custom: !!(prev.custom || patch.custom),
+    extraTools: !!(prev.extraTools || patch.extraTools),
+  });
 };
-const resetCustomToolFallbacks = () => customToolFallbackByProvider.clear();
+const resetToolFallbacks = () => toolFallbackByProvider.clear();
 const stripFields = (bodyObj, fields) => {
   if (!fields || !fields.size) return bodyObj;
   let out = null;
@@ -940,7 +946,8 @@ const stripHeaderFields = (headers, fields) => {
   return out || headers;
 };
 
-const REQUEST_ATTEMPTS = 3; // 首次 + 2 次重试
+const REQUEST_ATTEMPTS = 4; // 首次 + 最多 3 次重试（容错与工具兼容共享，瞬态错误仍最多重试 2 次）
+const TRANSIENT_RETRIES = 2;
 const RETRY_BASE_MS = 800;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -949,18 +956,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 //  2) 400/422 且错误信息点名某个可选字段（stream_options / reasoning_effort / response_format …）
 //     或点名 beta 头 → 去掉它（并记住这家不收）立即重试，而不是让整轮对话失败
 //  3) 请求含 Responses custom tool（Codex 的 freeform apply_patch）而上游 400/422 →
-//     降级为 function 工具立即重试一次；成功后本次网关运行期间记住这家需要降级
-// 成功：{ ok: true, upstreamRes, body, customTools }（customTools 非空表示请求已走降级路径，
+//     先降级为 function 工具重试；若仍因 tool_search / web_search 等内建工具被拒，再去掉这些
+//     非 function 工具重试一次；成功后本次网关运行期间按供应商记住需要哪类兼容处理
+// 成功：{ ok: true, upstreamRes, body, customTools }（customTools 非空表示请求已走自定义工具降级路径，
 //       响应方向需要把 function_call 翻译回 custom_tool_call）
 // 失败：{ ok: false, status, text, error, headers }（错误体已读完，text 为空表示连接层失败）
 const sendUpstream = async ({ url, headers, body, provider, guard }) => {
   const known = knownRefusedFields(provider);
   let payload = stripFields(body, known);
   let sendHeaders = stripHeaderFields(headers, known);
+  const fallback = providerToolFallback(provider) || {};
   let customAdapted = false;
   let customTools = null;
-  let pendingRememberCustomFallback = false;
-  if (needsCustomToolAdaptation(payload) && providerNeedsCustomToolFallback(provider)) {
+  let extraStripped = false;
+  const pendingRemember = { custom: false, extraTools: false };
+  if (fallback.custom && needsCustomToolAdaptation(payload)) {
     const adapted = downgradeCustomToolsRequest(payload);
     if (adapted) {
       payload = adapted.body;
@@ -968,6 +978,14 @@ const sendUpstream = async ({ url, headers, body, provider, guard }) => {
       customAdapted = true;
     }
   }
+  if (fallback.extraTools && hasExtraResponsesTools(payload)) {
+    const stripped = stripUnsupportedToolsRequest(payload);
+    if (stripped) {
+      payload = stripped.body;
+      extraStripped = true;
+    }
+  }
+  let transientRetries = 0;
   let last = null;
   for (let attempt = 0; attempt < REQUEST_ATTEMPTS; attempt++) {
     if (attempt > 0) {
@@ -985,12 +1003,16 @@ const sendUpstream = async ({ url, headers, body, provider, guard }) => {
       if (e && e.code === "UPSTREAM_TIMEOUT") {
         return { ok: false, status: 504, text: "", error: (e && e.message) || t("serviceAgent.autoroute.upstreamRequestFailed"), headers: null };
       }
+      if (transientRetries >= TRANSIENT_RETRIES) {
+        return { ok: false, status: 502, text: "", error: (e && e.message) || String(e), headers: null };
+      }
+      transientRetries += 1;
       last = { error: (e && e.message) || String(e), wait: 0 };
       continue;
     }
     const status = upstreamRes.statusCode || 502;
     if (status < 400) {
-      if (pendingRememberCustomFallback) rememberCustomToolFallback(provider);
+      if (pendingRemember.custom || pendingRemember.extraTools) rememberToolFallback(provider, pendingRemember);
       return { ok: true, upstreamRes, body: payload, customTools: customAdapted ? customTools : null };
     }
     const text = await collectBody(upstreamRes);
@@ -1013,12 +1035,23 @@ const sendUpstream = async ({ url, headers, body, provider, guard }) => {
         payload = adapted.body;
         customTools = adapted.names;
         customAdapted = true;
-        pendingRememberCustomFallback = true;
+        pendingRemember.custom = true;
         last = { error: message, wait: 0, immediate: true };
         continue;
       }
     }
-    if (isRetryableStatus(status) && attempt < REQUEST_ATTEMPTS - 1) {
+    if ((status === 400 || status === 422) && !extraStripped && hasExtraResponsesTools(payload)) {
+      const stripped = stripUnsupportedToolsRequest(payload);
+      if (stripped) {
+        payload = stripped.body;
+        extraStripped = true;
+        pendingRemember.extraTools = true;
+        last = { error: message, wait: 0, immediate: true };
+        continue;
+      }
+    }
+    if (isRetryableStatus(status) && transientRetries < TRANSIENT_RETRIES) {
+      transientRetries += 1;
       last = { error: message, wait: retryAfterMs(upstreamRes.headers) };
       continue;
     }
@@ -1531,7 +1564,7 @@ const listenGatewayOnce = (config) => new Promise((resolve, reject) => {
     upstreamsStopping = false;
     // 新一次网关运行：failover 记住的成功模型、round-robin 游标与上游能力记录都从头开始
     resetMappingStrategyState();
-    resetCustomToolFallbacks();
+    resetToolFallbacks();
     // 新一次运行：请求日志与本次统计从零开始（历史统计不重置）
     serverState.logs = [];
     serverState.stats = emptyStats();
@@ -1579,7 +1612,7 @@ const stopAutoRoute = () => {
   serverState.activeStreams = 0;
   outputRateMeter.reset();
   resetMappingStrategyState();
-  resetCustomToolFallbacks();
+  resetToolFallbacks();
   // 停止前把尚未落库的历史统计写掉，避免关网关/退出时丢最后几条
   try { flushHistory(); } catch (e) { console.error("[autoroute] 停止时保存历史统计失败:", e.message || e); }
   return new Promise((resolve) => {

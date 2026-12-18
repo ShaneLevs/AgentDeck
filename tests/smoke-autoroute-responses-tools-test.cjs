@@ -57,6 +57,7 @@ const GATEWAY_KEY = 'sk-ccr-smoke-responses-tools'
 
 // ==================== 上游桩 ====================
 let rejectCustom = true
+let rejectExtra = false
 let rejectEverything = false
 const hits = []
 
@@ -74,6 +75,7 @@ const startUpstream = () =>
         const tools = Array.isArray(body.tools) ? body.tools : []
         const patchTool = tools.find((t) => t && t.name === 'apply_patch')
         const isCustom = !!(patchTool && patchTool.type === 'custom')
+        const hasExtra = tools.some((t) => t && typeof t.type === 'string' && t.type !== 'function' && t.type !== 'custom')
         const hasPatch = !!patchTool
         const stream = body.stream === true
 
@@ -85,7 +87,7 @@ const startUpstream = () =>
           fail(400, { error: { type: 'invalid_request_error', message: 'Invalid request', code: 'invalid_request', param: null } })
           return
         }
-        if (isCustom && rejectCustom) {
+        if ((isCustom && rejectCustom) || (hasExtra && rejectExtra)) {
           fail(400, { error: { type: 'invalid_request_error', message: 'Invalid request', code: 'invalid_request', param: null } })
           return
         }
@@ -352,8 +354,45 @@ const patchToolOf = (body) => toolsOf(body).find((t) => t && t.name === 'apply_p
     const j5 = JSON.parse(r5.body)
     ok(j5.output[0].type === 'message' && j5.output[0].content[0].text === 'plain-ok' && j5.model === ALIAS, '普通响应保持原样且 model 仍改写为映射名')
 
+    // ---------- 7. 同时拒收 custom tool 与 tool_search/web_search 的中转（CommandCode）----------
+    console.log('custom tool + 内建工具同时拒收')
+    await autoroute.stopAutoRoute()
+    await autoroute.startAutoRoute()
+    rejectCustom = true
+    rejectExtra = true
+    rejectEverything = false
+    hits.length = 0
+    const extendedRequest = () => {
+      const req = codexRequest({ stream: false })
+      req.tools = [
+        ...req.tools,
+        { type: 'tool_search' },
+        { type: 'web_search' },
+      ]
+      return req
+    }
+    const r8 = await post(port, extendedRequest())
+    ok(r8.status === 200, `同时降级 custom 与去掉内建工具后成功（实际 ${r8.status}）`)
+    ok(hits.length === 3, `按顺序原样 → 降级 custom → 去掉内建工具重试（实际命中 ${hits.length} 次）`)
+    ok(patchToolOf(hits[0]).type === 'custom' && toolsOf(hits[0]).some((t) => t.type === 'web_search'), '第一次原样带 custom 与内建工具')
+    ok(patchToolOf(hits[1]).type === 'function' && toolsOf(hits[1]).some((t) => t.type === 'web_search'), '第二次只降级 custom tool，内建工具还在')
+    ok(
+      hits[2].tools.every((t) => t.type === 'function') && !toolsOf(hits[2]).some((t) => t.type === 'tool_search' || t.type === 'web_search'),
+      '第三次只保留 function 工具（内建工具已去掉）',
+    )
+    ok(toolsOf(hits[2]).some((t) => t.name === 'exec_command'), '去掉内建工具时普通 function 工具保留')
+    ok(JSON.parse(r8.body).output[0].type === 'custom_tool_call', '降级后响应仍翻译回 custom_tool_call')
+    hits.length = 0
+    const r9 = await post(port, extendedRequest())
+    ok(r9.status === 200 && hits.length === 1, `记住两类兼容后下一次一步到位（实际 status=${r9.status} hits=${hits.length}）`)
+    ok(
+      patchToolOf(hits[0]).type === 'function' && hits[0].tools.every((t) => t.type === 'function'),
+      '后续请求预先同时降级 custom 并去掉内建工具',
+    )
+
     // ---------- 6. 降级重试仍失败时不记住能力，避免把其他 400 误判为工具问题 ----------
     console.log('降级重试失败不记忆能力')
+    rejectExtra = false
     await autoroute.stopAutoRoute()
     await autoroute.startAutoRoute()
     rejectCustom = false
