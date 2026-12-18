@@ -96,9 +96,9 @@ x-api-key: <gateway key>
 Dispatching writes a virtual provider named `router` pointing at the gateway, with the gateway key.
 
 - It is a **full rebuild**: the existing `router` entry and all its models are cleared, then rewritten from the current gateway model list. Models removed from the gateway do not linger.
-- If `router` was the active provider, it stays active (for Claude Code it is always activated after dispatch); the previous default model is kept when still in the new list, otherwise the first one is used.
+- If `router` was the active provider, it stays active; the previous default model is kept when still in the new list, otherwise the first one is used.
 - Claude Code connects over Anthropic protocol; other supported apps get OpenAI-compatible entries. After dispatch, Claude Code's `router` config is activated automatically (written to `~/.claude/settings.json` and set as the active config — no need to enable it on the config page), and "Skip login verification" is turned on if it was not already (`hasCompletedOnboarding` in `~/.claude.json`).
-- Codex additionally gets a model catalog URL so it fetches `/v1/codex/models` directly.
+- Codex additionally gets a model catalog URL so it fetches `/v1/codex/models` directly. Dispatching to Codex also activates `router`: the previous default model is kept when still in the new list, otherwise the first model becomes the default. This also applies to the first dispatch.
 
 ## Takeover and automatic sync
 

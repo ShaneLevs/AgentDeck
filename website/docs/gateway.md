@@ -96,9 +96,9 @@ x-api-key: <网关 Key>
 点「下发到 Agent」会写入一个名为 `router` 的虚拟供应商，指向网关地址，并带上网关 Key。
 
 - 这是**覆盖式重建**：每次下发先清空该 agent 里的 `router` 条目及其模型，再按当前网关模型清单整条重写。已从网关移除的模型不会残留。
-- 原来生效的供应商若正好是 `router`，重建后继续生效（Claude Code 每次下发后都会自动启用）；原来的默认模型若还在新清单里就沿用，否则取第一个。
+- 原来生效的供应商若正好是 `router`，重建后继续生效；原来的默认模型若还在新清单里就沿用，否则取第一个。
 - Claude Code 用 Anthropic 协议接入；其余支持的应用按 OpenAI 兼容方式写入。Claude Code 下发后会自动启用 `router` 配置（写入 `~/.claude/settings.json` 并切换激活配置，无需再去配置页点启用）；如果「跳过登录验证」没开，会顺手打开（`~/.claude.json` 的 `hasCompletedOnboarding`）。
-- Codex 还会额外配置模型目录地址，让它直接拉取 `/v1/codex/models`。
+- Codex 还会额外配置模型目录地址，让它直接拉取 `/v1/codex/models`。下发到 Codex 后会自动启用 `router`：原默认模型仍在新清单里就沿用，否则把清单第一个模型设为默认；首次下发同样生效。
 
 ## 接管与自动同步
 

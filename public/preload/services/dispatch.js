@@ -1003,7 +1003,8 @@ const cleanupLegacyAutoRoute = (app) => {
 // 网关下发代表「当前全量模型清单」，因此每次下发都把 router 供应商整条重建（连接信息 + 模型列表
 // 全部由网关重写），不在 agent 侧做合并——否则历次下发过的模型会沉淀成混合清单（旧模型删不掉、
 // 已下线的模型还在选择器里）。重建前后继承三件事（仅网关下发；通用模型下发仍是合并语义）：
-//   1. 生效状态：router 原本是当前生效/默认供应商 → 重建后继续生效
+//   1. 生效状态：router 原本是当前生效/默认供应商 → 重建后继续生效；
+//      Codex 下发后默认启用 router 并选新清单第一个模型（旧默认模型仍有效时沿用）
 //   2. 默认模型：原默认模型仍在新清单里就沿用，否则取新清单第一个
 //   3. 停用开关：agent 自己的供应商级 enabled / disabled（MiniMax / Command Code / Cline）保持原样
 // 每个 agent 一个 spec：
@@ -1312,6 +1313,7 @@ const AUTOROUTE_REBUILD = {
   // Codex：[model_providers.<id>] + 顶层 model_provider/model，模型列表另存 uTools DB
   codex: {
     apis: ['openai-completions', 'openai-responses'],
+    afterOnFirst: true,
     before() {
       const doc = codex.readCodexConfig()
       const tables = doc.model_providers && typeof doc.model_providers === 'object' ? doc.model_providers : {}
@@ -1332,8 +1334,13 @@ const AUTOROUTE_REBUILD = {
       }
     },
     after(prior, applied) {
-      if (!prior.active || !applied.length) return
-      codex.setCodexDefaultModel(AUTOROUTE_PROVIDER_NAME, pickAppliedModel(prior, applied))
+      if (!applied.length) return
+      // 网关下发后默认启用 Codex：router 原本生效且旧默认模型仍在时沿用，否则选新清单第一个。
+      // 首次下发 prior 为 null，也通过 afterOnFirst 走这里。
+      codex.setCodexDefaultModel(
+        AUTOROUTE_PROVIDER_NAME,
+        pickAppliedModel(prior && prior.active ? prior : null, applied),
+      )
     },
     snapshot() {
       const doc = codex.readCodexConfig()
@@ -1932,7 +1939,7 @@ const dispatchAutoRoute = (targets) => {
       }
     }
     // 重建后恢复「原本生效 / 原本停用」的状态，并沿用原默认模型（已不在新清单则取第一个）；
-    // 带 afterOnFirst 的 agent（Claude）首次下发也执行 after，用于自动启用与跳过登录验证
+    // 带 afterOnFirst 的 agent（Claude / Codex）首次下发也执行 after，用于自动启用
     if (canRebuild && (prior || rebuild.afterOnFirst)) {
       try {
         rebuild.after(prior, applied);

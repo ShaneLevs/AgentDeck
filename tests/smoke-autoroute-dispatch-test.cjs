@@ -109,6 +109,12 @@ const freshResults = dispatch.dispatchAutoRoute(ALL_APPS.map((app) => ({ app }))
 const freshFailed = freshResults.filter((r) => !r.ok)
 ok(freshFailed.length === 0, `全部 agent 首次下发无报错${freshFailed.length ? `（失败：${JSON.stringify(freshFailed)}）` : ''}`)
 ok(pi.readPiModels().providers.router.models.length === 2, '首次下发后 pi 已有 router 条目')
+// 首次下发：Codex 自动启用 router，并默认选择清单第一个模型
+const freshCodex = codex.getCodexCurrent()
+eq(freshCodex.provider, 'router', 'codex：首次下发自动启用 router')
+eq(freshCodex.model, 'm-a', 'codex：首次下发默认选择清单第一个模型')
+eq(freshCodex.active, true, 'codex：首次下发后使用当前配置已启用')
+ok(!!freshCodex.catalogPath && fs.existsSync(freshCodex.catalogPath), 'codex：首次下发同步生成模型目录')
 // 首次下发（之前完全没有 router 配置文档）：Claude 也要自动启用并开启跳过登录验证
 const freshClaudeSettings = JSON.parse(fs.readFileSync(path.join(tmp, '.claude', 'settings.json'), 'utf-8'))
 eq(freshClaudeSettings.env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:17877', 'claude：首次下发自动写 settings.json 启用 router')
@@ -224,8 +230,40 @@ dispatchTo(['codex'])
 const codexCurrent = codex.getCodexCurrent()
 eq(codexCurrent.provider, 'router', 'codex：原本生效，重建后仍生效')
 eq(codexCurrent.model, 'm-a', 'codex：默认模型改指新清单第一个（旧的已不在）')
+eq(codexCurrent.active, true, 'codex：重建后当前配置保持启用')
 eq(codex.getCodexProviderModels('router'), ['m-a', 'm-b', 'm-c'], 'codex：DB 模型列表 = 网关清单')
 ok(!codex.getCodexProviderModels('router').includes('stale-1'), 'codex：旧模型已从列表清除')
+
+// 当前生效的是其它供应商：网关下发到 Codex 后也要自动切到 router 并使用第一个模型
+fs.writeFileSync(codexConfigFile, [
+  'model = "other-model"',
+  'model_provider = "other"',
+  '',
+  '[model_providers.other]',
+  'name = "other"',
+  'base_url = "https://other.example.com/v1"',
+  'wire_api = "responses"',
+  '',
+  '[model_providers.router]',
+  'name = "router"',
+  'base_url = "http://127.0.0.1:17877/v1"',
+  'wire_api = "responses"',
+  '',
+].join('\n'))
+window.utools.db.put({ _id: 'agentdeck_codex_provider_models', models: { router: ['stale-1'], other: ['other-model'] } })
+dispatchTo(['codex'])
+const codexSwitched = codex.getCodexCurrent()
+eq(codexSwitched.provider, 'router', 'codex：原先生效的是其它供应商 → 下发后切到 router')
+eq(codexSwitched.model, 'm-a', 'codex：切换后默认使用网关清单第一个模型')
+eq(codexSwitched.active, true, 'codex：切换后使用当前配置自动启用')
+
+// router 原本生效且旧默认模型仍在新清单：继续沿用，不强行重置为第一个
+const codexPreserveDoc = codex.readCodexConfig()
+codexPreserveDoc.model_provider = 'router'
+codexPreserveDoc.model = 'm-b'
+codex.writeCodexConfig(codexPreserveDoc)
+dispatchTo(['codex'])
+eq(codex.getCodexCurrent().model, 'm-b', 'codex：原默认模型仍在新清单 → 下发后沿用')
 
 // ==================== 5. Kimi：别名与 default_model ====================
 console.log('5. Kimi 覆盖式重建')
