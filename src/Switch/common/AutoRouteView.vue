@@ -1136,11 +1136,6 @@ onUnmounted(() => {
               @change="(val) => onAliasChange(i, val)"
             />
             <span class="autoroute-mapping-arrow">→</span>
-            <Tooltip :content="t('commonApp.autoRoute.addMappingModel')" placement="top">
-              <Button size="small" variant="text" class="autoroute-mapping-add" @click="addMappingModel(i, 0)">
-                <template #icon><AddIcon /></template>
-              </Button>
-            </Tooltip>
             <ModelCascader
               :model-value="mappingTargets(m)[0].provider && mappingTargets(m)[0].modelId ? `${mappingTargets(m)[0].provider}::${mappingTargets(m)[0].modelId}` : undefined"
               :options="routeOptions"
@@ -1153,6 +1148,11 @@ onUnmounted(() => {
               @change="(val) => onMappingTargetChange(i, 0, val)"
             />
             <div class="autoroute-mapping-actions">
+              <Tooltip :content="t('commonApp.autoRoute.addMappingModel')" placement="top">
+                <Button size="small" variant="text" class="autoroute-mapping-add" @click="addMappingModel(i, 0)">
+                  <template #icon><AddIcon /></template>
+                </Button>
+              </Tooltip>
               <Tooltip :content="t('commonApp.autoRoute.removeMapping')" placement="top">
                 <Button size="small" variant="text" theme="danger" @click="removeMapping(i)">
                   <template #icon><DeleteIcon /></template>
@@ -1224,11 +1224,6 @@ onUnmounted(() => {
                   @pointerdown="startModelDrag($event, i, mi)"
                   @keydown="onModelIndexKeydown($event, i, mi, rowTargets(m, i).length)"
                 >{{ mi + 1 }}</span>
-                <Tooltip :content="t('commonApp.autoRoute.addMappingModel')" placement="top">
-                  <Button size="small" variant="text" class="autoroute-mapping-add" @click="addMappingModel(i, mi)">
-                    <template #icon><AddIcon /></template>
-                  </Button>
-                </Tooltip>
                 <ModelCascader
                   :model-value="target.provider && target.modelId ? `${target.provider}::${target.modelId}` : undefined"
                   :options="routeOptions"
@@ -1240,11 +1235,18 @@ onUnmounted(() => {
                   :placeholder="t('commonApp.autoRoute.selectTargetPlaceholder')"
                   @change="(val) => onMappingTargetChange(i, mi, val)"
                 />
-                <Tooltip v-if="rowTargets(m, i).length > 1" :content="t('commonApp.autoRoute.removeMappingModel')" placement="top">
-                  <Button size="small" variant="text" theme="danger" @click="removeMappingModel(i, mi)">
-                    <template #icon><DeleteIcon /></template>
-                  </Button>
-                </Tooltip>
+                <div class="autoroute-mapping-actions">
+                  <Tooltip :content="t('commonApp.autoRoute.addMappingModel')" placement="top">
+                    <Button size="small" variant="text" class="autoroute-mapping-add" @click="addMappingModel(i, mi)">
+                      <template #icon><AddIcon /></template>
+                    </Button>
+                  </Tooltip>
+                  <Tooltip v-if="rowTargets(m, i).length > 1" :content="t('commonApp.autoRoute.removeMappingModel')" placement="top">
+                    <Button size="small" variant="text" theme="danger" @click="removeMappingModel(i, mi)">
+                      <template #icon><DeleteIcon /></template>
+                    </Button>
+                  </Tooltip>
+                </div>
               </div>
             </div>
           </div>

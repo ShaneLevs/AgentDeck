@@ -207,7 +207,7 @@ Claude:
   本地网关 → 本地模型服务（http://127.0.0.1:<port>，默认 17877）：
     入站 POST /v1/messages（Anthropic）/ /v1/chat/completions（OpenAI Chat）/ /v1/responses（OpenAI Responses）+ GET /v1/models、GET /v1/codex/models（Codex 目录形状，1 MiB 上限，与 /v1/models 同一套模型 ID）
     出站支持 anthropic-messages / openai-completions / openai-responses，google-generative-ai 明确 400
-    同协议透传（仅重写 model），跨协议经 canonical 中间格式转换（autoroute-convert/，含流式 SSE 双向转换）
+    同协议透传（仅重写 model；Responses custom tool 兼容降级见下），跨协议经 canonical 中间格式转换（autoroute-convert/，含流式 SSE 双向转换）
     model 直查按勾选顺序取第一个，兼容「供应商/模型ID」消歧；推理接口校验下发给 agent 的随机 key（Authorization Bearer / x-api-key），/health 与只读模型列表放行
     主数据没有独立 ID：供应商身份 = `name`，模型身份 =（供应商 `name`, 模型 `id`）；selection / mappings 存的就是这两个字面量
       改名 / 改模型 ID 走 `services/rename.js`（renameCommonProvider / renameCommonModel），一个入口同时改写主数据、本机网关配置里的
@@ -270,7 +270,7 @@ Claude:
       工具 schema：补 enum/const 缺的 type、oneOf→anyOf；入站 tool 形状（Chat 嵌套 / Responses 扁平 / Anthropic input_schema / MCP inputSchema）统一识别
       max_tokens：入站未给时用主数据模型 maxTokens，anthropic 出站兜底 16384
       错误体：按状态码归一为协议原生 type（429 rate_limit_error / 5xx·529 overloaded·api_error），上游 Retry-After 透传
-    上游容错（sendUpstream）：429/5xx/网络抖动按 Retry-After（≤15s）或指数退避重试 2 次；400/422 点名可选字段（stream_options / reasoning_effort / response_format / thinking …）或拒收 anthropic-beta 头时去掉该字段（或头）立即重试，并按供应商记住不再发
+    上游容错（sendUpstream）：429/5xx/网络抖动按 Retry-After（≤15s）或指数退避重试 2 次；400/422 点名可选字段（stream_options / reasoning_effort / response_format / thinking …）或拒收 anthropic-beta 头时去掉该字段（或头）立即重试，并按供应商记住不再发；请求含 Responses custom tool（Codex freeform apply_patch）而上游 400/422 时，经 autoroute-convert/responses-tools.js 把 custom tool 降级为带 input 字符串字段的 function 工具并重试（历史里的 custom_tool_call / custom_tool_call_output 同步改成 function_call / function_call_output），降级成功后按供应商在进程内记住、网关重启清空；降级路径的响应（非流式 JSON 与流式 SSE）把 function_call 的 arguments JSON 翻译回 custom_tool_call 的 input 自由文本（参数分片先缓存，done 时发 custom_tool_call_input.delta / .done 并重排 sequence_number），同时完成映射模式的 model 改写；原生支持 custom tool 的上游仍原样透传
     连接生命周期（长时间常驻必须）：每个入站请求一个上游守卫，客户端一旦断开（含只发出请求、还没收到响应头的阶段）立刻 destroy 它名下所有在途上游并记 499；等响应头超过 10 分钟视为上游卡死，销毁请求回 504（不重试，只覆盖响应头之前，不影响已开始的流式响应；注意流式的响应头 = 首字节 TTFT，非流式要等整段生成完才发头，两者共用同一阈值）；所有在途上游登记在 pendingUpstreams，停网关时一并销毁（server.closeAllConnections 管不到出站 socket）
     客户端协议头透传：anthropic-beta（滤 oauth-*）/ anthropic-version / openai-beta 只发给同协议上游；UA 透传需供应商 passUserAgent=true；provider.headers 优先级最高
     配置存本地数据库（agentdeck_autoroute_config_<nativeId>_<desktop|utools>）：桌面版与 uTools 版同机运行时端口/开关/key 各自独立，旧机器档 agentdeck_autoroute_config_<nativeId> 与更早的共用档只作首次读取的迁移种子。插件装载 / 进入时幂等自启动；uTools 版随 uTools 退出停止，桌面版窗口隐藏时仍由 sidecar 持续提供服务

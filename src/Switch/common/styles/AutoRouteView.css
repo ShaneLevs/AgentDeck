@@ -48,8 +48,8 @@
   border-bottom: 0.5px solid var(--td-component-stroke);
 }
 .autoroute-mapping-row:last-child { border-bottom: 0; }
-/* 只配置一个模型时回到原来的单行布局：序号 + 映射名 + 箭头 + 添加/目标 + 删除。
-   添加第二个模型的入口常显在目标选择框左侧，避免用户找不到多模型配置。 */
+/* 只配置一个模型时回到原来的单行布局：序号 + 映射名 + 箭头 + 目标 + 添加/删除。
+   添加第二个模型的入口常显在目标选择框右侧、删除按钮左边，避免用户找不到多模型配置。 */
 .autoroute-mapping-row.is-single {
   position: relative;
   flex-direction: row;

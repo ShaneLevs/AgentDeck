@@ -8,7 +8,8 @@
 //   GET  /health             → 健康检查
 // 两种模式：direct（勾选主数据模型，按模型 ID 直连）/ mapping（模型映射：自定义模型名 alias → 主数据模型，
 //   /v1/models 只返回映射名，请求仅接受映射名；换上游模型只需改映射，agent 侧配置不动）
-// 入站协议与目标供应商协议一致时原样透传（仅重写 model），否则经 autoroute-convert 自动转换（含流式 SSE）。
+// 入站协议与目标供应商协议一致时原样透传（仅重写 model；Responses custom tool 被上游拒收时
+// 经 autoroute-convert/responses-tools 降级重试并翻译响应），否则经 autoroute-convert 自动转换（含流式 SSE）。
 // 映射模式下响应里的 model 也改写成映射名（autoroute-convert/model-alias.js，配置 rewriteModel 可关）：
 // agent 会把响应 model 记进自己的会话记录，不改的话各 agent 的使用统计里只看到上游真实模型名。
 // 随机 key 校验 Authorization Bearer / x-api-key，防止本机其他进程滥用主数据里的真实供应商密钥。
@@ -27,6 +28,7 @@ const { getSource } = require("./autoroute-convert/source");
 const { getTarget } = require("./autoroute-convert/target");
 const { pipeStream, collectBody } = require("./autoroute-convert/stream");
 const { rewriteJsonModel, createSseModelRewriter } = require("./autoroute-convert/model-alias");
+const { needsCustomToolAdaptation, downgradeCustomToolsRequest, rewriteResponsesJson, createResponsesToolSseRewriter } = require("./autoroute-convert/responses-tools");
 const { buildUpstreamUrl, buildUpstreamHeaders, errorBody, extractUpstreamErrorMessage, scanUsageFromText, retryAfterMs, isRetryableStatus, refusedOptionalFields, refusedBetaHeader } = require("./autoroute-convert/canonical");
 const { createSseOutputTokenProbe, createOutputRateMeter, createOutputTiming } = require("./output-rate");
 
@@ -905,6 +907,15 @@ const rememberRefusedFields = (provider, fields) => {
   for (const f of fields) set.add(f);
   refusedFieldsByProvider.set(key, set);
 };
+
+// 上游不支持 Responses custom tool（CommandCode / wylon 等只收 function 工具）：进程内记住，
+// 后续请求直接走工具降级；仅内存，网关每次重新启动清空（供应商能力可能会变，不能长期固化）。
+const customToolFallbackByProvider = new Map();
+const providerNeedsCustomToolFallback = (provider) => customToolFallbackByProvider.has(refusedKey(provider));
+const rememberCustomToolFallback = (provider) => {
+  customToolFallbackByProvider.set(refusedKey(provider), true);
+};
+const resetCustomToolFallbacks = () => customToolFallbackByProvider.clear();
 const stripFields = (bodyObj, fields) => {
   if (!fields || !fields.size) return bodyObj;
   let out = null;
@@ -937,12 +948,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 //  1) 429 / 5xx / 过载 / 网络抖动 → 按上游 Retry-After（上限 15s）或指数退避重试，共 2 次
 //  2) 400/422 且错误信息点名某个可选字段（stream_options / reasoning_effort / response_format …）
 //     或点名 beta 头 → 去掉它（并记住这家不收）立即重试，而不是让整轮对话失败
-// 成功：{ ok: true, upstreamRes, body }（响应体尚未读取，交给调用方消费）
+//  3) 请求含 Responses custom tool（Codex 的 freeform apply_patch）而上游 400/422 →
+//     降级为 function 工具立即重试一次；成功后本次网关运行期间记住这家需要降级
+// 成功：{ ok: true, upstreamRes, body, customTools }（customTools 非空表示请求已走降级路径，
+//       响应方向需要把 function_call 翻译回 custom_tool_call）
 // 失败：{ ok: false, status, text, error, headers }（错误体已读完，text 为空表示连接层失败）
 const sendUpstream = async ({ url, headers, body, provider, guard }) => {
   const known = knownRefusedFields(provider);
   let payload = stripFields(body, known);
   let sendHeaders = stripHeaderFields(headers, known);
+  let customAdapted = false;
+  let customTools = null;
+  let pendingRememberCustomFallback = false;
+  if (needsCustomToolAdaptation(payload) && providerNeedsCustomToolFallback(provider)) {
+    const adapted = downgradeCustomToolsRequest(payload);
+    if (adapted) {
+      payload = adapted.body;
+      customTools = adapted.names;
+      customAdapted = true;
+    }
+  }
   let last = null;
   for (let attempt = 0; attempt < REQUEST_ATTEMPTS; attempt++) {
     if (attempt > 0) {
@@ -964,7 +989,10 @@ const sendUpstream = async ({ url, headers, body, provider, guard }) => {
       continue;
     }
     const status = upstreamRes.statusCode || 502;
-    if (status < 400) return { ok: true, upstreamRes, body: payload };
+    if (status < 400) {
+      if (pendingRememberCustomFallback) rememberCustomToolFallback(provider);
+      return { ok: true, upstreamRes, body: payload, customTools: customAdapted ? customTools : null };
+    }
     const text = await collectBody(upstreamRes);
     const message = extractUpstreamErrorMessage(text, status);
     const dropped = [...refusedOptionalFields(status, message), ...refusedBetaHeader(status, message)];
@@ -975,6 +1003,17 @@ const sendUpstream = async ({ url, headers, body, provider, guard }) => {
         payload = nextBody;
         sendHeaders = nextHeaders;
         rememberRefusedFields(provider, dropped);
+        last = { error: message, wait: 0, immediate: true };
+        continue;
+      }
+    }
+    if ((status === 400 || status === 422) && !customAdapted && needsCustomToolAdaptation(payload)) {
+      const adapted = downgradeCustomToolsRequest(payload);
+      if (adapted) {
+        payload = adapted.body;
+        customTools = adapted.names;
+        customAdapted = true;
+        pendingRememberCustomFallback = true;
         last = { error: message, wait: 0, immediate: true };
         continue;
       }
@@ -1172,7 +1211,9 @@ const handleRequest = async (req, res) => {
       const headers = buildUpstreamHeaders(provider, req.headers);
 
       if (isPassthrough) {
-        // 同协议直通：仅重写 model，原样转发（保留图片、cache_control 等全部字段）
+        // 同协议直通：仅重写 model，原样转发（保留图片、cache_control 等全部字段）；
+        // 若上游拒收 Codex 的 custom tool，sendUpstream 会降级重试并返回 customTools，
+        // 这时响应方向需要把 function_call 翻译回 custom_tool_call。
         const up = await sendUpstream({ url, headers, body: { ...body, model: model.id }, provider, guard });
         if (!up.ok) {
           return {
@@ -1186,6 +1227,7 @@ const handleRequest = async (req, res) => {
           };
         }
         const upstreamRes = up.upstreamRes;
+        const customTools = up.customTools || null;
         if (wantsStream) {
           // 客户端在等待上游的这段时间里已经断开：直接释放上游，别往销毁的 socket 写
           if (!canWrite(res)) {
@@ -1213,8 +1255,13 @@ const handleRequest = async (req, res) => {
           if (liveLog) liveLog.usage = usage; // 与旁路扫描共用同一对象 → 流式期间 token 数可见地累加
           let pending = "";
           let clientGone = false;
-          // 映射模式：按行改写 SSE 里的 model（其余字节原样），改写器内部缓冲半行
-          const sse = displayModel ? createSseModelRewriter(displayModel) : null;
+          // 映射模式：按行改写 SSE 里的 model（其余字节原样），改写器内部缓冲半行；
+          // 降级 custom tool 时还需要翻译 function_call → custom_tool_call，由专用改写器同时处理两项。
+          const sse = customTools
+            ? createResponsesToolSseRewriter({ customToolNames: customTools, displayModel })
+            : displayModel
+              ? createSseModelRewriter(displayModel)
+              : null;
           // 上游分片可能切在多字节字符中间：直接 chunk.toString() 会把中文 / emoji 变成 U+FFFD。
           // 以前这里只是旁路扫描（错一个字符不影响转发），现在改写路径要自己写出去，必须用
           // StringDecoder 把不完整的字节留到下一片拼回去。
@@ -1317,8 +1364,14 @@ const handleRequest = async (req, res) => {
         });
         if (canWrite(res)) {
           res.writeHead(status, { "content-type": upstreamRes.headers["content-type"] || "application/json; charset=utf-8" });
-          // 成功响应把 model 换成映射名（失败体不动：错误体里的模型名是上游的真实信息，方便排查）
-          res.end(status < 400 ? rewriteJsonModel(text, displayModel) : text);
+          // 成功响应把 model 换成映射名（失败体不动：错误体里的模型名是上游的真实信息，方便排查）；
+          // 降级 custom tool 时成功响应还要把 function_call 翻译回 custom_tool_call。
+          const outText = status < 400
+            ? customTools
+              ? rewriteResponsesJson(text, customTools, displayModel)
+              : rewriteJsonModel(text, displayModel)
+            : text;
+          res.end(outText);
         }
         return { done: true, status };
       }
@@ -1476,8 +1529,9 @@ const listenGatewayOnce = (config) => new Promise((resolve, reject) => {
     serverState.port = config.port;
     serverState.startedAt = Date.now();
     upstreamsStopping = false;
-    // 新一次网关运行：failover 记住的成功模型与 round-robin 游标都从头开始
+    // 新一次网关运行：failover 记住的成功模型、round-robin 游标与上游能力记录都从头开始
     resetMappingStrategyState();
+    resetCustomToolFallbacks();
     // 新一次运行：请求日志与本次统计从零开始（历史统计不重置）
     serverState.logs = [];
     serverState.stats = emptyStats();
@@ -1525,6 +1579,7 @@ const stopAutoRoute = () => {
   serverState.activeStreams = 0;
   outputRateMeter.reset();
   resetMappingStrategyState();
+  resetCustomToolFallbacks();
   // 停止前把尚未落库的历史统计写掉，避免关网关/退出时丢最后几条
   try { flushHistory(); } catch (e) { console.error("[autoroute] 停止时保存历史统计失败:", e.message || e); }
   return new Promise((resolve) => {
