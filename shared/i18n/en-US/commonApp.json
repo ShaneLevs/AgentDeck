@@ -460,7 +460,8 @@
         "timeout": "Timed out — retry later",
         "scan_failed": "The background process reading the session failed — retry later",
         "rate_limited": "Too many requests — retry later",
-        "not_configured": "Not configured yet: enter a credential or sign in to the local client first"
+        "not_configured": "Not configured yet: enter a credential or sign in to the local client first",
+        "local_unavailable": "The local database is unavailable. Subscription credentials will not be saved to the sync database; check disk permissions and retry."
       },
       "scanFailedHint": "The browser scan did not finish this time (timeout or background process error). Click \"Read again\" to retry.",
       "keychainHint": "An encrypted session was found but the decryption key was not available: click Allow in the macOS keychain dialog, then click \"Read again\".",

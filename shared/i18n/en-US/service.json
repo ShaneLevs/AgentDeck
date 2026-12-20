@@ -195,7 +195,8 @@
       },
       "pickDirTitle": "Choose browser data folder",
       "pickDirConfirm": "Use this folder",
-      "remaining": "{window} {percent}% left"
+      "remaining": "{window} {percent}% left",
+      "localUnavailable": "The local database is unavailable. Subscription credentials will not be written to the uTools sync database; check disk permissions and retry."
     }
   }
 }

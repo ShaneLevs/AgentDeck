@@ -36,6 +36,8 @@ const core = require('./providers/core')
 const { ADAPTERS: EXTRA_ADAPTERS } = require('./providers')
 
 const DOC_PREFIX = 'agentdeck_subscriptions_'
+// 订阅凭证只存本地库（local-only），永不参与 uTools 同步；本地库不可用时暂停保存并提示用户
+const ERR_LOCAL_UNAVAILABLE = 'local_unavailable'
 
 // 每 5 分钟最多自动查一次（用户手动刷新不受限）：接口没有 ratelimit 头，但也没必要一直打
 const AUTO_REFRESH_MS = 5 * 60 * 1000
@@ -98,7 +100,7 @@ const setSubscriptionConsent = (enabled) => {
   const existing = db.get(docId)
   const doc = { _id: docId, data: { enabled: !!enabled, answered: true }, updatedAt: Date.now() }
   if (existing && existing._rev) doc._rev = existing._rev
-  db.put(doc)
+  putLocalOnly(doc)
   return getSubscriptionConsent()
 }
 
@@ -799,6 +801,27 @@ const getProviders = () =>
 
 const docId = () => `${DOC_PREFIX}${db.getNativeId()}`
 
+// 订阅记录只写入本地库；本地库不可用时转成明确的 local_unavailable 错误，
+// 由 UI 提示用户，绝不把凭证写进 uTools 同步库。
+const putLocalOnly = (doc) => {
+  let res
+  try {
+    res = db.put(doc)
+  } catch (e) {
+    if (db.isLocalUnavailable(e)) {
+      throw makeError(ERR_LOCAL_UNAVAILABLE, t('service.subscription.localUnavailable'))
+    }
+    throw e
+  }
+  if (res?.error) {
+    if (res.name === db.LOCAL_UNAVAILABLE_CODE) {
+      throw makeError(ERR_LOCAL_UNAVAILABLE, t('service.subscription.localUnavailable'))
+    }
+    throw new Error(res.message || res.error)
+  }
+  return res
+}
+
 // 文档里有两部分：items 是订阅本身，dismissed 是「自动关联但被用户删掉」的键
 // （provider::通用供应商名）。没有 dismissed 的话，删掉的自动条目下次读列表就会复活。
 const readDocState = () => {
@@ -821,8 +844,7 @@ const writeDocState = ({ items, dismissed }) => {
   const doc = { _id: id, nativeId: db.getNativeId(), items, dismissed, updatedAt: Date.now() }
   const existing = db.get(id)
   if (existing) doc._rev = existing._rev
-  const res = db.put(doc)
-  if (res?.error) throw new Error(res.message || res.error)
+  putLocalOnly(doc)
   return items
 }
 

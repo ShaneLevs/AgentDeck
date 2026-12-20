@@ -382,6 +382,8 @@ const buildStats = () => {
 const cacheDocId = () => `agentdeck_dsh_usage_cache_${db.getNativeId()}`
 
 const getCache = () => {
+  // 缓存只允许本地库；本地库不可用时直接按未命中处理（不向同步库读旧缓存）
+  if (!db.canWriteLocalOnly()) return null
   try {
     const doc = db.get(cacheDocId())
     return doc && doc.stats ? doc : null
@@ -391,6 +393,9 @@ const getCache = () => {
 }
 
 const saveCache = (signature, stats) => {
+  // 缓存可从会话日志重新生成，属于本地专属数据：本地库不可用时跳过写入，
+  // 绝不回退到 uTools 同步库。
+  if (!db.canWriteLocalOnly()) return
   try {
     const docId = cacheDocId()
     const doc = { _id: docId, signature, stats, updatedAt: Date.now() }

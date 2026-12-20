@@ -185,6 +185,7 @@ const getOverriddenEnv = () => {
 
 // ==================== Claude 热力图历史 ====================
 const saveHeatmapHistory = (contributions) => {
+  if (!db.canWriteLocalOnly()) return
   try {
     const nativeId = getNativeId()
     const docId = `agentdeck_heatmap_${nativeId}`
@@ -204,6 +205,7 @@ const saveHeatmapHistory = (contributions) => {
 }
 
 const getHeatmapHistory = () => {
+  if (!db.canWriteLocalOnly()) return {}
   try {
     const docId = `agentdeck_heatmap_${getNativeId()}`
     const doc = db.get(docId)
@@ -221,6 +223,7 @@ const getHeatmapHistory = () => {
 //   refresh 按钮 → 强制跳过缓存
 
 const saveUsageCache = (signature, stats) => {
+  if (!db.canWriteLocalOnly()) return
   try {
     const nativeId = getNativeId()
     const docId = `agentdeck_usage_cache_${nativeId}`
@@ -244,6 +247,7 @@ const saveUsageCache = (signature, stats) => {
 }
 
 const getUsageCache = () => {
+  if (!db.canWriteLocalOnly()) return null
   try {
     const docId = `agentdeck_usage_cache_${getNativeId()}`
     const doc = db.get(docId)

@@ -92,16 +92,20 @@ const ensureWorker = () => {
   return w;
 };
 
-// 把 worker 写队列重放到真实 uTools DB（保留 _rev 防覆盖冲突）
+// 把 worker 写队列重放到真实本地 DB（保留 _rev 防覆盖冲突）。
+// worker 产生的都是统计历史 / 热力图 / 用量缓存等本地专属文档；本地库不可用时
+// 必须整类跳过，绝不能在重放阶段把缓存写进 uTools 同步库。
 const replayWrites = (docs) => {
   for (const doc of docs) {
     if (!doc || !doc._id) continue;
+    if (db.isLocalOnlyDoc(doc._id) && !db.canWriteLocalOnly()) continue;
     try {
       const existing = db.get(doc._id);
       const payload = { ...doc };
       if (existing && existing._rev) payload._rev = existing._rev;
       db.put(payload);
     } catch (e) {
+      if (db.isLocalUnavailable(e)) continue;
       console.error("[usage-async] 落库重放失败:", doc._id, e);
     }
   }

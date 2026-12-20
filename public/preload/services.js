@@ -21,7 +21,10 @@ try {
     console.error("[local-db] 文档文件名归一失败", e);
   }
   if (typeof window !== "undefined") {
-    window.agentdeckDb = require("./services/renderer-db").createRendererDb(localDb.db);
+    // 渲染层 DB 也走 db.js 的存储策略分流：本地专属文档永远不落到 utools.db
+    window.agentdeckDb = require("./services/renderer-db").createRendererDb(
+      require("./services/db").rendererBackend,
+    );
   }
   // uTools 旧宿主 DB → 共享库（桌面 sidecar 会按 __AGENTDECK_DESKTOP__ 跳过）
   var utoolsImportResult = require("./services/db-import").importUtoolsData();
@@ -32,10 +35,12 @@ try {
     console.error("[db-import] 云端旧前缀文档导入失败", e);
   }
 } catch (error) {
-  console.error("[local-db] 初始化失败，回退到 uTools DB:", error);
+  console.error("[local-db] 初始化失败，本地专属数据（订阅凭证、用量统计/缓存等）暂停写入，仅同步配置可回退到 uTools DB:", error);
   globalThis.__AGENTDECK_USE_LOCAL_DB__ = false;
-  if (typeof window !== "undefined" && window.utools) {
-    window.agentdeckDb = require("./services/renderer-db").createRendererDb(window.utools.db);
+  if (typeof window !== "undefined") {
+    window.agentdeckDb = require("./services/renderer-db").createRendererDb(
+      require("./services/db").rendererBackend,
+    );
   }
 }
 

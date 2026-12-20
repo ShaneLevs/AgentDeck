@@ -181,7 +181,11 @@ const removeItem = (item) => {
     items.value = window.services.deleteSubscription(item.id) || [];
     MessagePlugin.success(t("commonApp.subscription.deletedToast"));
   } catch (e) {
-    MessagePlugin.error(t("common.deleteFailed"));
+    MessagePlugin.error(
+      e?.code === "local_unavailable"
+        ? t("commonApp.subscription.error.local_unavailable")
+        : t("common.deleteFailed"),
+    );
   }
 };
 

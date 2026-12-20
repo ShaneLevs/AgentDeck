@@ -194,6 +194,8 @@ const mergeUsageDays = (storedDays = {}, incomingDays = {}) => {
 // 源文件里已经消失的日期和模型不会被一次「重新统计」覆盖掉。
 // 全零结果仍然跳过写入：OpenCode/Pi 读取失败兜底会返回空统计，避免误清历史数据。
 const saveAgentUsage = (agent, contributions) => {
+  // 用量落库属于本地专属数据：本地库不可用时跳过，不回退到同步库
+  if (!db.canWriteLocalOnly()) return false
   try {
     const docId = agentUsageDocId(agent)
     const days = {}
@@ -240,6 +242,7 @@ const saveAgentUsage = (agent, contributions) => {
 
 // 读单个 agent 的落库聚合（DSH 统计页把它当历史档，合并进当天统计）
 const readAgentUsage = (agent) => {
+  if (!db.canWriteLocalOnly()) return {}
   try {
     const doc = db.get(agentUsageDocId(agent))
     return doc?.days || {}
@@ -275,44 +278,46 @@ const mergeAgentUsageContributions = (agent, contributions = []) => {
 const readAllAgentUsage = () => {
   const agents = []
   const dayMap = new Map()
-  for (const agent of AGENT_USAGE_IDS) {
-    try {
-      const doc = db.get(agentUsageDocId(agent))
-      if (!doc?.days) continue
-      const dayCount = Object.keys(doc.days).length
-      if (dayCount === 0) continue
-      agents.push({ agent, updatedAt: doc.updatedAt || 0, dayCount })
-      for (const [date, d] of Object.entries(doc.days)) {
-        let day = dayMap.get(date)
-        if (!day) {
-          day = { date, tokens: 0, inputTokens: 0, outputTokens: 0, models: {}, agentModels: {} }
-          dayMap.set(date, day)
-        }
-        day.tokens += d.tokens || 0
-        // 落库档的 day.inputTokens 语义随 agent 不同（pi / minimax 历史上存过未缓存输入），
-        // 这里不累加它，循环结束后统一按「含缓存输入 = 总量 - 输出」反推（见下方）。
-        day.outputTokens += d.outputTokens || 0
-        // 每个 agent 每天只出现一次，直接赋值（不用累加）
-        day.agentModels[agent] = {
-          tokens: d.tokens || 0,
-          inputTokens: d.inputTokens || 0,
-          outputTokens: d.outputTokens || 0,
-          models: d.models || {},
-        }
-        for (const [model, m] of Object.entries(d.models || {})) {
-          let mm = day.models[model]
-          if (!mm) {
-            mm = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0 }
-            day.models[model] = mm
+  if (db.canWriteLocalOnly()) {
+    for (const agent of AGENT_USAGE_IDS) {
+      try {
+        const doc = db.get(agentUsageDocId(agent))
+        if (!doc?.days) continue
+        const dayCount = Object.keys(doc.days).length
+        if (dayCount === 0) continue
+        agents.push({ agent, updatedAt: doc.updatedAt || 0, dayCount })
+        for (const [date, d] of Object.entries(doc.days)) {
+          let day = dayMap.get(date)
+          if (!day) {
+            day = { date, tokens: 0, inputTokens: 0, outputTokens: 0, models: {}, agentModels: {} }
+            dayMap.set(date, day)
           }
-          mm.inputTokens += m.inputTokens || 0
-          mm.outputTokens += m.outputTokens || 0
-          mm.cacheReadTokens += m.cacheReadTokens || 0
-          mm.cacheCreationTokens += m.cacheCreationTokens || 0
+          day.tokens += d.tokens || 0
+          // 落库档的 day.inputTokens 语义随 agent 不同（pi / minimax 历史上存过未缓存输入），
+          // 这里不累加它，循环结束后统一按「含缓存输入 = 总量 - 输出」反推（见下方）。
+          day.outputTokens += d.outputTokens || 0
+          // 每个 agent 每天只出现一次，直接赋值（不用累加）
+          day.agentModels[agent] = {
+            tokens: d.tokens || 0,
+            inputTokens: d.inputTokens || 0,
+            outputTokens: d.outputTokens || 0,
+            models: d.models || {},
+          }
+          for (const [model, m] of Object.entries(d.models || {})) {
+            let mm = day.models[model]
+            if (!mm) {
+              mm = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0 }
+              day.models[model] = mm
+            }
+            mm.inputTokens += m.inputTokens || 0
+            mm.outputTokens += m.outputTokens || 0
+            mm.cacheReadTokens += m.cacheReadTokens || 0
+            mm.cacheCreationTokens += m.cacheCreationTokens || 0
+          }
         }
+      } catch (error) {
+        console.error('[agent usage] 读库失败:', agent, error)
       }
-    } catch (error) {
-      console.error('[agent usage] 读库失败:', agent, error)
     }
   }
 
@@ -368,6 +373,7 @@ const readAllAgentUsage = () => {
 // 快速路径（统计页进页面先用）：纯读落库历史重建统计，不解析源文件（JSONL/SQLite/日志）；
 // 无历史返回 null。返回形状与 UsagePage fetcher 契约一致。
 const readAgentUsageFromHistory = (agent) => {
+  if (!db.canWriteLocalOnly()) return null
   try {
     const doc = db.get(agentUsageDocId(agent))
     const days = doc?.days || {}

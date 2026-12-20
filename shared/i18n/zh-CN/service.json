@@ -195,7 +195,8 @@
       },
       "pickDirTitle": "选择浏览器数据目录",
       "pickDirConfirm": "使用此目录",
-      "remaining": "{window}剩余 {percent}%"
+      "remaining": "{window}剩余 {percent}%",
+      "localUnavailable": "本地数据库不可用，订阅凭证不会保存到 uTools 同步库；请检查磁盘权限后重试"
     }
   }
 }
