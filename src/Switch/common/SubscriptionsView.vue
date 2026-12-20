@@ -220,6 +220,20 @@ const providerCredentialPlaceholder = computed(() =>
     ? t(currentProvider.value.credentialPlaceholderKey)
     : t("commonApp.subscription.apiKeyPlaceholder"),
 );
+// 主凭证的说明文案：个别站点（Wylon 的登录态）需要比通用 API Key 更具体的指引
+const providerCredentialHint = computed(() => {
+  const key = currentProvider.value?.credentialHintKey;
+  if (key) {
+    const text = t(key);
+    if (text && text !== key) return text;
+  }
+  return t("commonApp.subscription.apiKeyHint");
+});
+// 主凭证在浏览器 localStorage 里（Wylon 的 neo-dashboard-auth-session）：可一键读取
+const canReadCredentialFromBrowser = computed(
+  () => !!currentProvider.value?.discoverableCredential,
+);
+const credentialReading = ref(false);
 // 编辑的是一条「通用配置自动关联」的订阅：Key 不在本机订阅档里，而在通用供应商主数据里
 const editFromCommon = computed(() => editTarget.value?.commonProvider || "");
 const effectiveApiKey = computed(() => (form.value.apiKey || "").trim());
@@ -304,6 +318,7 @@ const openAdd = () => {
   capturedPlatform.value = "";
   capturedPlatformBrowser.value = "";
   platformState.value = "idle";
+  credentialReading.value = false;
   dialogVisible.value = true;
   // 打开就自动试一次：Cookie 型大多数情况下浏览器还登着；API Key 型直接显示输入框
   readCookie();
@@ -332,7 +347,12 @@ const openEdit = (item) => {
   capturedPlatform.value = "";
   capturedPlatformBrowser.value = "";
   platformState.value = item.hasPlatformToken ? "stored" : "idle";
+  credentialReading.value = false;
   dialogVisible.value = true;
+  // 凭证过期且该站在浏览器 localStorage 里（Wylon）：打开编辑弹窗就顺手读一次最新登录态
+  if (item.authKind === "apiKey" && item.cookieExpired && canReadCredentialFromBrowser.value) {
+    readCredentialFromBrowser();
+  }
 };
 
 /**
@@ -456,6 +476,42 @@ const readPlatformToken = async () => {
   }
 };
 
+const readCredentialFromBrowser = async () => {
+  if (!consentEnabled.value) {
+    openConsent();
+    return;
+  }
+  if (!canReadCredentialFromBrowser.value) return;
+  const seq = ++readSeq;
+  credentialReading.value = true;
+  try {
+    const res =
+      (await window.services.captureSubscriptionPlatformToken(form.value.provider, {
+        customDirs: formDirs.value,
+      })) || {};
+    if (seq !== readSeq) return;
+    if (res.found && res.token) {
+      form.value.apiKey = res.token;
+      MessagePlugin.success(
+        res.browser
+          ? t("commonApp.subscription.cookieFoundIn", { browser: res.browser })
+          : t("commonApp.subscription.cookieFound"),
+      );
+    } else if (res.error === "timeout" || res.error === "scan_failed") {
+      MessagePlugin.warning(t("commonApp.subscription.scanFailedHint"));
+    } else {
+      MessagePlugin.warning(t("commonApp.subscription.cookieNotFound"));
+    }
+  } catch (e) {
+    if (seq === readSeq) {
+      console.error("读取浏览器凭证失败:", e);
+      MessagePlugin.error(t("commonApp.subscription.error.scan_failed"));
+    }
+  } finally {
+    if (seq === readSeq) credentialReading.value = false;
+  }
+};
+
 // 用户手动改了输入框：不再声称「已从某浏览器读到」（提交时也不会记来源）
 watch(effectivePlatformToken, (val) => {
   if (platformState.value !== "found") return;
@@ -472,7 +528,20 @@ watch(
     const stored =
       editTarget.value && editTarget.value.provider === provider && editTarget.value.hasPlatformToken;
     platformState.value = stored ? "stored" : "idle";
+    credentialReading.value = false;
     if (dialogVisible.value && !stored && canReadPlatformToken.value) readPlatformToken();
+    // API Key 型但凭证在浏览器 localStorage（Wylon）：新建选到这个服务时自动读一次；
+    // 编辑时只有已过期的条目才去读，未过期仍沿用已保存凭证（避免无谓扫描）
+    const keepStored =
+      editTarget.value && editTarget.value.provider === provider && !editTarget.value.cookieExpired;
+    if (
+      dialogVisible.value &&
+      canReadCredentialFromBrowser.value &&
+      !effectiveApiKey.value &&
+      !keepStored
+    ) {
+      readCredentialFromBrowser();
+    }
   },
 );
 
@@ -523,9 +592,15 @@ const submit = async () => {
     openConsent();
     return;
   }
-  // API Key 型：新建必须粘 Key；编辑留空表示只改备注名，粘了才替换
+  // API Key 型：新建必须粘 Key（或交给自动发现 / 浏览器 localStorage 自动读取）；
+  // 编辑留空表示只改备注名，粘了才替换
   if (isApiKeyProvider.value || editTarget.value?.authKind === "apiKey") {
-    if (!editTarget.value && !effectiveApiKey.value) {
+    if (
+      !editTarget.value &&
+      !effectiveApiKey.value &&
+      !providerDiscoverable.value &&
+      !canReadCredentialFromBrowser.value
+    ) {
       MessagePlugin.warning(t("commonApp.subscription.apiKeyRequired"));
       return;
     }
@@ -658,10 +733,10 @@ const amountText = (w) => {
 };
 
 // 新建时保存按钮是否可用：Cookie 型要有登录态，API Key 型要有 Key
-// （平台登录态是可选字段，不参与判断；可自动发现凭证的服务不强制填 Key）
+// （平台登录态是可选字段，不参与判断；可自动发现凭证 / 可从浏览器 localStorage 读取的服务不强制填 Key）
 const canSave = computed(() =>
   isApiKeyProvider.value
-    ? !!effectiveApiKey.value || providerDiscoverable.value
+    ? !!effectiveApiKey.value || providerDiscoverable.value || canReadCredentialFromBrowser.value
     : !!effectiveCookie.value,
 );
 
@@ -1331,12 +1406,21 @@ onUnmounted(() => {
               :placeholder="providerCredentialPlaceholder"
             />
             <div class="subs-login-actions">
+              <Button
+                v-if="canReadCredentialFromBrowser"
+                size="small"
+                variant="outline"
+                :loading="credentialReading"
+                @click="readCredentialFromBrowser"
+              >
+                {{ t('commonApp.subscription.readFromBrowser') }}
+              </Button>
               <Button size="small" variant="outline" @click="openLogin">
                 <template #icon><LinkIcon /></template> {{ t('commonApp.subscription.openKeyPage') }}
               </Button>
             </div>
             <div class="subs-login-hint">
-              {{ editFromCommon ? t('commonApp.subscription.apiKeyTakeOver') : t('commonApp.subscription.apiKeyHint') }}
+              {{ editFromCommon ? t('commonApp.subscription.apiKeyTakeOver') : providerCredentialHint }}
             </div>
             <div v-if="providerDiscoverable" class="subs-login-hint">
               {{ t('commonApp.subscription.discoverHint') }}

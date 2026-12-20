@@ -361,8 +361,8 @@
       "privacyOpen": "Privacy",
       "privacyTitle": "Subscription usage and privacy",
       "privacyIntro": "When subscription usage is enabled, the plugin will:",
-      "privacyScope": "Read the local cookie databases of browsers (Chromium-based apps such as Chrome, Edge, Brave, ego lite and Quark, plus Firefox and Safari). On macOS it decrypts the corresponding \"Safe Storage\" key through the system Keychain. Only the host and cookie names declared by the subscription adapter are queried, and only the matching session cookie is decrypted; no other cookies are read. OpenCode Go / Command Code do not use browser cookies; only the API keys you paste are used.",
-      "privacyDestination": "Cookies and API keys are stored locally with AES-256-CBC encryption; the machine-local key file is not included in uTools sync. They are sent only to the official domains of the subscription services (open-design.ai / amr-api.open-design.ai, opencode.ai, api.commandcode.ai). They are never uploaded to AgentDeck servers or shared with any model provider.",
+      "privacyScope": "Read the local cookie databases of browsers (Chromium-based apps such as Chrome, Edge, Brave, ego lite and Quark, plus Firefox and Safari). On macOS it decrypts the corresponding \"Safe Storage\" key through the system Keychain. Only the host and cookie names declared by the subscription adapter are queried, and only the matching session cookie is decrypted; no other cookies are read. Some services keep their session in browser localStorage (such as DeepSeek's userToken and Wylon's neo-dashboard-auth-session); only the declared key for that site is read. OpenCode Go / Command Code do not use browser cookies; only the API keys you paste are used.",
+      "privacyDestination": "Cookies and API keys are stored locally with AES-256-CBC encryption; the machine-local key file is not included in uTools sync. They are sent only to the official domains of the subscription services (open-design.ai / amr-api.open-design.ai, opencode.ai, api.commandcode.ai, dashboard.wylon.cn, etc.). They are never uploaded to AgentDeck servers or shared with any model provider.",
       "privacyDisable": "You can disable this feature at any time under Settings → General → Subscription usage; once disabled, browser cookies are no longer read and subscription usage is no longer refreshed.",
       "privacyAccept": "Agree and enable",
       "privacyLater": "Not now",
@@ -395,6 +395,7 @@
       "cookieStored": "Using the saved sign-in · click Read cookie to replace it",
       "cookieNotFound": "No session found",
       "readCookie": "Read again",
+      "readFromBrowser": "Read from local browser",
       "openLogin": "Open sign-in page",
       "loginHint": "The plugin scans local browser sessions — Chromium apps (Chrome, Edge, Brave, ego lite, Quark, …), Firefox and Safari — and auto-discovers apps outside that list. On macOS the first read asks for keychain access: choose Allow. If it still fails, click \"Choose folder\" to point at a browser profile folder directly.",
       "cookieManual": "Session pasted manually (used when saving)",
@@ -533,7 +534,10 @@
         "billingMode": "Billing mode",
         "oasisToken": "Oasis-Token",
         "oasisTokenPlaceholder": "Paste the Oasis-Token from a platform.stepfun.com request header",
-        "alibabaVariant": "Console variant"
+        "alibabaVariant": "Console variant",
+        "wylonSession": "Wylon session",
+        "wylonSessionPlaceholder": "Paste the neo-dashboard-auth-session value from dashboard.wylon.cn localStorage",
+        "wylonSessionHint": "After signing in at dashboard.wylon.cn, click \"Read from local browser\"; or open F12 → Application → Local Storage → https://dashboard.wylon.cn and copy the whole neo-dashboard-auth-session value. It stays on this machine and is only used to read plan usage."
       }
     }
   }

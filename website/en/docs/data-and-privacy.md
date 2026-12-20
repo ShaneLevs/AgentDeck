@@ -49,6 +49,10 @@ On macOS, decryption needs the Safe Storage key from the system Keychain and pro
 
 Only the hosts and cookie names the service declares are queried; only the matching cookies are decrypted. No other site's cookies are read. Alibaba Cloud Bailian Token Plan is not auto-scanned: its console cookie carries several names and personal plans read quota from a different host, so you paste the complete Cookie header in the edit dialog yourself.
 
+### Browser localStorage
+
+Some services keep their session in browser localStorage rather than a cookie: DeepSeek's platform session (`userToken` on `platform.deepseek.com`) and Wylon's console session (`neo-dashboard-auth-session` on `dashboard.wylon.cn`). Reading them parses Chromium's LevelDB files and, as with cookies, only looks up the origin and key each service declares — no other keys are read.
+
 ### API keys
 
 OpenCode Go and Command Code use only the key you paste. Their browser sessions and their CLI config files are never read.
@@ -62,6 +66,7 @@ Credentials are sent only to each service's official domain:
 | Open Design | `open-design.ai`, `amr-api.open-design.ai` |
 | OpenCode Go | `opencode.ai` |
 | Command Code | `api.commandcode.ai` |
+| Wylon | `dashboard.wylon.cn` |
 
 Never to an AgentDeck server, and never to a model provider. Auto-linked providers record only the provider name and read the current key from Shared config on every refresh; the credential is not copied.
 

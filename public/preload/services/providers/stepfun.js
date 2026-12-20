@@ -240,24 +240,28 @@ module.exports = {
     if (!token) throw ctx.makeError(ctx.ERR_UNAUTHORIZED, 'oasis token required')
 
     let parsed
-    let effective = token
+    let refreshed = null
     try {
       parsed = await fetchWindows(ctx, token)
     } catch (e) {
       if (!e.stepfunAuth) throw e
       const renewed = await refreshToken(ctx, token)
       if (!renewed) throw ctx.makeError(ctx.ERR_UNAUTHORIZED, 'stepfun token expired')
-      effective = renewed
-      parsed = await fetchWindows(ctx, renewed)
+      refreshed = renewed
+      parsed = await fetchWindows(ctx, refreshed)
     }
 
-    const plan = await fetchPlanName(ctx, effective)
-    return {
+    const plan = await fetchPlanName(ctx, refreshed || token)
+    const result = {
       account: { name: '', email: '' },
       plan,
       status: parsed.windows.length ? '' : 'unavailable',
       windows: parsed.windows,
     }
+    // refresh 接口会给出新的 access / refresh 半段：交给 subscriptions.js 加密回写，
+    // 下次直接带新 token，不必每次都用旧 access 再换一次
+    if (refreshed) result.renewedCredential = refreshed
+    return result
   },
 
   // 供单测直接调用的纯函数

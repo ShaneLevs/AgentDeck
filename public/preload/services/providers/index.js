@@ -63,6 +63,7 @@ const ADAPTERS = [
   require('./volcengine'),
   require('./stepfun'),
   require('./alibaba'),
+  require('./wylon'),
   require('./thirdparty'),
 ]
 

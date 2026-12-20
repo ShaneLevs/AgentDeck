@@ -75,6 +75,7 @@ GitHub 贡献墙风格的方格，每格代表一天的用量，颜色越深用�
 | Volcengine（火山方舟） | AK/SK（Coding Plan 额度） |
 | StepFun（阶跃星辰） | 浏览器 Cookie 里的 Oasis-Token（Coding Plan / Token Plan） |
 | Alibaba Cloud 百炼 Token Plan | 控制台 Cookie（团队 / 个人 × 国内 / 国际） |
+| Wylon（新云） | 控制台 localStorage 里的登录态 `neo-dashboard-auth-session`（可从本机浏览器读取，或粘贴整段 JSON / accessToken） |
 | 第三方 API | New API 账号 / Key，Sub2API，或自定义余额端点 |
 
 Cline、Kimi、Z.ai / GLM、GLM Team、MiniMax、Ollama Cloud、Volcengine、StepFun、Alibaba Cloud 百炼 Token Plan 与第三方 API 的额度读取参考了
@@ -90,6 +91,7 @@ Cline、Kimi、Z.ai / GLM、GLM Team、MiniMax、Ollama Cloud、Volcengine、Ste
 - 找不到时可以点「选择目录」，直接指定浏览器的用户数据目录。
 - 也可以手动粘贴 Cookie：在浏览器开发者工具的「应用 → Cookie」里复制值即可，只粘值也能识别。
 - DeepSeek 的「平台登录态」（今日/月度用量）也在浏览器里，但存的是 localStorage 而不是 Cookie：只要在 Chrome、Edge、Brave、Arc、ego lite 等 Chromium 系浏览器里登录过 platform.deepseek.com，编辑订阅时点「重新读取」就能直接读到。\n- Alibaba Cloud 百炼 Token Plan 不自动扫描：控制台 Cookie 是一整条包含多个名称的请求头，需要在开发者工具的「网络」面板里复制任一请求的完整 Cookie 头后粘贴；个人版要从额度请求里复制，不能只复制仪表盘页面的。
+- Wylon（新云）的登录态同样在浏览器 localStorage 里（键名 `neo-dashboard-auth-session`）：登录 dashboard.wylon.cn 后，选到 Wylon 时会自动读取，也可以点「从本机浏览器读取」或按 F12 → Application → Local Storage → https://dashboard.wylon.cn 复制整段值粘贴。适配器会在 accessToken 过期时自动用 refreshToken 换新并保存，不用每次重新获取；如果网页控制台先刷新过、旧 refreshToken 失效，刷新时会自动回读浏览器里最新登录态，不用手动点。StepFun 的 Oasis-Token 换新后也会自动保存。
 
 **API Key 型**直接粘贴 Key，刷新时请求服务商的官方用量接口。
 

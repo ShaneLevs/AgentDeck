@@ -49,6 +49,10 @@ macOS 上解密需要系统钥匙串里的 Safe Storage 密钥，第一次会弹
 
 只按订阅站点声明的主机名和 Cookie 名称查询，只解密命中的 Cookie，不读取其他网站的任何 Cookie。Alibaba Cloud 百炼 Token Plan 的控制台 Cookie 包含多个名称、且个人版来自另一台额度主机，所以不自动扫描，由你在编辑弹窗里手动粘贴完整 Cookie 头。
 
+### 浏览器 localStorage
+
+有些站点的登录态不在 Cookie 里，而在浏览器 localStorage 中：DeepSeek 的平台登录态（`platform.deepseek.com` 的 `userToken`）和 Wylon 的控制台登录态（`dashboard.wylon.cn` 的 `neo-dashboard-auth-session`）。读取需要解析 Chromium 的 LevelDB 文件，同样只按站点声明的 origin 和键名查找，不读取其他键。
+
 ### API Key
 
 OpenCode Go 与 Command Code 只使用你粘贴的 API Key，不读浏览器、也不读这两个 CLI 自己的配置文件。
@@ -62,6 +66,7 @@ OpenCode Go 与 Command Code 只使用你粘贴的 API Key，不读浏览器、�
 | Open Design | `open-design.ai`、`amr-api.open-design.ai` |
 | OpenCode Go | `opencode.ai` |
 | Command Code | `api.commandcode.ai` |
+| Wylon | `dashboard.wylon.cn` |
 
 不会发送到 AgentDeck 的服务器，也不会提供给任何模型供应商。通用配置的自动关联只记录供应商名称，每次刷新实时读取那里的 Key，不复制凭证。
 

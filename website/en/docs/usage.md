@@ -75,6 +75,7 @@ Session counts and token share per model. A single session can use several model
 | Volcengine | AK/SK (Coding Plan quota) |
 | StepFun | Oasis-Token from the browser cookie (Coding Plan / Token Plan) |
 | Alibaba Cloud Bailian Token Plan | Console cookie (Team / Personal × mainland / international) |
+| Wylon | Console session stored in localStorage (`neo-dashboard-auth-session`; readable from your browser, or paste the whole JSON / accessToken) |
 | Third-party APIs | New API account / key, Sub2API, or a custom balance endpoint |
 
 The Cline, Kimi, Z.ai / GLM, GLM Team, MiniMax, Ollama Cloud, Volcengine, StepFun, Alibaba Cloud Bailian Token Plan and third-party API quota readers reference [Javis603/token-monitor](https://github.com/Javis603/token-monitor) (MIT).
@@ -89,6 +90,7 @@ For **cookie** services, AgentDeck scans local browser logins:
 - If nothing is found, "Select directory" points at a browser profile directly.
 - You can also paste a cookie by hand from DevTools → Application → Cookies. Pasting the bare value works.
 - DeepSeek's "platform session" (today/monthly spend) also lives in the browser, but in localStorage rather than a cookie: if you have signed in to platform.deepseek.com in a Chromium-based browser (Chrome, Edge, Brave, Arc, ego lite, …), click "Read again" while editing the subscription and it is filled in for you.\n- Alibaba Cloud Bailian Token Plan is not auto-scanned: its console cookie is a full header with several names. Copy any request's complete Cookie header from DevTools → Network and paste it. Personal plans must copy the cookie from the quota request, not just the dashboard page.
+- Wylon's session also lives in browser localStorage (key `neo-dashboard-auth-session`): sign in at dashboard.wylon.cn and it is read automatically when you pick Wylon, or click "Read from local browser" / open F12 → Application → Local Storage → https://dashboard.wylon.cn and paste the whole value. The adapter refreshes the accessToken with its refreshToken automatically and saves the rotated credential, so there is no need to re-fetch it each time; if the web console refreshed first and the stored refreshToken became stale, the next refresh automatically re-reads the newest session from your browser. StepFun's renewed Oasis-Token is saved the same way.
 
 For **API key** services, paste the key; refreshes call the vendor's official usage endpoint.
 

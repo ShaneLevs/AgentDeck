@@ -731,6 +731,16 @@ for (const adapter of EXTRA_ADAPTERS) {
 
 // 新增适配器（来自 providers/）不定义 cookieHosts / platformToken，走统一的 ctx 调用
 const isExtraAdapter = (adapter) => !!adapter && !LEGACY_ADAPTERS[adapter.id]
+// API Key 型新增适配器的主凭证在浏览器 localStorage 里（如 Wylon 的控制台登录态）：
+// 可异步扫描本机浏览器读取，并在刷新失败 / 缺失时自动回读最新登录态
+const adapterHasLocalStorageCredential = (adapter) =>
+  isExtraAdapter(adapter) &&
+  (adapter.authKind || AUTH_COOKIE) === AUTH_API_KEY &&
+  !adapter.platformToken &&
+  Array.isArray(adapter.localStorageOrigins) &&
+  adapter.localStorageOrigins.length > 0 &&
+  Array.isArray(adapter.localStorageKeys) &&
+  adapter.localStorageKeys.length > 0
 
 const getAdapter = (provider) => ADAPTERS[provider] || null
 
@@ -763,6 +773,8 @@ const getProviders = () =>
       Array.isArray(a.localStorageKeys) &&
       a.localStorageKeys.length
     ),
+    // 主凭证能否从本机浏览器 localStorage 直接读（如 Wylon 的控制台登录态）
+    discoverableCredential: adapterHasLocalStorageCredential(a),
     extraFields: Array.isArray(a.extraFields)
       ? a.extraFields.map((f) => ({
           key: f.key,
@@ -780,6 +792,7 @@ const getProviders = () =>
     // 主凭证输入框的文案（例如 Volcengine 填的是 AccessKey ID，不是 API Key）
     credentialLabelKey: a.credentialLabelKey || '',
     credentialPlaceholderKey: a.credentialPlaceholderKey || '',
+    credentialHintKey: a.credentialHintKey || '',
   }))
 
 // ==================== 存储 ====================
@@ -1253,29 +1266,103 @@ const encryptExtraInput = (extraPlain, adapter) => {
   return out
 }
 
+// 适配器可选返回 renewedCredential（例如 Wylon 每次刷新会轮换 refreshToken）：
+// 单独取出交给调用方加密回写，绝不能混进公开快照。
+const splitAdapterSnapshot = (raw) => {
+  let snapshot = Array.isArray(raw) ? raw[0] || {} : raw
+  if (!snapshot || typeof snapshot !== 'object') snapshot = {}
+  let renewedCredential = ''
+  if (typeof snapshot.renewedCredential === 'string') {
+    renewedCredential = snapshot.renewedCredential.trim()
+    snapshot = { ...snapshot }
+    delete snapshot.renewedCredential
+  }
+  return { snapshot, renewedCredential }
+}
+
+// 把适配器凭证刷新的结果写回条目：API Key 型存 credential，Cookie 型存 cookie。
+// 通用配置自动关联的条目 Key 每次回通用读取，不在这里复制一份。
+const applyRenewedCredential = (item, renewedCredential) => {
+  if (!renewedCredential || item.credentialSource === SOURCE_COMMON) return item
+  const adapter = getAdapter(item.provider)
+  if (adapter && (adapter.authKind || AUTH_COOKIE) === AUTH_API_KEY) {
+    item.credential = crypto.encrypt(renewedCredential)
+  } else {
+    item.cookie = crypto.encrypt(renewedCredential)
+  }
+  return item
+}
+
 const refreshOne = async (item) => {
   const adapter = getAdapter(item.provider)
   if (!adapter) throw makeError(ERR_EMPTY, `unknown provider: ${item.provider}`)
   // 新增适配器：credential = 主凭证字符串（API Key / Cookie），extra = extraFields 值
   if (isExtraAdapter(adapter)) {
     const extra = extraOf(item, adapter)
-    let credential
+    const canAutoRead =
+      adapterHasLocalStorageCredential(adapter) && item.credentialSource !== SOURCE_COMMON
+    const readBrowserCredential = async () => {
+      if (!canAutoRead) return ''
+      const captured = await captureLocalStorageCredential(item.provider, {
+        customDirs: normalizeDirs(item.cookieDirs),
+        fresh: true,
+      })
+      return captured ? captured.token : ''
+    }
     if (adapter.authKind === AUTH_API_KEY) {
-      credential =
+      const baseCredential =
         item.credentialSource === SOURCE_COMMON ? commonProviderKeyOf(item.commonProvider) : secretOf(item)
-      if (!credential) {
+      if (!baseCredential) {
         // 可自动发现凭证（如本机 Cline 登录态）：没有手填凭证时试一次
         const discovered = typeof adapter.discover === 'function' ? safeDiscover(adapter, extra) : null
-        if (!discovered) throw makeError(ERR_NO_KEY, 'api key required')
-        const snapshot = await adapter.fetchUsage(discovered.credential, { ...discovered.extra, ...extra }, adapterCtx())
-        return Array.isArray(snapshot) ? snapshot : { ...snapshot, fetchedAt: Date.now() }
+        if (discovered) {
+          const { snapshot, renewedCredential } = splitAdapterSnapshot(
+            await adapter.fetchUsage(discovered.credential, { ...discovered.extra, ...extra }, adapterCtx()),
+          )
+          return { snapshot: { ...snapshot, fetchedAt: Date.now() }, renewedCredential }
+        }
+        // 主凭证在浏览器 localStorage（如 Wylon）：自动读一次，读到就直接用并回写
+        const captured = await readBrowserCredential()
+        if (!captured) throw makeError(ERR_NO_KEY, 'api key required')
+        const { snapshot, renewedCredential } = splitAdapterSnapshot(
+          await adapter.fetchUsage(captured, extra, adapterCtx()),
+        )
+        return {
+          snapshot: { ...snapshot, fetchedAt: Date.now() },
+          renewedCredential: renewedCredential || captured,
+        }
       }
-    } else {
-      credential = secretOf(item)
-      if (!credential) throw makeError(ERR_UNAUTHORIZED, 'no cookie')
+      try {
+        const { snapshot, renewedCredential } = splitAdapterSnapshot(
+          await adapter.fetchUsage(baseCredential, extra, adapterCtx()),
+        )
+        return { snapshot: { ...snapshot, fetchedAt: Date.now() }, renewedCredential }
+      } catch (e) {
+        // 存储的登录态失效时（refreshToken 被网页控制台轮换 / 过期），自动回读本机浏览器
+        // 里最新的登录态再试一次；读不到或还是同一份才把原错误抛给 UI。
+        if (!e || e.code !== ERR_UNAUTHORIZED || !canAutoRead) throw e
+        const captured = await readBrowserCredential()
+        if (!captured || captured === baseCredential) throw e
+        try {
+          const { snapshot, renewedCredential } = splitAdapterSnapshot(
+            await adapter.fetchUsage(captured, extra, adapterCtx()),
+          )
+          return {
+            snapshot: { ...snapshot, fetchedAt: Date.now() },
+            renewedCredential: renewedCredential || captured,
+          }
+        } catch (retryError) {
+          console.warn('[subscriptions] 回读浏览器登录态后仍失败:', retryError && retryError.message)
+          throw e
+        }
+      }
     }
-    const snapshot = await adapter.fetchUsage(credential, extra, adapterCtx())
-    return Array.isArray(snapshot) ? snapshot : { ...snapshot, fetchedAt: Date.now() }
+    const credential = secretOf(item)
+    if (!credential) throw makeError(ERR_UNAUTHORIZED, 'no cookie')
+    const { snapshot, renewedCredential } = splitAdapterSnapshot(
+      await adapter.fetchUsage(credential, extra, adapterCtx()),
+    )
+    return { snapshot: { ...snapshot, fetchedAt: Date.now() }, renewedCredential }
   }
   let credential
   if (adapter.authKind === AUTH_API_KEY) {
@@ -1288,8 +1375,8 @@ const refreshOne = async (item) => {
     credential = cookieHeaderOf(item)
     if (!credential) throw makeError(ERR_UNAUTHORIZED, 'no cookie')
   }
-  const snapshot = await adapter.fetchUsage(credential)
-  return Array.isArray(snapshot) ? snapshot : { ...snapshot, fetchedAt: Date.now() }
+  const { snapshot, renewedCredential } = splitAdapterSnapshot(await adapter.fetchUsage(credential))
+  return { snapshot: { ...snapshot, fetchedAt: Date.now() }, renewedCredential }
 }
 
 /**
@@ -1304,16 +1391,19 @@ const refreshSubscription = async (id) => {
   if (index < 0) throw new Error('not found')
   const item = items[index]
   try {
-    const snapshot = await refreshOne(item)
-    items[index] = {
-      ...item,
-      snapshot,
-      workspaceId: snapshot.workspaceId || item.workspaceId || '',
-      lastError: '',
-      lastErrorAt: 0,
-      cookieExpired: false,
-      updatedAt: Date.now(),
-    }
+    const { snapshot, renewedCredential } = await refreshOne(item)
+    items[index] = applyRenewedCredential(
+      {
+        ...item,
+        snapshot,
+        workspaceId: snapshot.workspaceId || item.workspaceId || '',
+        lastError: '',
+        lastErrorAt: 0,
+        cookieExpired: false,
+        updatedAt: Date.now(),
+      },
+      renewedCredential,
+    )
     writeDoc(items)
     return publicItem(items[index])
   } catch (e) {
@@ -1559,7 +1649,9 @@ const captureCookie = async (provider, { customDirs = [], preferredBrowser = '' 
 }
 
 /**
- * 从本机浏览器读「平台登录态」（目前只有 DeepSeek 的 userToken）。
+ * 从本机浏览器读「平台登录态 / 控制台 localStorage 凭证」。
+ *   DeepSeek：platformToken 的 userToken（编辑弹窗的「平台登录态」）
+ *   Wylon  ：主凭证 neo-dashboard-auth-session（API Key 型但凭证在 localStorage）
  *
  * 与 captureCookie 的差别：这份凭证在 localStorage（LevelDB）里，不在 Cookie 里，
  * 因此不需要钥匙串授权，由 localstorage-worker 解 LevelDB 文件得到。命中后同样把
@@ -1568,24 +1660,28 @@ const captureCookie = async (provider, { customDirs = [], preferredBrowser = '' 
  *
  * 与 Cookie 的探测缓存/队列分开记（键带 `platform|` 前缀），互不影响。
  */
-const capturePlatformToken = async (provider, { customDirs = [], preferredBrowser = '' } = {}) => {
+const capturePlatformToken = async (
+  provider,
+  { customDirs = [], preferredBrowser = '', fresh = false } = {},
+) => {
   requireSubscriptionConsent()
   const adapter = getAdapter(provider)
   if (!adapter) return { found: false, error: 'unknown_provider' }
   const origins = Array.isArray(adapter.localStorageOrigins) ? adapter.localStorageOrigins : []
   const keys = Array.isArray(adapter.localStorageKeys) ? adapter.localStorageKeys : []
-  if (!adapter.platformToken || !origins.length || !keys.length) {
+  if (!origins.length || !keys.length) {
     return { found: false, error: 'no_local_storage' }
   }
   const dirs = Array.isArray(customDirs) ? customDirs : []
   const preferred = typeof preferredBrowser === 'string' ? preferredBrowser : ''
 
   const key = `platform|${captureCacheKeyOf(provider, dirs, preferred)}`
-  const cached = freshCaptureCache(key)
+  // fresh：刷新失败时主动回读最新登录态，不能拿 30 秒内的旧缓存（可能正是刚被平台轮换掉的凭证）
+  const cached = fresh ? null : freshCaptureCache(key)
   if (cached) return cached
 
   const runScan = async () => {
-    const after = freshCaptureCache(key)
+    const after = fresh ? null : freshCaptureCache(key)
     if (after) return after
     const raw = await runLocalStorageScan({
       origins,
@@ -1605,6 +1701,17 @@ const capturePlatformToken = async (provider, { customDirs = [], preferredBrowse
   if (result.found) captureCache.set(key, { at: Date.now(), result })
   else captureCache.delete(key)
   return result
+}
+
+// 自动回读用的薄包装：扫描异常只记日志并当作没读到，不让整条刷新链报错
+const captureLocalStorageCredential = async (provider, options) => {
+  try {
+    const result = await capturePlatformToken(provider, options)
+    return result && result.found && isNonEmptyString(result.token) ? result : null
+  } catch (e) {
+    console.warn('[subscriptions] 自动读取浏览器 localStorage 凭证失败:', e && e.message)
+    return null
+  }
 }
 
 /**
@@ -1692,33 +1799,56 @@ const addSubscription = async ({
 
   if (adapter.authKind === AUTH_API_KEY) {
     let key = String(apiKey || '').trim()
-    // 可自动发现凭证（如本机 Cline 登录态）：用户没填 Key 时试一次
+    // 可自动发现凭证（如本机 Cline 登录态 / Wylon 浏览器 localStorage）：
+    // 用户没填 Key 时试一次，读到直接保存
     let discovered = null
+    let browserCaptureError = ''
     const extraValues = isExtra ? normalizeExtraInput(extra, adapter) : null
     if (isExtra && !key && typeof adapter.discover === 'function') {
       discovered = safeDiscover(adapter, extraValues ? decryptExtraPlain(extraValues, adapter) : {})
       if (discovered) key = discovered.credential
     }
-    if (!key) throw makeError(ERR_NO_KEY, 'api key required')
+    if (isExtra && !key && adapterHasLocalStorageCredential(adapter)) {
+      const captured = await capturePlatformToken(provider, { fresh: true }).catch(() => null)
+      if (captured && captured.found && isNonEmptyString(captured.token)) {
+        key = captured.token
+        discovered = { credential: captured.token, extra: {}, source: captured.browser || '' }
+      } else if (
+        captured &&
+        captured.error &&
+        captured.error !== 'no_local_storage' &&
+        captured.error !== 'unknown_provider'
+      ) {
+        browserCaptureError = captured.error
+      }
+    }
+    if (!key) {
+      if (browserCaptureError) throw makeError(browserCaptureError, 'credential not found')
+      throw makeError(ERR_NO_KEY, 'api key required')
+    }
     // 平台登录态先归一化再加密：整段 JSON 存下来只会让平台回 40003
     const platformSecret = adapter.platformToken && !isBlankPlatformToken(platformToken)
       ? normalizePlatformToken(platformToken)
       : ''
     // 先查一次：Key 无效就不该存进去，避免列表里多一条永远失败的记录
     let snapshot
+    let renewedCredential = ''
     if (isExtra) {
       const extraPlain = { ...(discovered ? discovered.extra : {}), ...(extraValues ? decryptExtraPlain(extraValues, adapter) : {}) }
-      snapshot = await adapter.fetchUsage(key, extraPlain, adapterCtx())
-      if (Array.isArray(snapshot)) snapshot = snapshot[0] || {}
+      const split = splitAdapterSnapshot(await adapter.fetchUsage(key, extraPlain, adapterCtx()))
+      snapshot = split.snapshot
+      renewedCredential = split.renewedCredential
     } else {
       const credential = adapter.platformToken ? { key, platformToken: platformSecret } : key
-      snapshot = await adapter.fetchUsage(credential)
+      const split = splitAdapterSnapshot(await adapter.fetchUsage(credential))
+      snapshot = split.snapshot
+      renewedCredential = split.renewedCredential
     }
     const item = {
       id: newId(),
       provider,
       label: label || snapshot.account?.email || '',
-      credential: crypto.encrypt(key),
+      credential: crypto.encrypt(renewedCredential || key),
       credentialSource: discovered ? 'discovered' : 'manual',
       snapshot: { ...snapshot, fetchedAt: Date.now() },
       lastError: '',
@@ -1757,16 +1887,18 @@ const addSubscription = async ({
   if (!source) source = SOURCE_MANUAL
 
   // 先查一次：Cookie 无效就不该存进去，避免列表里多一条永远显示「未登录」的记录
-  const snapshot = isExtra
-    ? await adapter.fetchUsage(header, normalizeExtraInput(extra, adapter) ? decryptExtraPlain(normalizeExtraInput(extra, adapter), adapter) : {}, adapterCtx())
-    : await adapter.fetchUsage(header)
-  const snap = Array.isArray(snapshot) ? snapshot[0] || {} : snapshot
+  const split = splitAdapterSnapshot(
+    isExtra
+      ? await adapter.fetchUsage(header, normalizeExtraInput(extra, adapter) ? decryptExtraPlain(normalizeExtraInput(extra, adapter), adapter) : {}, adapterCtx())
+      : await adapter.fetchUsage(header),
+  )
+  const snap = split.snapshot
 
   const item = {
     id: newId(),
     provider,
     label: label || snap.account?.email || '',
-    cookie: crypto.encrypt(header),
+    cookie: crypto.encrypt(split.renewedCredential || header),
     cookieSource: source,
     cookieDirs: dirs,
     workspaceId: snap.workspaceId || '',
@@ -1829,9 +1961,9 @@ const updateSubscription = async ({
         item.credentialSource = 'manual'
         item.commonProvider = ''
       }
-      const snapshot = await extraAdapter.fetchUsage(credential, extraPlain, adapterCtx())
-      const snap = Array.isArray(snapshot) ? snapshot[0] || {} : snapshot
-      item.snapshot = { ...snap, fetchedAt: Date.now() }
+      const split = splitAdapterSnapshot(await extraAdapter.fetchUsage(credential, extraPlain, adapterCtx()))
+      item.snapshot = { ...split.snapshot, fetchedAt: Date.now() }
+      if (split.renewedCredential) applyRenewedCredential(item, split.renewedCredential)
     } else {
       const header = cookie ? normalizeCookieInput(cookie, extraAdapter) : secretOf(item)
       if (!header) throw makeError(ERR_UNAUTHORIZED, 'no cookie')
@@ -1839,9 +1971,9 @@ const updateSubscription = async ({
         item.cookie = crypto.encrypt(header)
         item.cookieSource = cookieSource || SOURCE_MANUAL
       }
-      const snapshot = await extraAdapter.fetchUsage(header, extraPlain, adapterCtx())
-      const snap = Array.isArray(snapshot) ? snapshot[0] || {} : snapshot
-      item.snapshot = { ...snap, fetchedAt: Date.now() }
+      const split = splitAdapterSnapshot(await extraAdapter.fetchUsage(header, extraPlain, adapterCtx()))
+      item.snapshot = { ...split.snapshot, fetchedAt: Date.now() }
+      if (split.renewedCredential) applyRenewedCredential(item, split.renewedCredential)
     }
     if (hasExtra) {
       const encrypted = encryptExtraInput(extraPlain, extraAdapter)

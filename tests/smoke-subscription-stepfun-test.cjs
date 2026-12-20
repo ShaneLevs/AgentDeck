@@ -110,6 +110,7 @@ const res = (body, status = 200) => ({ status, headers: {}, body, text: body ? J
     assert.strictEqual(result.windows[0].resetsAt, new Date(1767330000 * 1000).toISOString())
     assert.strictEqual(result.windows[1].percent, 40)
     assert.strictEqual(result.plan, 'Coding Pro')
+    assert.strictEqual(result.renewedCredential, undefined, '未刷新时不带 renewedCredential')
     assert.strictEqual(calls.length, 2)
     assert.strictEqual(calls[0].headers.Cookie, `Oasis-Token=${TOKEN}; Oasis-Webid=dev-abc`)
     assert.strictEqual(calls[0].headers['oasis-appid'], '10300')
@@ -148,6 +149,7 @@ const res = (body, status = 200) => ({ status, headers: {}, body, text: body ? J
     assert.strictEqual(result.windows.length, 2)
     assert.strictEqual(rateCalls, 2)
     const refreshed = `${newAccess}...${newRefresh}`
+    assert.strictEqual(result.renewedCredential, refreshed, '换新后的 token 应交给上层加密回写')
     assert.strictEqual(calls[1].url, REFRESH_URL)
     assert.ok(calls[2].headers.Cookie.includes(refreshed), '重试请求应带换新后的 token')
     assert.ok(calls[3].headers.Cookie.includes(refreshed), '套餐名请求应使用换新后的 token')

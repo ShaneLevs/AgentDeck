@@ -56,7 +56,7 @@ const providers = subs.getProviders()
 ok(providers.length >= 4, 'getProviders 至少暴露四个原有服务')
 const legacyIds = ['open-design', 'opencode-go', 'command-code', 'deepseek']
 ok(legacyIds.every((id) => providers.some((p) => p.id === id)), '原有四家都在清单里')
-const newIds = ['cline', 'kimi', 'zai', 'zai-team', 'minimax', 'ollama', 'volcengine', 'thirdparty']
+const newIds = ['cline', 'kimi', 'zai', 'zai-team', 'minimax', 'ollama', 'volcengine', 'stepfun', 'alibaba', 'wylon', 'thirdparty']
 ok(newIds.every((id) => providers.some((p) => p.id === id)), '新增站点都在清单里')
 const openDesignProvider = providers.find((p) => p.id === 'open-design')
 const opencodeGoProvider = providers.find((p) => p.id === 'opencode-go')

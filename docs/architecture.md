@@ -848,6 +848,20 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
     alibaba 是四种控制台变体（cn/intl × 团队/个人），凭证为完整控制台 Cookie 头（不自动扫描）；
     团队读 GetSubscriptionSummary（座位组续费日一致时才补重置时间），个人读
     tokenplan/personal/api/v2/usage，额度主机是 bailian-cs / bailian-singapore-cs 而非仪表盘主机。
+    wylon（新云）的登录态在 dashboard.wylon.cn 的 localStorage `neo-dashboard-auth-session`：
+    凭证可粘贴整段 JSON（accessToken / refreshToken / expiredAt）或只贴 accessToken；
+    GET /v1/plan-overview 的 credits.quotas[]（window_kind=MONTH 的 base_limit / balance /
+    expires_at）→ 月度 credits 窗口，GET /v1/me 可选补账号名；只在 accessToken 已过期或 401 时
+    用 refreshToken POST /v1/auth/tokens:refresh 换新（不提前抢，网页控制台会在到期前 60s 自己
+    刷新同一份一次性 refreshToken），返回 renewedCredential 由 subscriptions.js 加密回写。
+    适配器声明的 localStorageOrigins/Keys 复用 localStorage 采集通道：
+      - 新建留空 / 刷新时本机没存凭证：自动读一次并加密落库；
+      - 存储凭证刷新 401（被网页轮换或过期）：capturePlatformToken(fresh:true) 跳过 30s 缓存
+        回读浏览器最新值再试一次，成功即回写新凭证；读不到或不通过才抛 unauthorized。
+    适配器返回值新增可选 renewedCredential（stepfun 换新 access/refresh 后也返回）：
+    add / update / refresh 三条路径都先经 splitAdapterSnapshot 剥掉并回写加密凭证，
+    绝不混进 item.snapshot。UI 端「从本机浏览器读取」用同一个 capturePlatformToken，
+    新建选中 Wylon 时自动读一次、过期条目打开编辑时自动补读。
 
   deepseek（余额 + 按量计费）：与配额型是两种卡片形态，快照用 billing 区分（缺省 = 'quota'，
   老快照不受影响）。适配器 authKind='apiKey'，matchesBaseUrl 命中 api.deepseek.com（含

@@ -49,6 +49,8 @@ const indexPath = path.join(providersDir, 'index.js')
 const realIndex = fs.readFileSync(indexPath, 'utf8')
 const stub = `module.exports = { ADAPTERS: [{
   id: 'fake', label: 'Fake', authKind: 'apiKey', loginUrl: 'https://example.test',
+  localStorageOrigins: ['fake.local'],
+  localStorageKeys: ['session'],
   extraFields: [
     { key: 'region', labelKey: 'commonApp.subscription.field.region', type: 'select', secret: false, options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] },
     { key: 'secret2', labelKey: 'commonApp.subscription.field.webToken', type: 'password', secret: true }
@@ -56,7 +58,12 @@ const stub = `module.exports = { ADAPTERS: [{
   async fetchUsage(credential, extra, ctx) {
     if (!credential) throw ctx.makeError(ctx.ERR_NO_KEY, 'no key')
     global.__lastExtra = extra
-    return { account: { email: 'a@b.test' }, plan: 'P', windows: [ctx.window({ key: 'session', usedPercent: 10 })] }
+    global.__lastCred = credential
+    if (global.__rejectStored && credential === 'k-123') throw ctx.makeError(ctx.ERR_UNAUTHORIZED, 'expired')
+    const snapshot = { account: { email: 'a@b.test' }, plan: 'P', windows: [ctx.window({ key: 'session', usedPercent: 10 })] }
+    if (credential === 'old-cred') snapshot.renewedCredential = 'new-cred'
+    else if (credential === 'new-cred') snapshot.renewedCredential = 'new-cred-2'
+    return snapshot
   }
 }] }`
 fs.writeFileSync(indexPath, stub)
@@ -81,6 +88,7 @@ const subs = require('../public/preload/services/subscriptions')
   const providers = subs.getProviders()
   const fake = providers.find((p) => p.id === 'fake')
   ok(!!fake, '暴露新增适配器')
+  ok(fake.discoverableCredential === true, '声明可从浏览器 localStorage 读取主凭证')
   ok(fake.extraFields.length === 2, 'extraFields 透出')
   ok(fake.extraFields[0].secret === false && fake.extraFields[0].type === 'select', 'select 字段标记非敏感')
 
@@ -108,6 +116,38 @@ const subs = require('../public/preload/services/subscriptions')
   await subs.updateSubscription({ id: item.id, label: 'Renamed', extra: { region: 'a' } })
   ok(global.__lastExtra.region === 'a', '显式改 region 生效')
   ok(global.__lastExtra.secret2 === 's-456', '未传的 secret2 沿用旧值')
+
+  console.log('4. renewedCredential 回写')
+  const rotated = await subs.addSubscription({ provider: 'fake', label: 'Rotate', apiKey: 'old-cred' })
+  ok(global.__lastCred === 'old-cred', '首次用粘贴凭证查询')
+  ok(!JSON.stringify(rotated).includes('new-cred'), '对外结构不含 renewedCredential 原文')
+  ok(!rotated.snapshot || !Object.prototype.hasOwnProperty.call(rotated.snapshot, 'renewedCredential'), '快照不含 renewedCredential 字段')
+  await subs.refreshSubscription(rotated.id)
+  ok(global.__lastCred === 'new-cred', 'add 时轮换的新凭证已落库并用于刷新')
+  await subs.refreshSubscription(rotated.id)
+  ok(global.__lastCred === 'new-cred-2', 'refresh 时再次轮换也会回写')
+
+  console.log('5. 存储凭证失效时自动回读浏览器 localStorage')
+  global.__rejectStored = true
+  subs._internal.clearCaptureCache()
+  const scanPayloads = []
+  subs._internal.setLocalStorageScanner(async (payload) => {
+    scanPayloads.push(payload)
+    return { values: [{ browser: 'Chrome', origin: 'https://fake.local', key: 'session', value: 'fresh-cred' }], scanned: ['Chrome'] }
+  })
+  const recovered = await subs.refreshSubscription(item.id)
+  ok(global.__lastCred === 'fresh-cred', '401 后自动回读浏览器新凭证并重试')
+  ok(scanPayloads.length === 1 && scanPayloads[0].origins[0] === 'fake.local', '扫描参数来自适配器声明的 origin')
+  ok(!JSON.stringify(recovered).includes('fresh-cred'), '自动回读的凭证不进入公开快照')
+  global.__rejectStored = false
+  await subs.refreshSubscription(item.id)
+  ok(global.__lastCred === 'fresh-cred', '回读到的凭证已加密落库供下次刷新使用')
+
+  console.log('6. 新建留空时自动从浏览器 localStorage 读取')
+  subs._internal.clearCaptureCache()
+  const autoAdded = await subs.addSubscription({ provider: 'fake', label: 'Auto', apiKey: '' })
+  ok(!!autoAdded.id, '留空 Key 也能创建订阅')
+  ok(global.__lastCred === 'fresh-cred', '新建时自动读取浏览器 localStorage 凭证')
 
   console.log(`\n${failed === 0 ? '✅' : '❌'} passed=${passed} failed=${failed}`)
   process.exit(failed === 0 ? 0 : 1)
