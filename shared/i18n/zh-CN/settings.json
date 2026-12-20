@@ -67,6 +67,20 @@
       "desc": "允许插件读取本机浏览器 Cookie，或使用你粘贴的 API Key，查询已订阅服务的用量。关闭后不再读取浏览器 Cookie，也不会刷新订阅用量。",
       "enabled": "已启用订阅用量",
       "disabled": "已关闭订阅用量"
+    },
+    "utoolsSync": {
+      "title": "跨设备同步",
+      "desc": "可移植配置会镜像到 uTools 同步库。后台只做只读检查，发现本地与云端不一致时会提示你；只有主动保存配置或点右侧按钮才会写入同步库。",
+      "stateSynced": "本地与云端一致",
+      "statePendingPush": "本地有尚未上传的修改",
+      "statePendingPull": "云端有更新的配置",
+      "stateConflict": "本地与云端配置不一致",
+      "stateCloudPending": "等待 uTools 云端数据拉取完成",
+      "stateUnavailable": "当前环境暂不支持",
+      "sync": "手动同步",
+      "syncedToast": "跨设备同步完成",
+      "pendingToast": "同步完成，但两侧仍有差异，请稍后重试",
+      "failedToast": "同步失败：{message}"
     }
   }
 }

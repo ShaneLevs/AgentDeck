@@ -6,6 +6,7 @@ const https = require('node:https')
 
 const { t } = require('./i18n')
 const legacy = require('./legacy')
+const mcpAuth = require('./mcp-auth')
 
 const CLAUDE_SETTINGS_PATH = path.join(window.utools.getPath('home'), '.claude', 'settings.json')
 const CLAUDE_JSON_PATH = path.join(window.utools.getPath('home'), '.claude.json')
@@ -97,7 +98,9 @@ const upsertMcpServer = (name, serverConfig) => {
   const config = readClaudeJson() || {}
   if (!config.mcpServers || typeof config.mcpServers !== 'object') config.mcpServers = {}
   config.mcpServers[name] = serverConfig
-  return writeClaudeJson(config)
+  const ok = writeClaudeJson(config)
+  if (ok) mcpAuth.revoke('claude', name)
+  return ok
 }
 
 const deleteMcpServer = (name) => {
@@ -105,6 +108,7 @@ const deleteMcpServer = (name) => {
   if (!config.mcpServers || !config.mcpServers[name]) return { success: false, error: t('service.mcp.notFound') }
   delete config.mcpServers[name]
   if (!writeClaudeJson(config)) return { success: false, error: t('service.mcp.writeClaudeJsonFailed') }
+  mcpAuth.revoke('claude', name)
   return { success: true }
 }
 

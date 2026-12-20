@@ -4,6 +4,7 @@ const JSON5 = require('json5')
 
 const { t } = require('./i18n')
 const { isDirEntry, countEntries, rmEntry } = require('./fs-utils')
+const mcpAuth = require('./mcp-auth')
 const { assertSkillName, assertPathInside } = require('./path-guard')
 const { assertSafeUrl, safeLookup } = require('./net-guard')
 
@@ -126,15 +127,20 @@ const setOpencodeMcpServer = (id, serverConfig) => {
   const config = readOpencodeConfig()
   if (!config.mcp) config.mcp = {}
   config.mcp[id] = serverConfig
-  return writeOpencodeConfig(config)
+  const ok = writeOpencodeConfig(config)
+  if (ok) mcpAuth.revoke('opencode', id)
+  return ok
 }
 
 const removeOpencodeMcpServer = (id) => {
   const config = readOpencodeConfig()
   if (config.mcp && config.mcp[id]) {
     delete config.mcp[id]
-    return writeOpencodeConfig(config)
+    const ok = writeOpencodeConfig(config)
+    if (ok) mcpAuth.revoke('opencode', id)
+    return ok
   }
+  mcpAuth.revoke('opencode', id)
   return false
 }
 

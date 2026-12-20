@@ -915,6 +915,9 @@ window.services = {
   handleQuickPanelEnter: (action) => {
     if (panelSupport.isSupported()) panel.handleEnter(action)
   },
+  // uTools 跨设备同步：定时轮询只读检查并提示差异，只有手动同步/用户主动保存才写宿主同步库
+  getUtoolsSyncStatus: utoolsSync.getStatus,
+  syncUtoolsNow: utoolsSync.manualSync,
 };
 
 // 静态允许清单是 window.services 的唯一对外边界：构建期检查会比对这里实际挂出的键。

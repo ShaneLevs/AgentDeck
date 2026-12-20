@@ -2,6 +2,7 @@ const db = require('./db')
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("./crypto");
+const mcpAuth = require("./mcp-auth");
 const { t } = require("./i18n");
 const modelBrands = require("./model-brands");
 const { isDirEntry, countEntries, rmEntry } = require("./fs-utils");
@@ -565,6 +566,8 @@ const upsertCommonMcpServer = (name, serverConfig) => {
   const data = readCommonMcpDoc();
   data.mcpServers[name] = serverConfig;
   const ok = writeDoc(DOC_MCP, { mcpServers: data.mcpServers });
+  // 保存配置不等于授权执行：配置一变旧授权立即失效，启动本地命令前需重新确认
+  mcpAuth.revoke("common", name);
   syncLocalMcpTargets();
   return ok;
 };
@@ -575,6 +578,7 @@ const deleteCommonMcpServer = (name) => {
   const data = readCommonMcpDoc();
   const existed = name in data.mcpServers;
   delete data.mcpServers[name];
+  mcpAuth.revoke("common", name);
   const state = readMcpLocalState();
   const idx = state.disabled.indexOf(name);
   if (idx >= 0) {
@@ -1150,6 +1154,7 @@ module.exports = {
   updateCommonModel,
   deleteCommonModel,
   listCommonMcpServers,
+  getCommonMcpServers,
   upsertCommonMcpServer,
   deleteCommonMcpServer,
   setCommonMcpEnabled,

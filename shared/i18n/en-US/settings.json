@@ -67,6 +67,20 @@
       "desc": "Allow the plugin to read local browser cookies or use a pasted API key to query usage for your subscriptions. When disabled, browser cookies are not read and subscription usage is not refreshed.",
       "enabled": "Subscription usage enabled",
       "disabled": "Subscription usage disabled"
+    },
+    "utoolsSync": {
+      "title": "Cross-device sync",
+      "desc": "Portable config is mirrored to the uTools sync database. Background checks are read-only and notify you when local and cloud data differ; data is written to the sync database only when you save config or click the button on the right.",
+      "stateSynced": "Local and cloud are in sync",
+      "statePendingPush": "Local changes have not been uploaded",
+      "statePendingPull": "Newer config is available in the cloud",
+      "stateConflict": "Local and cloud config differ",
+      "stateCloudPending": "Waiting for uTools cloud data",
+      "stateUnavailable": "Not available in this environment",
+      "sync": "Sync now",
+      "syncedToast": "Cross-device sync complete",
+      "pendingToast": "Sync finished, but differences remain. Please try again.",
+      "failedToast": "Sync failed: {message}"
     }
   }
 }

@@ -3,6 +3,7 @@ const path = require('node:path')
 const os = require('node:os')
 const { t } = require('./i18n')
 const { isDirEntry, countEntries, rmEntry } = require('./fs-utils')
+const mcpAuth = require('./mcp-auth')
 const { assertSkillName, assertPathInside, assertRegisteredPath } = require('./path-guard')
 const {
   disabledSkillsDir,
@@ -769,6 +770,7 @@ const setCommandCodeMcpServer = (name, cfg) => {
   }
   doc.mcpServers[sname] = buildMcpJson(merged)
   writeMcpDoc(doc)
+  mcpAuth.revoke('commandcode', sname)
   return true
 }
 
@@ -790,6 +792,7 @@ const deleteCommandCodeMcpServer = (name) => {
   if (!isPlainObject(doc.mcpServers[sname])) return true
   delete doc.mcpServers[sname]
   writeMcpDoc(doc)
+  mcpAuth.revoke('commandcode', sname)
   return true
 }
 

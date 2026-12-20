@@ -3,6 +3,8 @@ const path = require('node:path')
 const { getNativeId, getMcpServers, upsertMcpServer, deleteMcpServer } = require('./config')
 const { t } = require('./i18n')
 const netGuard = require('./net-guard')
+const mcpAuth = require('./mcp-auth')
+const { confirmNative } = require('./native-dialog')
 
 // MCP SDK
 let _mcpClient, _mcpStdio, _mcpStreamableHttp, _mcpSSE
@@ -115,6 +117,7 @@ const disableMcpServer = (name) => {
     if (!result.ok) return { success: false, error: t('service.mcp.saveDbFailed') }
 
     deleteMcpServer(name)
+    mcpAuth.revoke('claude', name)
     return { success: true }
   } catch (error) {
     console.error('关闭 MCP 失败:', error)
@@ -132,6 +135,7 @@ const enableMcpServer = (name) => {
     if (!success) return { success: false, error: t('service.mcp.writeConfigFailed') }
 
     db.remove(docId)
+    mcpAuth.revoke('claude', name)
     return { success: true }
   } catch (error) {
     console.error('开启 MCP 失败:', error)
@@ -145,6 +149,7 @@ const deleteDisabledMcpServer = (name) => {
     const doc = db.get(docId)
     if (!doc) return { success: false, error: t('service.mcp.configNotFound') }
     const result = db.remove(docId)
+    mcpAuth.revoke('claude', name)
     return { success: result.ok, error: result.ok ? null : t('service.mcp.deleteFailed') }
   } catch (error) {
     console.error('删除关闭的 MCP 配置失败:', error)
@@ -193,6 +198,30 @@ const _tryConnectSSE = async (client, config) => {
   await client.connect(transport)
 }
 
+const authorizeStdioExecution = async (scope, name, config) => {
+  if (mcpAuth.isAuthorized(scope, name, config)) return { ok: true }
+  const dialog = mcpAuth.buildAuthorizeDialog({
+    scope,
+    name,
+    config,
+    title: t('service.mcp.execConfirmTitle'),
+    labels: {
+      server: (s, n) => t('service.mcp.execConfirmServer', { scope: s, name: n }),
+      command: t('service.mcp.execConfirmCommand'),
+      args: t('service.mcp.execConfirmArgs'),
+      env: t('service.mcp.execConfirmEnv'),
+      empty: t('service.mcp.execConfirmEmpty'),
+      footer: t('service.mcp.execConfirmFooter'),
+    },
+  })
+  const confirmed = await confirmNative(dialog.title, dialog.message)
+  if (!confirmed) return { ok: false, error: t('service.mcp.execNotAuthorized') }
+  if (!mcpAuth.grant(scope, name, config)) {
+    return { ok: false, error: t('service.mcp.execGrantFailed') }
+  }
+  return { ok: true }
+}
+
 const getMcpServerTools = async (request) => {
   if (!_mcpClient) {
     return { success: false, error: t('service.mcp.sdkMissing') }
@@ -232,6 +261,8 @@ const getMcpServerTools = async (request) => {
       if (!isAllowedMcpCommand(config.command)) {
         return { success: false, error: t('service.mcp.notFound') }
       }
+      const authorization = await authorizeStdioExecution(scope, name, config)
+      if (!authorization.ok) return { success: false, error: authorization.error }
       const { StdioClientTransport } = _mcpStdio
       const transport = new StdioClientTransport({
         command: String(config.command),

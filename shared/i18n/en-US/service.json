@@ -83,7 +83,21 @@
       "sdkMissing": "MCP SDK is not loaded. Try this feature in the development environment.",
       "invalidPath": "Invalid project path",
       "connectFailed": "Unable to connect to the MCP server. Check that the URL is correct and the server is online.",
-      "writeClaudeJsonFailed": "Failed to write ~/.claude.json"
+      "writeClaudeJsonFailed": "Failed to write ~/.claude.json",
+      "execConfirmTitle": "Confirm running local MCP command",
+      "execConfirmServer": "MCP server: {name} ({scope})",
+      "execConfirmCommand": "Program",
+      "execConfirmArgs": "Arguments",
+      "execConfirmEnv": "Environment variables",
+      "execConfirmEmpty": "(none)",
+      "execConfirmFooter": "Allow only if you trust this configuration. You will be asked again after it changes.",
+      "execNotAuthorized": "Running this local MCP command is not authorized",
+      "execGrantFailed": "Failed to save MCP execution authorization"
+    },
+    "sync": {
+      "pendingPush": "AgentDeck: local configuration differs from the cloud. Open Settings → General to sync manually.",
+      "pendingPull": "AgentDeck: newer configuration is available in the cloud. Open Settings → General to sync manually.",
+      "conflict": "AgentDeck: local and cloud configuration differ. Open Settings → General to sync manually."
     },
     "plugin": {
       "nameRequired": "Plugin name is required",

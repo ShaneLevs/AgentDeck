@@ -18,6 +18,7 @@
 const localDb = require('./local-db')
 const legacy = require('./legacy')
 const syncKeyStore = require('./sync-key')
+const mcpAuth = require('./mcp-auth')
 const { isPortableDoc, isBookkeepingDoc, SYNC_MANIFEST_ID, SYNC_KEY_ID } = require('./portable-docs')
 const {
   mergeLocalSensitive,
@@ -299,6 +300,10 @@ const importUtoolsData = (force = false) => {
     }
   })
   if (hadManifest && portableChanged) localDb.advanceSyncManifest()
+  if (portableChanged) {
+    // 云端/旧宿主库导入替换了可移植配置：MCP 本地命令需重新确认
+    try { mcpAuth.revokeAll() } catch (e) { console.error('[db-import] 撤销 MCP 执行授权失败:', e && e.message ? e.message : e) }
+  }
 
   console.log(
     `[db-import] 已从 uTools 旧库迁移到 ~/.agentdeck：导入 ${imported} 个、` +
@@ -386,6 +391,9 @@ const importLegacyCloudDocs = (force = false) => {
     }
   })
   if (hadManifest && imported > 0) localDb.advanceSyncManifest()
+  if (imported > 0) {
+    try { mcpAuth.revokeAll() } catch (e) { console.error('[db-import] 撤销 MCP 执行授权失败:', e && e.message ? e.message : e) }
+  }
   if (imported || failed) {
     console.log(
       `[db-import] 云端旧前缀文档导入 ${imported} 个、保留本地 ${kept} 个、` +

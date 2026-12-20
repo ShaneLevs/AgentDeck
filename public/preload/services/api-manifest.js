@@ -14,6 +14,8 @@ module.exports = {
     "handleQuickPanelEnter",
     "syncAgentCommands",
     "syncQuickPanelFeature",
+    "getUtoolsSyncStatus",
+    "syncUtoolsNow",
   ],
 
   claude: [

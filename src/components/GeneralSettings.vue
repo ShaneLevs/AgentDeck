@@ -7,8 +7,10 @@ import { useAppearance } from '../composables/useAppearance'
 import { useUnitFormat } from '../composables/useUnitFormat'
 import { catalogVersion, pullLatestModelCatalog } from '../utils/modelCatalogState'
 
-// 设置弹窗「通用」页签：语言 + 主题模式 + 统计单位 + 模型数据 + 订阅 Cookie 授权 + 深色背景特效
+// 设置弹窗「通用」页签：语言 + 主题模式 + 统计单位 + 模型数据 + 订阅 Cookie 授权 + uTools 跨设备同步 + 深色背景特效
 const { t, locale } = useI18n()
+const isDesktop = document.documentElement.classList.contains('is-desktop')
+const SYNC_STATUS_EVENT = 'agentdeck:utools-sync-status'
 const { preference, setPreference } = useLocale()
 const { themeMode, setThemeMode, backgroundEffect, setBackgroundEffect } = useAppearance()
 const { unitMode, setUnitMode } = useUnitFormat()
@@ -134,16 +136,66 @@ const handleCatalogRefresh = async () => {
 // 启动/后台拉取完成后同步上次更新时间（catalogVersion 在灌入新数据时递增）。
 watch(catalogVersion, loadCatalogStatus)
 
+// uTools 跨设备同步：轮询只读检查，手动同步按钮才会写宿主同步库
+const syncStatus = ref(null)
+const syncBusy = ref(false)
+const syncStateText = () => {
+  const state = syncStatus.value?.state || 'unavailable'
+  const keys = {
+    synced: 'settings.utoolsSync.stateSynced',
+    pendingPush: 'settings.utoolsSync.statePendingPush',
+    pendingPull: 'settings.utoolsSync.statePendingPull',
+    conflict: 'settings.utoolsSync.stateConflict',
+    cloudPending: 'settings.utoolsSync.stateCloudPending',
+    unavailable: 'settings.utoolsSync.stateUnavailable',
+  }
+  return t(keys[state] || keys.unavailable)
+}
+const loadSyncStatus = () => {
+  if (isDesktop) return
+  try {
+    syncStatus.value = window.services?.getUtoolsSyncStatus?.() || null
+  } catch (e) {
+    syncStatus.value = null
+  }
+}
+const handleManualSync = async () => {
+  if (syncBusy.value) return
+  syncBusy.value = true
+  try {
+    const status = await window.services?.syncUtoolsNow?.()
+    syncStatus.value = status || window.services?.getUtoolsSyncStatus?.() || null
+    if (status && status.state === 'synced') {
+      MessagePlugin.success(t('settings.utoolsSync.syncedToast'))
+    } else {
+      MessagePlugin.warning(t('settings.utoolsSync.pendingToast'))
+    }
+  } catch (e) {
+    MessagePlugin.error(t('settings.utoolsSync.failedToast', { message: e.message || '' }))
+  } finally {
+    syncBusy.value = false
+  }
+}
+const onSyncStatusEvent = (event) => {
+  if (event && event.detail) syncStatus.value = event.detail
+  else loadSyncStatus()
+}
+
 onMounted(() => {
   loadSubscriptionConsent()
   loadCatalogStatus().then(ensureCatalog)
+  loadSyncStatus()
   window.addEventListener('agentdeck:subscription-consent-changed', loadSubscriptionConsent)
   window.addEventListener('focus', loadSubscriptionConsent)
+  window.addEventListener(SYNC_STATUS_EVENT, onSyncStatusEvent)
+  window.addEventListener('focus', loadSyncStatus)
 })
 
 onUnmounted(() => {
   window.removeEventListener('agentdeck:subscription-consent-changed', loadSubscriptionConsent)
   window.removeEventListener('focus', loadSubscriptionConsent)
+  window.removeEventListener(SYNC_STATUS_EVENT, onSyncStatusEvent)
+  window.removeEventListener('focus', loadSyncStatus)
 })
 
 const languageOptions = computed(() => [
@@ -267,6 +319,28 @@ const backgroundOptions = computed(() => [
         </Button>
       </div>
     </div>
+
+    <template v-if="!isDesktop">
+      <div class="settings-divider" />
+
+      <div class="settings-row">
+        <div class="settings-label">
+          <div class="settings-title">{{ t('settings.utoolsSync.title') }}</div>
+          <div class="settings-desc">{{ t('settings.utoolsSync.desc') }}</div>
+        </div>
+        <div class="settings-catalog">
+          <div class="settings-catalog__status">{{ syncStateText() }}</div>
+          <Button
+            variant="outline"
+            size="small"
+            :loading="syncBusy"
+            @click="handleManualSync"
+          >
+            {{ t('settings.utoolsSync.sync') }}
+          </Button>
+        </div>
+      </div>
+    </template>
 
     <div class="settings-divider" />
 

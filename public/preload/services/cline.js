@@ -4,6 +4,7 @@ const os = require('node:os')
 const crypto = require('node:crypto')
 const { t } = require('./i18n')
 const { isDirEntry, countEntries, rmEntry } = require('./fs-utils')
+const mcpAuth = require('./mcp-auth')
 const { assertSkillName, assertPathInside } = require('./path-guard')
 const {
   disabledSkillsDir,
@@ -879,6 +880,7 @@ const setClineMcpServer = (name, cfg) => {
   }
   doc.mcpServers[sname] = buildClineMcp(merged)
   writeMcpDoc(doc)
+  mcpAuth.revoke('cline', sname)
   return sname
 }
 
@@ -903,6 +905,7 @@ const deleteClineMcpServer = (name) => {
   }
   delete doc.mcpServers[sname]
   writeMcpDoc(doc)
+  mcpAuth.revoke('cline', sname)
   return true
 }
 

@@ -4,6 +4,7 @@ const os = require('node:os')
 const { parse: parseToml, stringify: stringifyToml } = require('smol-toml')
 const { t } = require("./i18n")
 const { isDirEntry, countEntries, rmEntry } = require('./fs-utils')
+const mcpAuth = require('./mcp-auth')
 const { assertSkillName, assertPathInside } = require('./path-guard')
 const {
   disabledSkillsDir,
@@ -715,6 +716,7 @@ const setGrokMcpServer = (name, cfg) => {
   if (nextDisabled.length) doc.disabled_mcp_servers = nextDisabled
   else delete doc.disabled_mcp_servers
   writeGrokConfig(doc)
+  mcpAuth.revoke('grok', sname)
   return sname
 }
 
@@ -746,6 +748,7 @@ const deleteGrokMcpServer = (name) => {
   if (disabled.length) doc.disabled_mcp_servers = disabled
   else delete doc.disabled_mcp_servers
   writeGrokConfig(doc)
+  mcpAuth.revoke('grok', sname)
   return true
 }
 

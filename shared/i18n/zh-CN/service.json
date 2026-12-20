@@ -83,7 +83,21 @@
       "sdkMissing": "MCP SDK 未加载，请尝试在开发环境使用此功能",
       "invalidPath": "无效的项目路径",
       "connectFailed": "无法连接到 MCP 服务，请检查 URL 是否正确、服务是否在线",
-      "writeClaudeJsonFailed": "写入 ~/.claude.json 失败"
+      "writeClaudeJsonFailed": "写入 ~/.claude.json 失败",
+      "execConfirmTitle": "确认运行 MCP 本地命令",
+      "execConfirmServer": "MCP 服务器：{name}（{scope}）",
+      "execConfirmCommand": "程序",
+      "execConfirmArgs": "参数",
+      "execConfirmEnv": "环境变量",
+      "execConfirmEmpty": "（无）",
+      "execConfirmFooter": "仅当你确认这是可信配置时才允许运行。配置变化后需要重新确认。",
+      "execNotAuthorized": "未授权运行此 MCP 本地命令",
+      "execGrantFailed": "保存 MCP 执行授权失败"
+    },
+    "sync": {
+      "pendingPush": "AgentDeck：检测到本地有尚未上传到云端的配置差异，请在「设置 → 通用」中手动同步。",
+      "pendingPull": "AgentDeck：检测到云端有更新的配置，请在「设置 → 通用」中手动同步。",
+      "conflict": "AgentDeck：检测到本地与云端的配置不一致，请在「设置 → 通用」中手动同步。"
     },
     "plugin": {
       "nameRequired": "插件名不能为空",

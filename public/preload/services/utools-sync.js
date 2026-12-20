@@ -10,7 +10,9 @@
 // - 本地写入（uTools / 桌面端共用 local-db.js）成功即推进本地清单版本。
 // - reconcile：云端就绪后比较两侧清单版本；本地新 → push（文档先写、清单最后写），
 //   宿主新 → 先做完整性校验再 pull（覆盖本地、静默不推进版本），相同 → 清理残留。
-// - 写钩子只做 debounce 触发 reconcile；定时轮询 + 窗口聚焦覆盖保持打开的场景。
+// - 写钩子只做 debounce 触发 reconcile（属于用户主动保存配置，允许写入宿主同步库）；
+// - 定时轮询与窗口聚焦只做只读检查，发现两侧有差异时提示用户，不再自动写宿主库；
+//   宿主库写入只发生在用户主动保存配置或手动触发同步时。
 // - 桌面 sidecar 没有 uTools DB，start 直接返回 false。
 const fs = require('node:fs')
 const path = require('node:path')
@@ -18,6 +20,8 @@ const crypto = require('node:crypto')
 const legacy = require('./legacy')
 const localDb = require('./local-db')
 const syncKeyStore = require('./sync-key')
+const i18n = require('./i18n')
+const mcpAuth = require('./mcp-auth')
 const {
   isPortableDoc,
   SYNC_MANIFEST_ID,
@@ -43,8 +47,6 @@ const {
   isValidManifest,
   entriesEqual,
   buildEntriesFromDocs,
-  nextVersion,
-  makeManifest,
   clone,
   isPlainObject,
 } = require('./sync-manifest')
@@ -54,9 +56,8 @@ const CLOUD_POLL_MS = 500
 const CLOUD_MAX_TRIES = 120
 const DEBOUNCE_MS = 300
 const POLL_MS = 2000
-const PULL_RETRY_MS = 1000
-const MAX_PULL_RETRIES = 15
 const BACKUP_KEEP = 5
+const STATUS_EVENT = 'agentdeck:utools-sync-status'
 
 let options = {}
 let running = false
@@ -65,10 +66,12 @@ let cloudTimer = null
 let cloudReimported = false
 let pollTimer = null
 let debounceTimer = null
-let pullRetryTimer = null
 let focusBound = false
 let pullFailureKey = ''
 let pullFailureCount = 0
+let lastStatus = null
+let lastSyncAt = 0
+let lastPromptSignature = ''
 
 const hostDb = () => {
   if (legacy.readGlobal('desktop')) return null
@@ -501,16 +504,7 @@ const pushLocalSnapshot = (db, expectedManifest) => {
   return 'ok'
 }
 
-// ==================== pull：云端较新 ====================
-
-const schedulePullRetry = () => {
-  if (pullRetryTimer) return
-  pullRetryTimer = setTimeout(() => {
-    pullRetryTimer = null
-    syncNow()
-  }, PULL_RETRY_MS)
-  if (pullRetryTimer.unref) pullRetryTimer.unref()
-}
+// ==================== pull：云端较新（只在手动同步 / 用户保存触发的 reconcile 中执行） ====================
 
 const fetchHostSnapshotDocs = (db, manifest) => {
   const docs = new Map()
@@ -530,17 +524,6 @@ const fetchHostSnapshotDocs = (db, manifest) => {
     docs.set(id, hostMirrorPayload(doc))
   }
   return { docs, failures }
-}
-
-// 云端脏数据（旧版本设备直接改了宿主文档却没更新清单）：按宿主实际文档重建清单。
-const rebuildDirtyHostManifest = (db, current) => {
-  const hostDocs = [...hostPortableDocs(db).values()]
-  const entries = buildEntriesFromDocs(hostDocs, { host: true })
-  const version = nextVersion({ prev: current, device: localDb.getNativeId() })
-  const manifest = makeManifest({ version, entries, updatedAt: version.ts })
-  const put = hostPutManifest(db, manifest)
-  if (put !== 'ok') return null
-  return readHostManifest(db)
 }
 
 const localManifestUnchanged = (current, expected) => {
@@ -616,16 +599,12 @@ const applyPull = (db, manifest, expectedLocal, hostDocs, hostKey) => {
   if (outcome === 'pulled') {
     pullFailureKey = ''
     pullFailureCount = 0
-    if (pullRetryTimer) {
-      clearTimeout(pullRetryTimer)
-      pullRetryTimer = null
-    }
+    // 云端快照替换了本地配置：所有 MCP 本地命令授权立即失效，需重新确认
+    try { mcpAuth.revokeAll() } catch (e) { logError(`撤销 MCP 执行授权失败: ${e.message || e}`) }
     log(
       `pull: version=${manifest.version.ts}@${manifest.version.device} ` +
         `覆盖 ${applied} 份，删除 ${removed} 份`,
     )
-  } else if (outcome === 'retry') {
-    schedulePullRetry()
   }
   return outcome
 }
@@ -640,24 +619,17 @@ const pullHostSnapshot = (db, manifest, { expectedLocal = null } = {}) => {
     }
     pullFailureCount += 1
     const detail = failures.map((f) => `${f.id}:${f.reason}`).join(', ')
-    if (pullFailureCount > MAX_PULL_RETRIES) {
-      // 长时间校验失败：按云端脏数据重建宿主清单，兼容旧版本设备的残留写入
-      logError(`云端清单完整性校验多次失败（${detail}），按宿主文档重建清单`)
-      const rebuilt = rebuildDirtyHostManifest(db, manifest)
+    if (pullFailureCount > 15) {
+      // 云端快照长期不完整：只提示用户，不自动改写宿主清单（写入必须由手动同步触发）
+      logError(`云端清单完整性校验多次失败（${detail}），停止本次拉取，等待手动同步重试`)
       pullFailureKey = ''
       pullFailureCount = 0
-      if (rebuilt) {
-        pullHostSnapshot(db, rebuilt, { expectedLocal })
-      } else {
-        schedulePullRetry()
-      }
       return 'dirty'
     }
     log(
       `云端快照尚未齐全（第 ${pullFailureCount} 次尝试，${failures.length} 项：${detail}），` +
-        '不修改本地，稍后重试',
+        '不修改本地，等待手动同步重试',
     )
-    schedulePullRetry()
     return 'retry'
   }
   const hostKey = readHostSyncKey(db)
@@ -665,8 +637,7 @@ const pullHostSnapshot = (db, manifest, { expectedLocal = null } = {}) => {
   for (const payload of docs.values()) {
     if (!hasSyncCiphertext(payload)) continue
     if (!hostKey || !syncKeyMatchesDoc(payload, hostKey)) {
-      log('云端快照需要同步密钥（尚未就绪或密钥不匹配），不修改本地，稍后重试')
-      schedulePullRetry()
+      log('云端快照需要同步密钥（尚未就绪或密钥不匹配），不修改本地，等待手动同步重试')
       return 'retry'
     }
   }
@@ -753,12 +724,147 @@ const reconcileOnce = (db) => {
   if (bumped) pushLocalSnapshot(db, bumped)
 }
 
+const READONLY_HASH_KEY = Buffer.alloc(32, 0x5a)
+
+const hasLocalUnsyncedChangesReadOnly = (hostManifest, stateDoc) => {
+  const synced = legacyStateIds(stateDoc)
+  const hasState = !!stateDoc && isPlainObject(stateDoc.ids)
+  if (hasState) return hasLocalUnsyncedChanges(hostManifest, stateDoc)
+  const localDocs = localPortableDocs()
+  if (localDocs.length === 0) return false
+  const key = syncKeyStore.tryReadSyncKey() || READONLY_HASH_KEY
+  const localEntries = buildEntriesFromDocs(localDocs, { key })
+  const hostEntries = hostManifest && isPlainObject(hostManifest.entries) ? hostManifest.entries : {}
+  for (const [id, hash] of Object.entries(localEntries)) {
+    if (!Object.prototype.hasOwnProperty.call(hostEntries, id)) return true
+    if (hostEntries[id] !== hash) return true
+  }
+  return false
+}
+
+const hostHasExtraPortableDocs = (db, entries) => {
+  for (const id of hostPortableDocs(db).keys()) {
+    if (!Object.prototype.hasOwnProperty.call(entries || {}, id)) return true
+  }
+  return false
+}
+
+// 只读检查：不写宿主同步库、不写本地库、不创建同步密钥文件，也不做任何导入/迁移。
+const computeStatus = (db) => {
+  const checkedAt = Date.now()
+  const base = {
+    supported: true,
+    state: 'synced',
+    localVersion: null,
+    hostVersion: null,
+    checkedAt,
+    syncedAt: lastSyncAt || null,
+  }
+  if (!db) return { ...base, supported: false, state: 'unavailable' }
+  if (cloudState() === 1) return { ...base, state: 'cloudPending' }
+
+  const localManifest = readLocalManifest()
+  const hostManifest = readHostManifest(db)
+  const localDocs = localPortableDocs()
+  const legacyState = localDb.get(SYNC_STATE_ID)
+  base.localVersion = localManifest ? localManifest.version : null
+  base.hostVersion = hostManifest ? hostManifest.version : null
+
+  if (localManifest) {
+    const key = syncKeyStore.tryReadSyncKey() || READONLY_HASH_KEY
+    const actualEntries = buildEntriesFromDocs(localDocs, { key })
+    if (!entriesEqual(localManifest.entries, actualEntries)) {
+      return { ...base, state: 'pendingPush' }
+    }
+  }
+
+  if (!localManifest && hostManifest) {
+    const localChanged = hasLocalUnsyncedChangesReadOnly(hostManifest, legacyState)
+    return { ...base, state: localChanged ? 'conflict' : 'pendingPull' }
+  }
+  if (!localManifest && !hostManifest) {
+    const hasLegacy = legacyState && isPlainObject(legacyState.ids) && Object.keys(legacyState.ids).length > 0
+    if (localDocs.length || hasLegacy) return { ...base, state: 'conflict' }
+    return base
+  }
+  if (localManifest && !hostManifest) return { ...base, state: 'pendingPush' }
+
+  const cmp = compareVersion(localManifest.version, hostManifest.version)
+  if (cmp > 0) return { ...base, state: 'pendingPush' }
+  if (cmp < 0) return { ...base, state: 'pendingPull' }
+  if (!entriesEqual(localManifest.entries, hostManifest.entries)) {
+    return { ...base, state: 'conflict' }
+  }
+  if (hostHasExtraPortableDocs(db, localManifest.entries)) {
+    return { ...base, state: 'pendingPush' }
+  }
+  return base
+}
+
+const emitStatus = (status) => {
+  lastStatus = status
+  try {
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent(STATUS_EVENT, { detail: status }))
+    }
+  } catch (e) {
+    /* 桌面 sidecar / 测试环境没有 DOM 事件，忽略 */
+  }
+}
+
+const notifyStatus = (status, allowNotify) => {
+  if (!allowNotify) return
+  if (!status || !['pendingPush', 'pendingPull', 'conflict'].includes(status.state)) {
+    if (status && status.state === 'synced') lastPromptSignature = ''
+    return
+  }
+  const lv = status.localVersion ? `${status.localVersion.ts}@${status.localVersion.device}` : '-'
+  const hv = status.hostVersion ? `${status.hostVersion.ts}@${status.hostVersion.device}` : '-'
+  const signature = `${status.state}|${lv}|${hv}`
+  if (signature === lastPromptSignature) return
+  lastPromptSignature = signature
+  const key = status.state === 'pendingPush'
+    ? 'service.sync.pendingPush'
+    : status.state === 'pendingPull'
+      ? 'service.sync.pendingPull'
+      : 'service.sync.conflict'
+  const message = i18n.t(key)
+  try {
+    if (typeof window !== 'undefined' && window.utools && typeof window.utools.showNotification === 'function') {
+      window.utools.showNotification(message, 'commonConfig')
+    }
+  } catch (e) {
+    /* 宿主不支持通知时忽略，界面状态仍会更新 */
+  }
+}
+
+const checkNow = ({ notify = false } = {}) => {
+  const db = hostDb()
+  if (!db) {
+    const status = computeStatus(null)
+    emitStatus(status)
+    return status
+  }
+  if (cloudState() === 1) scheduleCloud()
+  const status = computeStatus(db)
+  emitStatus(status)
+  notifyStatus(status, notify)
+  return status
+}
+
+const getStatus = () => {
+  const db = hostDb()
+  const status = computeStatus(db)
+  lastStatus = status
+  return status
+}
+
 const syncNow = () => {
   const db = hostDb()
-  if (!db) return
+  if (!db) return checkNow()
   if (running) {
     rerun = true
-    return
+    return lastStatus
   }
   running = true
   let guard = 0
@@ -780,6 +886,16 @@ const syncNow = () => {
     const timer = setTimeout(() => syncNow(), 0)
     if (timer.unref) timer.unref()
   }
+  lastSyncAt = Date.now()
+  const status = computeStatus(db)
+  emitStatus(status)
+  notifyStatus(status, true)
+  return status
+}
+
+const manualSync = () => {
+  if (!hostDb()) return getStatus()
+  return syncNow()
 }
 
 // ==================== 生命周期 / 触发 ====================
@@ -788,6 +904,7 @@ const scheduleDebounce = () => {
   if (debounceTimer) clearTimeout(debounceTimer)
   debounceTimer = setTimeout(() => {
     debounceTimer = null
+    // 用户主动保存可移植配置：允许把本地快照写入宿主同步库
     syncNow()
   }, DEBOUNCE_MS)
   if (debounceTimer.unref) debounceTimer.unref()
@@ -826,7 +943,7 @@ const scheduleCloud = () => {
       return
     }
     handleCloudReady()
-    syncNow()
+    checkNow({ notify: true })
   }
   cloudTimer = setTimeout(poll, CLOUD_POLL_MS)
   if (cloudTimer.unref) cloudTimer.unref()
@@ -836,9 +953,10 @@ const ensurePolling = () => {
   if (pollTimer) return
   pollTimer = setInterval(() => {
     try {
-      syncNow()
+      // 定时轮询只读检查：发现差异只提示用户，不同步写宿主同步库
+      checkNow({ notify: true })
     } catch (e) {
-      logError(`轮询同步失败: ${e.message || e}`)
+      logError(`轮询检查同步状态失败: ${e.message || e}`)
     }
   }, POLL_MS)
   if (pollTimer.unref) pollTimer.unref()
@@ -851,9 +969,10 @@ const bindFocus = () => {
   try {
     window.addEventListener('focus', () => {
       try {
-        syncNow()
+        // 聚焦同样只做只读检查并提示
+        checkNow({ notify: true })
       } catch (e) {
-        logError(`聚焦触发同步失败: ${e.message || e}`)
+        logError(`聚焦检查同步状态失败: ${e.message || e}`)
       }
     })
   } catch (e) {
@@ -862,7 +981,7 @@ const bindFocus = () => {
 }
 
 /**
- * 安装同步钩子、启动轮询并立即对一次账；可重复调用（每次进入插件都会再对一次）。
+ * 安装同步钩子、启动只读轮询并做一次只读检查；可重复调用（每次进入插件都会再检查）。
  * 云端拉取期间不读写任何一侧的可移植文档。
  * options.cloudPending: 装载时的导入是否发生在云端拉取完成前
  * options.reimport: 云端拉取完成后重新执行一次全量导入
@@ -877,7 +996,7 @@ const start = (nextOptions = {}) => {
   const state = cloudState()
   if (state === 1) {
     // 云端还在拉取时 host 只是上一次启动留下的不完整副本，不能据此覆盖共享库，
-    // 也不能提前把本地状态推上去；拉完后统一 reconcile。
+    // 也不能提前把本地状态推上去；拉完后统一做只读检查并提示差异。
     scheduleCloud()
   } else {
     if (cloudTimer) {
@@ -885,7 +1004,7 @@ const start = (nextOptions = {}) => {
       cloudTimer = null
     }
     handleCloudReady()
-    syncNow()
+    checkNow({ notify: true })
   }
   return true
 }
@@ -893,6 +1012,9 @@ const start = (nextOptions = {}) => {
 module.exports = {
   start,
   syncNow,
+  manualSync,
+  checkNow,
+  getStatus,
   reconcile: syncNow,
   isPortableDoc,
   SYNC_STATE_ID,
