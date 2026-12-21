@@ -33,13 +33,17 @@ const loadSubscriptionConsent = () => {
   }
 }
 
-const acceptSubscriptionConsent = () => {
+const acceptSubscriptionConsent = async () => {
   const requestId = ++consentRequestId
   subscriptionConsentSaving.value = true
   try {
-    const state = window.services?.setSubscriptionConsent?.(true) || { enabled: true, answered: true }
+    // 启用以会由 preload 弹出原生确认框说明目标站点与用途，页面不能直接伪造授权
+    const state = (await window.services?.requestSubscriptionConsent?.()) || {
+      enabled: false,
+      answered: subscriptionConsentAnswered.value,
+    }
     if (requestId === consentRequestId) subscriptionConsent.value = !!state.enabled
-    if (requestId === consentRequestId) subscriptionConsentAnswered.value = true
+    if (requestId === consentRequestId) subscriptionConsentAnswered.value = !!state.answered
     showSubscriptionPrivacy.value = false
     window.dispatchEvent(new CustomEvent('agentdeck:subscription-consent-changed', { detail: state }))
   } catch (e) {
@@ -50,11 +54,11 @@ const acceptSubscriptionConsent = () => {
   }
 }
 
-const declineSubscriptionConsent = () => {
+const declineSubscriptionConsent = async () => {
   const requestId = ++consentRequestId
   subscriptionConsentSaving.value = true
   try {
-    const state = window.services?.setSubscriptionConsent?.(false) || { enabled: false, answered: true }
+    const state = (await window.services?.revokeSubscriptionConsent?.()) || { enabled: false, answered: true }
     if (requestId === consentRequestId) subscriptionConsent.value = false
     if (requestId === consentRequestId) subscriptionConsentAnswered.value = true
     showSubscriptionPrivacy.value = false

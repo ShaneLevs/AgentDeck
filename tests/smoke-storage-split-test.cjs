@@ -146,8 +146,10 @@ console.log('3. 订阅保存受保护')
 const subs = require('../public/preload/services/subscriptions')
 resetHostCalls()
 let consentErr = null
-try { subs.setSubscriptionConsent(true) } catch (e) { consentErr = e }
-ok(consentErr && consentErr.code === 'local_unavailable', '授权状态保存失败返回 local_unavailable 供 UI 提示')
+globalThis.__AGENTDECK_NATIVE_CONFIRM__ = () => true
+const consentPromise = (async () => {
+  try { await subs.requestSubscriptionConsent() } catch (e) { consentErr = e }
+})()
 let docErr = null
 try { subs._internal.writeDoc([{ id: 'x', provider: 'open-design', cookie: 'v3:secret' }]) } catch (e) { docErr = e }
 ok(docErr && docErr.code === 'local_unavailable', '订阅凭证保存失败返回 local_unavailable')
@@ -188,6 +190,8 @@ fs.writeFileSync(
 const usageAsync = require('../public/preload/services/usage-async')
 
 ;(async () => {
+  await consentPromise
+  ok(consentErr && consentErr.code === 'local_unavailable', '授权状态保存失败返回 local_unavailable 供 UI 提示')
   const hostKeysBeforeWorker = new Set(hostStore.keys())
   const hostPutsBeforeWorker = hostCalls.put
   await usageAsync.readClaudeUsageAsync()

@@ -894,9 +894,12 @@ window.services = {
   getAgentInstallInfo: agentInfo.getAgentInstallInfo,
 
   // ==================== 订阅用量（读本机浏览器登录态查第三方套餐用量） ====================
+  // 页面只拿到授权状态与用量结果；浏览器凭证探测只回状态（不返回 Cookie / token 明文），
+  // 真正的读取与落盘都留在 subscriptions 受控模块内部完成。
   getSubscriptionProviders: subscriptions.getProviders,
   getSubscriptionConsent: subscriptions.getSubscriptionConsent,
-  setSubscriptionConsent: subscriptions.setSubscriptionConsent,
+  requestSubscriptionConsent: subscriptions.requestSubscriptionConsent,
+  revokeSubscriptionConsent: subscriptions.revokeSubscriptionConsent,
   getSubscriptions: subscriptions.getSubscriptions,
   addSubscription: subscriptions.addSubscription,
   updateSubscription: subscriptions.updateSubscription,
@@ -904,9 +907,9 @@ window.services = {
   refreshSubscription: subscriptions.refreshSubscription,
   refreshSubscriptions: subscriptions.refreshAll,
   reloginSubscription: subscriptions.reloginSubscription,
-  captureSubscriptionCookie: subscriptions.captureCookie,
-  // 平台登录态（DeepSeek userToken）在 localStorage 里，单独走 localStorage 扫描
-  captureSubscriptionPlatformToken: subscriptions.capturePlatformToken,
+  probeSubscriptionCookie: subscriptions.probeCookie,
+  // 平台登录态 / 浏览器 localStorage 凭证探测：只返回是否命中与浏览器名，不返回明文
+  probeSubscriptionPlatformToken: subscriptions.probePlatformToken,
   // 浏览器清单之外的兜底：让用户手选浏览器数据目录（返回校验结果，UI 存进 cookieDirs）
   pickSubscriptionCookieDir: subscriptions.pickCookieDir,
   openSubscriptionLogin: subscriptions.openLogin,

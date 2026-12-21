@@ -64,27 +64,30 @@ const openConsent = () => {
   showPrivacy.value = true;
 };
 
-const acceptConsent = () => {
-  if (!privacyReadonly.value) {
-    try {
-      const state = window.services.setSubscriptionConsent?.(true) || { enabled: true, answered: true };
-      consentEnabled.value = !!state.enabled;
-      consentAnswered.value = true;
-      window.dispatchEvent(new CustomEvent('agentdeck:subscription-consent-changed', { detail: state }));
-      refreshNow();
-    } catch (e) {
-      MessagePlugin.error(e.message || t("common.saveFailed"));
-    }
+const acceptConsent = async () => {
+  if (privacyReadonly.value) {
+    showPrivacy.value = false;
+    return;
   }
-  showPrivacy.value = false;
+  try {
+    // 启用由 preload 弹出原生确认框说明目标站点与读取用途，页面不能直接伪造授权
+    const state = (await window.services.requestSubscriptionConsent?.()) || { enabled: false, answered: true };
+    consentEnabled.value = !!state.enabled;
+    consentAnswered.value = !!state.answered;
+    window.dispatchEvent(new CustomEvent('agentdeck:subscription-consent-changed', { detail: state }));
+    showPrivacy.value = false;
+    if (consentEnabled.value) refreshNow();
+  } catch (e) {
+    MessagePlugin.error(e.message || t("common.saveFailed"));
+  }
 };
 
-const declineConsent = () => {
+const declineConsent = async () => {
   if (!privacyReadonly.value) {
     try {
-      const state = window.services.setSubscriptionConsent?.(false) || { enabled: false, answered: true };
+      const state = (await window.services.revokeSubscriptionConsent?.()) || { enabled: false, answered: true };
       consentEnabled.value = !!state.enabled;
-      consentAnswered.value = true;
+      consentAnswered.value = !!state.answered;
       window.dispatchEvent(new CustomEvent('agentdeck:subscription-consent-changed', { detail: state }));
     } catch (e) {
       MessagePlugin.error(e.message || t("common.saveFailed"));
@@ -243,9 +246,10 @@ const editFromCommon = computed(() => editTarget.value?.commonProvider || "");
 const effectiveApiKey = computed(() => (form.value.apiKey || "").trim());
 // 手选的浏览器数据目录（浏览器清单之外的兜底，跟订阅一起存）
 const formDirs = ref([]);
-// 读取浏览器 Cookie 的结果：idle | reading | found | notfound | stored
+// 读取浏览器 Cookie 的结果：idle | reading | manual | found | notfound | stored
 const captureState = ref("idle");
-const capturedCookie = ref("");
+// 浏览器里是否探测到可用登录态 + 命中的浏览器名；明文凭证留在 preload，页面不接触
+const capturedCookieAvailable = ref(false);
 const capturedBrowser = ref("");
 // 未命中时的具体原因，用于把「去点钥匙串允许」「换浏览器」等提示区分开
 const captureReason = ref("");
@@ -253,8 +257,9 @@ const captureReason = ref("");
 // 非空即代表用户明确要覆盖：优先级高于自动读取的结果。
 const manualCookie = ref("");
 
-// 真正要存进订阅的 Cookie：手填优先，其次才是自动读取的结果
-const effectiveCookie = computed(() => (manualCookie.value || "").trim() || capturedCookie.value);
+// 真正要存进订阅的 Cookie：手填优先；页面不保存浏览器读取到的 Cookie 原文，
+// 自动读取时只提交 useBrowserCookie 标记，由 preload 内部读取并落盘。
+const effectiveCookie = computed(() => (manualCookie.value || "").trim());
 // 平台登录态是可选字段：留空表示沿用已存值。
 // 声明在 watch(effectivePlatformToken) 之前：const 在初始化前被 watch 求值会抛 TDZ ReferenceError，
 // setup 中断导致整个订阅页白屏（与 readSeq 的 TDZ 同类问题）。
@@ -262,9 +267,12 @@ const effectivePlatformToken = computed(() => (form.value.platformToken || "").t
 
 // 平台登录态的读取结果：idle | reading | found | notfound | stored
 const platformState = ref("idle");
-// 从浏览器读到的原文（用来判断提交的值是不是「来自浏览器」，决定要不要记来源）
-const capturedPlatform = ref("");
+// 浏览器里是否探测到平台登录态 + 浏览器名（原文不返回页面）
+const capturedPlatformAvailable = ref(false);
 const capturedPlatformBrowser = ref("");
+// 主凭证在浏览器 localStorage 里（Wylon）：只记录探测状态与浏览器名
+const credentialFound = ref(false);
+const credentialBrowser = ref("");
 // 平台登录态的读取序号，语义同 readSeq
 let platformReadSeq = 0;
 
@@ -285,14 +293,26 @@ watch(manualCookie, (val) => {
   if ((val || "").trim()) {
     captureState.value = "manual";
   } else if (captureState.value === "manual") {
-    captureState.value = capturedCookie.value ? "found" : editTarget.value ? "stored" : "notfound";
+    captureState.value = capturedCookieAvailable.value
+      ? "found"
+      : editTarget.value
+        ? "stored"
+        : "notfound";
   }
 });
 
 watch(effectiveApiKey, (val) => {
-  if (val) captureState.value = "manual";
-  else if (captureState.value === "manual") {
-    captureState.value = editTarget.value && !editTarget.value.cookieExpired ? "stored" : "notfound";
+  if (val) {
+    credentialFound.value = false;
+    credentialBrowser.value = "";
+    captureState.value = "manual";
+  } else if (captureState.value === "manual") {
+    captureState.value =
+      credentialFound.value
+        ? "found"
+        : editTarget.value && !editTarget.value.cookieExpired
+          ? "stored"
+          : "notfound";
   }
 });
 
@@ -313,16 +333,18 @@ const openAdd = () => {
   autoLabel.value = form.value.label;
   formDirs.value = [];
   invalidateRead();
-  capturedCookie.value = "";
+  capturedCookieAvailable.value = false;
   capturedBrowser.value = "";
   manualCookie.value = "";
   captureReason.value = "";
   captureState.value = "idle";
   platformReadSeq += 1;
-  capturedPlatform.value = "";
+  capturedPlatformAvailable.value = false;
   capturedPlatformBrowser.value = "";
   platformState.value = "idle";
   credentialReading.value = false;
+  credentialFound.value = false;
+  credentialBrowser.value = "";
   dialogVisible.value = true;
   // 打开就自动试一次：Cookie 型大多数情况下浏览器还登着；API Key 型直接显示输入框
   readCookie();
@@ -340,7 +362,7 @@ const openEdit = (item) => {
   autoLabel.value = "";
   formDirs.value = Array.isArray(item.cookieDirs) ? [...item.cookieDirs] : [];
   invalidateRead();
-  capturedCookie.value = "";
+  capturedCookieAvailable.value = false;
   capturedBrowser.value = "";
   manualCookie.value = "";
   captureReason.value = "";
@@ -348,10 +370,12 @@ const openEdit = (item) => {
   // 想换就重新读取或重新粘贴；过期了就直接当未找到处理。
   captureState.value = item.cookieExpired ? "notfound" : "stored";
   platformReadSeq += 1;
-  capturedPlatform.value = "";
+  capturedPlatformAvailable.value = false;
   capturedPlatformBrowser.value = "";
   platformState.value = item.hasPlatformToken ? "stored" : "idle";
   credentialReading.value = false;
+  credentialFound.value = false;
+  credentialBrowser.value = "";
   dialogVisible.value = true;
   // 凭证过期且该站在浏览器 localStorage 里（Wylon）：打开编辑弹窗就顺手读一次最新登录态
   if (item.authKind === "apiKey" && item.cookieExpired && canReadCredentialFromBrowser.value) {
@@ -373,9 +397,11 @@ const readCookie = async () => {
   if (isApiKeyProvider.value) {
     captureState.value = effectiveApiKey.value
       ? "manual"
-      : editTarget.value && !editTarget.value.cookieExpired
-        ? "stored"
-        : "notfound";
+      : credentialFound.value
+        ? "found"
+        : editTarget.value && !editTarget.value.cookieExpired
+          ? "stored"
+          : "notfound";
     return;
   }
   // 只能手动粘贴整条 Cookie 的服务：不发起浏览器扫描，也不显示「没找到登录态」
@@ -397,18 +423,21 @@ const readCookie = async () => {
       editTarget.value && editTarget.value.cookieSource !== "manual"
         ? editTarget.value.cookieSource || ""
         : "";
+    // 只拿探测状态（found / browser / 失败原因），不接收 Cookie 明文；
+    // 真正读取与落盘在保存时由 preload 受控模块完成。
     const res =
-      (await window.services.captureSubscriptionCookie(provider, {
+      (await window.services.probeSubscriptionCookie(provider, {
         customDirs: formDirs.value,
         preferredBrowser: preferred,
       })) || {};
     // 弹窗已关闭 / 换了服务 / 又发起了新的一轮：这一份结果作废，不写任何 state
     if (seq !== readSeq) return;
     if (res.found) {
-      capturedCookie.value = res.header;
+      capturedCookieAvailable.value = true;
       capturedBrowser.value = res.browser || "";
     } else {
-      capturedCookie.value = "";
+      capturedCookieAvailable.value = false;
+      capturedBrowser.value = "";
       // 未命中原因：超时/扫描失败 > 钥匙串被拒 > 应用绑定加密 > 环境不支持 > 普通未找到
       captureReason.value =
         res.error === "timeout" || res.error === "scan_failed"
@@ -423,14 +452,15 @@ const readCookie = async () => {
     }
   } catch (e) {
     if (seq !== readSeq) return;
-    capturedCookie.value = "";
+    capturedCookieAvailable.value = false;
+    capturedBrowser.value = "";
     console.error("读取登录态失败:", e);
   } finally {
     if (seq === readSeq) {
       // 手填的 Cookie 优先于自动读取的结果：这时不需要「已从某浏览器读到」/「没找到」这类提示
       captureState.value = manualCookie.value.trim()
         ? "manual"
-        : capturedCookie.value
+        : capturedCookieAvailable.value
           ? "found"
           : "notfound";
     }
@@ -439,8 +469,8 @@ const readCookie = async () => {
 
 /**
  * 读本机浏览器 localStorage 里的平台登录态（DeepSeek 的 userToken）。
- * 与 readCookie 相互独立：这条不碰钥匙串，命中后把值直接填进输入框，
- * 提交时按「是不是抓来的」决定是否记录来源浏览器。
+ * 与 readCookie 相互独立：只探测状态并把「浏览器名」留给界面显示，
+ * 原文留在 preload，提交时用 useBrowserPlatformToken 标记由受控模块读取并落盘。
  */
 const readPlatformToken = async () => {
   if (!consentEnabled.value) {
@@ -456,24 +486,23 @@ const readPlatformToken = async () => {
   platformState.value = "reading";
   try {
     const res =
-      (await window.services.captureSubscriptionPlatformToken(provider, {
+      (await window.services.probeSubscriptionPlatformToken(provider, {
         customDirs: formDirs.value,
         preferredBrowser: editTarget.value?.platformTokenSource || "",
       })) || {};
     if (seq !== platformReadSeq) return;
-    if (res.found && res.token) {
-      capturedPlatform.value = res.token;
+    if (res.found) {
+      capturedPlatformAvailable.value = true;
       capturedPlatformBrowser.value = res.browser || "";
-      form.value.platformToken = res.token;
       platformState.value = "found";
       return;
     }
-    capturedPlatform.value = "";
+    capturedPlatformAvailable.value = false;
     capturedPlatformBrowser.value = "";
     platformState.value = editTarget.value?.hasPlatformToken ? "stored" : "notfound";
   } catch (e) {
     if (seq !== platformReadSeq) return;
-    capturedPlatform.value = "";
+    capturedPlatformAvailable.value = false;
     capturedPlatformBrowser.value = "";
     console.error("读取平台登录态失败:", e);
     platformState.value = editTarget.value?.hasPlatformToken ? "stored" : "notfound";
@@ -490,24 +519,33 @@ const readCredentialFromBrowser = async () => {
   credentialReading.value = true;
   try {
     const res =
-      (await window.services.captureSubscriptionPlatformToken(form.value.provider, {
+      (await window.services.probeSubscriptionPlatformToken(form.value.provider, {
         customDirs: formDirs.value,
       })) || {};
     if (seq !== readSeq) return;
-    if (res.found && res.token) {
-      form.value.apiKey = res.token;
+    if (res.found) {
+      credentialFound.value = true;
+      credentialBrowser.value = res.browser || "";
+      captureState.value = "found";
       MessagePlugin.success(
         res.browser
           ? t("commonApp.subscription.cookieFoundIn", { browser: res.browser })
           : t("commonApp.subscription.cookieFound"),
       );
-    } else if (res.error === "timeout" || res.error === "scan_failed") {
-      MessagePlugin.warning(t("commonApp.subscription.scanFailedHint"));
     } else {
-      MessagePlugin.warning(t("commonApp.subscription.cookieNotFound"));
+      credentialFound.value = false;
+      credentialBrowser.value = "";
+      if (captureState.value === "found") captureState.value = editTarget.value ? "stored" : "notfound";
+      if (res.error === "timeout" || res.error === "scan_failed") {
+        MessagePlugin.warning(t("commonApp.subscription.scanFailedHint"));
+      } else {
+        MessagePlugin.warning(t("commonApp.subscription.cookieNotFound"));
+      }
     }
   } catch (e) {
     if (seq === readSeq) {
+      credentialFound.value = false;
+      credentialBrowser.value = "";
       console.error("读取浏览器凭证失败:", e);
       MessagePlugin.error(t("commonApp.subscription.error.scan_failed"));
     }
@@ -516,10 +554,21 @@ const readCredentialFromBrowser = async () => {
   }
 };
 
-// 用户手动改了输入框：不再声称「已从某浏览器读到」（提交时也不会记来源）
+// 用户手动输入平台登录态：覆盖浏览器探测结果，不再声称「已从某浏览器读到」
+// 提交时由服务层按「浏览器标记 / 手填值」决定来源。
 watch(effectivePlatformToken, (val) => {
-  if (platformState.value !== "found") return;
-  if (!val || val !== capturedPlatform.value) platformState.value = "idle";
+  if (val) {
+    if (platformState.value === "found" || capturedPlatformAvailable.value) {
+      capturedPlatformAvailable.value = false;
+      capturedPlatformBrowser.value = "";
+    }
+    if (platformState.value !== "idle" && platformState.value !== "filled") {
+      platformState.value = "idle";
+    }
+  } else if (platformState.value === "idle" || platformState.value === "notfound") {
+    if (capturedPlatformAvailable.value) platformState.value = "found";
+    else if (editTarget.value?.hasPlatformToken) platformState.value = "stored";
+  }
 });
 
 // 换服务商时重置这条凭证的状态：能读的直接试一次，不能读的清成空状态
@@ -527,8 +576,10 @@ watch(
   () => form.value.provider,
   (provider) => {
     platformReadSeq += 1;
-    capturedPlatform.value = "";
+    capturedPlatformAvailable.value = false;
     capturedPlatformBrowser.value = "";
+    credentialFound.value = false;
+    credentialBrowser.value = "";
     const stored =
       editTarget.value && editTarget.value.provider === provider && editTarget.value.hasPlatformToken;
     platformState.value = stored ? "stored" : "idle";
@@ -609,20 +660,23 @@ const submit = async () => {
       return;
     }
     saving.value = true;
-    // 平台登录态来自浏览器读取时记下来源（下次先试同一个浏览器）；手填/粘贴的留空
-    const platformSource =
-      effectivePlatformToken.value && effectivePlatformToken.value === capturedPlatform.value
-        ? capturedPlatformBrowser.value
-        : "";
     try {
       const extra = extraPayload();
+      // 平台登录态来自浏览器探测时只提交标记，由 preload 受控模块读取并落盘；手填值照常提交
+      const useBrowserPlatformToken =
+        !effectivePlatformToken.value && capturedPlatformAvailable.value ? true : undefined;
+      const useBrowserCredential =
+        canReadCredentialFromBrowser.value && !effectiveApiKey.value && credentialFound.value
+          ? true
+          : undefined;
       if (editTarget.value) {
         await window.services.updateSubscription({
           id: editTarget.value.id,
           label: form.value.label,
           apiKey: effectiveApiKey.value || undefined,
+          useBrowserCredential,
           platformToken: effectivePlatformToken.value || undefined,
-          platformTokenSource: effectivePlatformToken.value ? platformSource : undefined,
+          useBrowserPlatformToken,
           extra,
         });
         MessagePlugin.success(t("commonApp.subscription.savedToast"));
@@ -631,8 +685,9 @@ const submit = async () => {
           provider: form.value.provider,
           label: form.value.label,
           apiKey: effectiveApiKey.value,
+          useBrowserCredential,
           platformToken: effectivePlatformToken.value || undefined,
-          platformTokenSource: effectivePlatformToken.value ? platformSource : undefined,
+          useBrowserPlatformToken,
           extra,
         });
         MessagePlugin.success(t("commonApp.subscription.addedToast"));
@@ -650,7 +705,7 @@ const submit = async () => {
   // 手填了 Cookie 就一定走「写入登录态」的分支（编辑时也一样：用户就是要换登录态）
   const cookie = effectiveCookie.value;
   const extra = extraPayload();
-  if (editTarget.value && !cookie) {
+  if (editTarget.value && !cookie && !capturedCookieAvailable.value) {
     // 只改备注名 / 手选目录 / 控制台版本，不动 Cookie
     try {
       saving.value = true;
@@ -673,11 +728,12 @@ const submit = async () => {
   saving.value = true;
   try {
     if (editTarget.value) {
+      // 没手填但探测到浏览器登录态：只传标记，由 preload 内部读取并写入，明文不经过页面
       await window.services.updateSubscription({
         id: editTarget.value.id,
         label: form.value.label,
-        cookie,
-        cookieSource: cookie === capturedCookie.value ? capturedBrowser.value : "",
+        cookie: cookie || undefined,
+        useBrowserCookie: !cookie && capturedCookieAvailable.value ? true : undefined,
         cookieDirs: formDirs.value,
         extra,
       });
@@ -686,8 +742,7 @@ const submit = async () => {
       await window.services.addSubscription({
         provider: form.value.provider,
         label: form.value.label,
-        cookie,
-        cookieSource: cookie === capturedCookie.value ? capturedBrowser.value : "",
+        cookie: cookie || undefined,
         cookieDirs: formDirs.value,
         extra,
       });
@@ -741,7 +796,7 @@ const amountText = (w) => {
 const canSave = computed(() =>
   isApiKeyProvider.value
     ? !!effectiveApiKey.value || providerDiscoverable.value || canReadCredentialFromBrowser.value
-    : !!effectiveCookie.value,
+    : !!effectiveCookie.value || capturedCookieAvailable.value,
 );
 
 // 没有平台登录态时，卡片上的「填写平台登录态」直接打开编辑弹窗定位到该字段
@@ -1390,6 +1445,12 @@ onUnmounted(() => {
             <div v-if="editFromCommon && !effectiveApiKey" class="subs-login-line is-ok">
               <CheckCircleFilledIcon />
               <span>{{ t('commonApp.subscription.apiKeyFromCommon', { name: editFromCommon }) }}</span>
+            </div>
+            <div v-else-if="captureState === 'found'" class="subs-login-line is-ok">
+              <CheckCircleFilledIcon />
+              <span>{{ credentialBrowser
+                ? t('commonApp.subscription.cookieFoundIn', { browser: credentialBrowser })
+                : t('commonApp.subscription.cookieFound') }}</span>
             </div>
             <div v-else-if="captureState === 'stored'" class="subs-login-line is-ok">
               <CheckCircleFilledIcon />

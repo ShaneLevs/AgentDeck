@@ -31,6 +31,7 @@ const legacy = require('./legacy')
 const { assertSafeUrl, safeLookup } = require('./net-guard')
 const { readCommonProviders } = require('./common')
 const deepseekSchedule = require('./deepseek-schedule')
+const { confirmNative } = require('./native-dialog')
 // 新增站点的适配器与公共底层（原有 4 家仍在本文件内定义，行为不变）
 const core = require('./providers/core')
 const { ADAPTERS: EXTRA_ADAPTERS } = require('./providers')
@@ -95,13 +96,78 @@ const getSubscriptionConsent = () => {
   }
 }
 
-const setSubscriptionConsent = (enabled) => {
+// 授权变更纪元：撤销授权时递增，用于让撤销前启动的扫描结果失效，避免回写明文缓存。
+let consentEpoch = 0
+let consentRequestPromise = null
+
+const writeConsentDoc = (enabled) => {
   const docId = consentDocId()
   const existing = db.get(docId)
   const doc = { _id: docId, data: { enabled: !!enabled, answered: true }, updatedAt: Date.now() }
   if (existing && existing._rev) doc._rev = existing._rev
   putLocalOnly(doc)
   return getSubscriptionConsent()
+}
+
+const displayHost = (value) => {
+  const text = String(value || '').trim()
+  if (!text) return ''
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`)
+    return url.hostname || text
+  } catch (e) {
+    return text
+  }
+}
+
+// 原生确认框里展示的「目标站点」清单：只列声明了浏览器读取目标（Cookie 主机或 localStorage 来源）的适配器。
+const consentTargetsText = () => {
+  const lines = []
+  for (const adapter of Object.values(ADAPTERS)) {
+    const hosts = []
+    if (!adapter.manualCookieOnly && Array.isArray(adapter.cookieHosts) && adapter.cookieHosts.length &&
+        Array.isArray(adapter.cookieNames) && adapter.cookieNames.length) {
+      hosts.push(...adapter.cookieHosts)
+    }
+    if (Array.isArray(adapter.localStorageOrigins) && adapter.localStorageOrigins.length &&
+        Array.isArray(adapter.localStorageKeys) && adapter.localStorageKeys.length) {
+      hosts.push(...adapter.localStorageOrigins)
+    }
+    const targets = Array.from(new Set(hosts.map(displayHost).filter(Boolean)))
+    if (!targets.length) continue
+    lines.push(`${providerLabelOf(adapter.id)}: ${targets.join(', ')}`)
+  }
+  return lines.length ? lines.join('\n') : t('service.subscription.consentConfirmNoTargets')
+}
+
+/**
+ * 启用订阅用量：必须由 preload 弹出原生确认框，向用户说明会读取哪些目标站点以及读取用途。
+ * 页面只能发起请求，不能直接写入布尔值伪造授权；取消则不启用。
+ */
+const requestSubscriptionConsent = async () => {
+  if (getSubscriptionConsent().enabled) return getSubscriptionConsent()
+  if (consentRequestPromise) return consentRequestPromise
+  consentRequestPromise = (async () => {
+    const title = t('service.subscription.consentConfirmTitle')
+    const message = t('service.subscription.consentConfirmMessage', {
+      targets: consentTargetsText(),
+    })
+    const confirmed = await confirmNative(title, message)
+    if (!confirmed) return writeConsentDoc(false)
+    return writeConsentDoc(true)
+  })()
+  try {
+    return await consentRequestPromise
+  } finally {
+    consentRequestPromise = null
+  }
+}
+
+// 撤销授权：清空探测缓存与队列，并让撤销前启动的扫描结果失效。
+const revokeSubscriptionConsent = () => {
+  consentEpoch += 1
+  clearCaptureCache()
+  return writeConsentDoc(false)
 }
 
 const requireSubscriptionConsent = () => {
@@ -1491,6 +1557,11 @@ const captureCache = new Map() // cacheKey -> { at, result }
 // 并行只会更慢，还可能出现多个子进程。
 const captureQueues = new Map() // provider -> 队列尾巴（永远不会 reject）
 
+const clearCaptureCache = () => {
+  captureCache.clear()
+  captureQueues.clear()
+}
+
 const captureCacheKeyOf = (provider, customDirs, preferredBrowser) =>
   `${provider}|${(customDirs || []).join('\n')}|${preferredBrowser || ''}`
 
@@ -1612,6 +1683,7 @@ const runLocalStorageScan = (payload) =>
  */
 const captureCookie = async (provider, { customDirs = [], preferredBrowser = '' } = {}) => {
   requireSubscriptionConsent()
+  const epoch = consentEpoch
   const adapter = getAdapter(provider)
   if (!adapter) return { found: false, error: 'unknown_provider' }
   if (adapter.authKind === AUTH_API_KEY) return { found: false, error: 'api_key_provider' }
@@ -1664,10 +1736,30 @@ const captureCookie = async (provider, { customDirs = [], preferredBrowser = '' 
   }
 
   const result = await enqueueCapture(provider, runScan)
+  // 扫描期间被撤销授权：结果必须作废，不能写入缓存或返回给任何调用方。
+  requireSubscriptionConsent()
+  if (consentEpoch !== epoch) throw makeError(ERR_DISABLED, 'subscription usage disabled')
   // 只缓存成功：失败可能是「刚登录完还没刷新」或钥匙串没点，用户马上重试应该真的重扫
   if (result.found) captureCache.set(key, { at: Date.now(), result })
   else captureCache.delete(key)
   return result
+}
+
+/**
+ * 页面可调用的安全探测：只返回「是否读到 / 哪个浏览器 / 失败原因」，
+ * 会话 Cookie 明文永远留在受控模块内部，不跨 preload 边界。
+ */
+const probeCookie = async (provider, options = {}) => {
+  const result = await captureCookie(provider, options)
+  const out = { found: !!result.found, browser: result.browser || '' }
+  if (result.error) out.error = result.error
+  if (result.keychainBlocked) out.keychainBlocked = result.keychainBlocked
+  if (result.appBound) out.appBound = true
+  if (result.supported === false) out.supported = false
+  if (Array.isArray(result.browsers) && result.browsers.length) {
+    out.browsers = result.browsers.filter(Boolean)
+  }
+  return out
 }
 
 /**
@@ -1687,6 +1779,7 @@ const capturePlatformToken = async (
   { customDirs = [], preferredBrowser = '', fresh = false } = {},
 ) => {
   requireSubscriptionConsent()
+  const epoch = consentEpoch
   const adapter = getAdapter(provider)
   if (!adapter) return { found: false, error: 'unknown_provider' }
   const origins = Array.isArray(adapter.localStorageOrigins) ? adapter.localStorageOrigins : []
@@ -1720,9 +1813,23 @@ const capturePlatformToken = async (
   }
 
   const result = await enqueueCapture(`platform:${provider}`, runScan)
+  // 扫描期间被撤销授权：结果必须作废，不能写入缓存或返回给任何调用方。
+  requireSubscriptionConsent()
+  if (consentEpoch !== epoch) throw makeError(ERR_DISABLED, 'subscription usage disabled')
   if (result.found) captureCache.set(key, { at: Date.now(), result })
   else captureCache.delete(key)
   return result
+}
+
+// 安全探测包装：同样只暴露状态，不把 token 原文返回页面。
+const probePlatformToken = async (provider, options = {}) => {
+  const result = await capturePlatformToken(provider, options)
+  const out = { found: !!result.found, browser: result.browser || '' }
+  if (result.error) out.error = result.error
+  if (Array.isArray(result.browsers) && result.browsers.length) {
+    out.browsers = result.browsers.filter(Boolean)
+  }
+  return out
 }
 
 // 自动回读用的薄包装：扫描异常只记日志并当作没读到，不让整条刷新链报错
@@ -1806,12 +1913,15 @@ const addSubscription = async ({
   apiKey,
   platformToken,
   platformTokenSource,
+  useBrowserPlatformToken,
+  useBrowserCredential,
   extra,
 } = {}) => {
   requireSubscriptionConsent()
   const adapter = getAdapter(provider)
   if (!adapter) throw makeError(ERR_EMPTY, 'unknown_provider')
   const isExtra = isExtraAdapter(adapter)
+  const dirs = normalizeDirs(cookieDirs)
 
   // 手动添加同服务的订阅时替换掉「通用配置自动关联」的那条：
   // 否则同一个服务会出现两张卡片，用户也分不清哪张才是自己填的 Key。
@@ -1822,7 +1932,7 @@ const addSubscription = async ({
   if (adapter.authKind === AUTH_API_KEY) {
     let key = String(apiKey || '').trim()
     // 可自动发现凭证（如本机 Cline 登录态 / Wylon 浏览器 localStorage）：
-    // 用户没填 Key 时试一次，读到直接保存
+    // 用户没填 Key 时试一次，读到直接保存。读取与落盘都在 preload 内完成，明文不回传页面。
     let discovered = null
     let browserCaptureError = ''
     const extraValues = isExtra ? normalizeExtraInput(extra, adapter) : null
@@ -1830,8 +1940,14 @@ const addSubscription = async ({
       discovered = safeDiscover(adapter, extraValues ? decryptExtraPlain(extraValues, adapter) : {})
       if (discovered) key = discovered.credential
     }
-    if (isExtra && !key && adapterHasLocalStorageCredential(adapter)) {
-      const captured = await capturePlatformToken(provider, { fresh: true }).catch(() => null)
+    const wantsBrowserCredential =
+      useBrowserCredential === true || (!key && isExtra && adapterHasLocalStorageCredential(adapter))
+    if (isExtra && !key && adapterHasLocalStorageCredential(adapter) && wantsBrowserCredential) {
+      const captured = await capturePlatformToken(provider, {
+        customDirs: dirs,
+        preferredBrowser: '',
+        fresh: true,
+      }).catch(() => null)
       if (captured && captured.found && isNonEmptyString(captured.token)) {
         key = captured.token
         discovered = { credential: captured.token, extra: {}, source: captured.browser || '' }
@@ -1848,10 +1964,24 @@ const addSubscription = async ({
       if (browserCaptureError) throw makeError(browserCaptureError, 'credential not found')
       throw makeError(ERR_NO_KEY, 'api key required')
     }
-    // 平台登录态先归一化再加密：整段 JSON 存下来只会让平台回 40003
-    const platformSecret = adapter.platformToken && !isBlankPlatformToken(platformToken)
-      ? normalizePlatformToken(platformToken)
-      : ''
+    // 平台登录态先归一化再加密：整段 JSON 存下来只会让平台回 40003。
+    // 优先使用本次手填的值；否则若用户通过读取按钮确认，则在 preload 内部从浏览器读取并落盘。
+    let platformSecret = ''
+    let platformBrowser = ''
+    let platformFromBrowser = false
+    if (adapter.platformToken && !isBlankPlatformToken(platformToken)) {
+      platformSecret = normalizePlatformToken(platformToken)
+    } else if (adapter.platformToken && useBrowserPlatformToken === true) {
+      const captured = await capturePlatformToken(provider, { customDirs: dirs, preferredBrowser: '' })
+      if (captured && captured.found && isNonEmptyString(captured.token)) {
+        platformSecret = normalizePlatformToken(captured.token)
+        platformBrowser = captured.browser || ''
+        platformFromBrowser = true
+      } else {
+        const code = (captured && captured.error) || 'not_found'
+        throw makeError(code, 'platform token not found')
+      }
+    }
     // 先查一次：Key 无效就不该存进去，避免列表里多一条永远失败的记录
     let snapshot
     let renewedCredential = ''
@@ -1880,7 +2010,11 @@ const addSubscription = async ({
     }
     if (platformSecret) {
       item.platformToken = crypto.encrypt(platformSecret)
-      const tokenSource = typeof platformTokenSource === 'string' ? platformTokenSource.trim() : ''
+      const tokenSource = platformFromBrowser
+        ? platformBrowser
+        : typeof platformTokenSource === 'string'
+          ? platformTokenSource.trim()
+          : ''
       if (tokenSource) item.platformTokenSource = tokenSource
     }
     if (isExtra && extraValues) item.extra = encryptExtraInput(extraValues, adapter)
@@ -1889,7 +2023,6 @@ const addSubscription = async ({
     return publicItem(item)
   }
 
-  const dirs = normalizeDirs(cookieDirs)
   // 手抄的 Cookie 先规整（去掉引号/前缀，只有值时补全名称）
   let header = cookie ? normalizeCookieInput(cookie, adapter) : ''
   let source = cookieSource || ''
@@ -1948,6 +2081,9 @@ const updateSubscription = async ({
   apiKey,
   platformToken,
   platformTokenSource,
+  useBrowserCookie,
+  useBrowserPlatformToken,
+  useBrowserCredential,
   extra,
 } = {}) => {
   const items = readDoc()
@@ -1956,6 +2092,7 @@ const updateSubscription = async ({
   const item = { ...items[index] }
   if (typeof label === 'string') item.label = label
   if (cookieDirs !== undefined) item.cookieDirs = normalizeDirs(cookieDirs)
+  const dirs = normalizeDirs(item.cookieDirs)
 
   const extraAdapter = getAdapter(item.provider)
   // 新增适配器：凭证 / extraFields 有变化才重新取数。留空表示沿用旧值。
@@ -1963,7 +2100,9 @@ const updateSubscription = async ({
     const nextKey = typeof apiKey === 'string' && apiKey.trim() ? apiKey.trim() : ''
     const hasExtra = extra && typeof extra === 'object'
     const extraPlain = hasExtra ? { ...extraOf(item, extraAdapter), ...normalizeExtraInput(extra, extraAdapter) } : extraOf(item, extraAdapter)
-    const fetched = nextKey || (cookie && cookie.trim()) || hasExtra
+    const wantsBrowserCredential = useBrowserCredential === true && !nextKey
+    const wantsBrowserCookie = useBrowserCookie === true && !(cookie && cookie.trim())
+    const fetched = nextKey || (cookie && cookie.trim()) || hasExtra || wantsBrowserCredential || wantsBrowserCookie
     if (!fetched) {
       items[index] = item
       writeDoc(items)
@@ -1971,27 +2110,55 @@ const updateSubscription = async ({
     }
     requireSubscriptionConsent()
     if (extraAdapter.authKind === AUTH_API_KEY) {
-      const key = nextKey || (item.credential ? secretOf(item) : '')
-      let credential = key
-      if (!credential) {
+      let key = nextKey || (item.credential ? secretOf(item) : '')
+      if (wantsBrowserCredential) {
+        const captured = await capturePlatformToken(item.provider, {
+          customDirs: dirs,
+          preferredBrowser: '',
+          fresh: true,
+        }).catch(() => null)
+        if (!captured || !captured.found || !isNonEmptyString(captured.token)) {
+          const code = (captured && captured.error) || 'not_found'
+          throw makeError(code, 'credential not found')
+        }
+        key = captured.token
+        item.credential = crypto.encrypt(key)
+        item.credentialSource = 'discovered'
+        item.commonProvider = ''
+      } else if (!key) {
         const discovered = typeof extraAdapter.discover === 'function' ? safeDiscover(extraAdapter, extraPlain) : null
         if (!discovered) throw makeError(ERR_NO_KEY, 'api key required')
-        credential = discovered.credential
+        key = discovered.credential
       }
       if (nextKey) {
         item.credential = crypto.encrypt(nextKey)
         item.credentialSource = 'manual'
         item.commonProvider = ''
       }
-      const split = splitAdapterSnapshot(await extraAdapter.fetchUsage(credential, extraPlain, adapterCtx()))
+      const split = splitAdapterSnapshot(await extraAdapter.fetchUsage(key, extraPlain, adapterCtx()))
       item.snapshot = { ...split.snapshot, fetchedAt: Date.now() }
       if (split.renewedCredential) applyRenewedCredential(item, split.renewedCredential)
     } else {
-      const header = cookie ? normalizeCookieInput(cookie, extraAdapter) : secretOf(item)
+      let header = cookie ? normalizeCookieInput(cookie, extraAdapter) : ''
+      let source = cookieSource || ''
+      if (!header && useBrowserCookie === true) {
+        const preferred = item.cookieSource === SOURCE_MANUAL ? '' : item.cookieSource || ''
+        const captured = await captureCookie(item.provider, { customDirs: dirs, preferredBrowser: preferred })
+        if (!captured.found) {
+          const err = makeError(captured.error || 'not_found', 'cookie not found')
+          err.appBound = captured.appBound
+          err.keychainBlocked = captured.keychainBlocked || ''
+          throw err
+        }
+        header = captured.header
+        source = captured.browser || ''
+      }
+      if (!header) header = secretOf(item)
       if (!header) throw makeError(ERR_UNAUTHORIZED, 'no cookie')
-      if (cookie) {
+      if (cookie || useBrowserCookie === true) {
+        if (!/^[^=;]+=[^;]*/.test(header)) throw makeError(ERR_INVALID_COOKIE, 'invalid cookie')
         item.cookie = crypto.encrypt(header)
-        item.cookieSource = cookieSource || SOURCE_MANUAL
+        item.cookieSource = source || SOURCE_MANUAL
       }
       const split = splitAdapterSnapshot(await extraAdapter.fetchUsage(header, extraPlain, adapterCtx()))
       item.snapshot = { ...split.snapshot, fetchedAt: Date.now() }
@@ -2016,10 +2183,26 @@ const updateSubscription = async ({
     const nextKey = typeof apiKey === 'string' && apiKey.trim() ? apiKey.trim() : ''
     // 平台登录态与 addSubscription 共用同一个归一化入口；`{}` / 截断 JSON 这类认不出的
     // 输入要报 invalid_platform_token，不能静默当成「留空沿用旧值」。
-    const nextPlatform =
+    let nextPlatform =
       adapter.platformToken && !isBlankPlatformToken(platformToken)
         ? normalizePlatformToken(platformToken)
         : ''
+    let platformBrowser = ''
+    let platformFromBrowser = false
+    if (!nextPlatform && adapter.platformToken && useBrowserPlatformToken === true) {
+      const captured = await capturePlatformToken(adapter.id, {
+        customDirs: dirs,
+        preferredBrowser: item.platformTokenSource || '',
+      })
+      if (captured && captured.found && isNonEmptyString(captured.token)) {
+        nextPlatform = normalizePlatformToken(captured.token)
+        platformBrowser = captured.browser || ''
+        platformFromBrowser = true
+      } else {
+        const code = (captured && captured.error) || 'not_found'
+        throw makeError(code, 'platform token not found')
+      }
+    }
     if (nextKey || nextPlatform) {
       requireSubscriptionConsent()
       if (nextKey) {
@@ -2031,7 +2214,11 @@ const updateSubscription = async ({
       if (nextPlatform) {
         item.platformToken = crypto.encrypt(nextPlatform)
         // 浏览器读过来源就记下来（下次先试同一个浏览器）；手动粘贴的会清空，避免 UI 说成「从浏览器读到」
-        const tokenSource = typeof platformTokenSource === 'string' ? platformTokenSource.trim() : ''
+        const tokenSource = platformFromBrowser
+          ? platformBrowser
+          : typeof platformTokenSource === 'string'
+            ? platformTokenSource.trim()
+            : ''
         item.platformTokenSource = tokenSource
       }
       // 自动条目本机没有 Key 副本：优先用本次粘贴的，其次回通用配置取
@@ -2051,14 +2238,27 @@ const updateSubscription = async ({
     return publicItem(item)
   }
 
-  if (cookie) {
+  if (cookie || useBrowserCookie === true) {
     requireSubscriptionConsent()
     const adapter = getAdapter(item.provider)
     if (!adapter) throw makeError(ERR_EMPTY, 'unknown_provider')
-    const header = normalizeCookieInput(cookie, adapter)
+    let header = cookie ? normalizeCookieInput(cookie, adapter) : ''
+    let source = cookieSource || ''
+    if (!header) {
+      const preferred = item.cookieSource === SOURCE_MANUAL ? '' : item.cookieSource || ''
+      const captured = await captureCookie(item.provider, { customDirs: dirs, preferredBrowser: preferred })
+      if (!captured.found) {
+        const err = makeError(captured.error || 'not_found', 'cookie not found')
+        err.appBound = captured.appBound
+        err.keychainBlocked = captured.keychainBlocked || ''
+        throw err
+      }
+      header = captured.header
+      source = captured.browser || ''
+    }
     if (!/^[^=;]+=[^;]*/.test(header)) throw makeError(ERR_INVALID_COOKIE, 'invalid cookie')
     item.cookie = crypto.encrypt(header)
-    item.cookieSource = cookieSource || SOURCE_MANUAL
+    item.cookieSource = source || SOURCE_MANUAL
     item.snapshot = { ...(await adapter.fetchUsage(header)), fetchedAt: Date.now() }
     item.lastError = ''
     item.lastErrorAt = 0
@@ -2265,7 +2465,8 @@ const getSubscriptionsTray = () => {
 module.exports = {
   getProviders,
   getSubscriptionConsent,
-  setSubscriptionConsent,
+  requestSubscriptionConsent,
+  revokeSubscriptionConsent,
   getSubscriptions,
   addSubscription,
   updateSubscription,
@@ -2273,16 +2474,18 @@ module.exports = {
   refreshSubscription,
   refreshAll,
   reloginSubscription,
-  captureCookie,
-  capturePlatformToken,
+  probeCookie,
+  probePlatformToken,
   pickCookieDir,
   openLogin,
   getSubscriptionsTray,
   fetchSubscriptionMonth,
   renameProviderBinding,
   AUTO_REFRESH_MS,
-  // 冒烟测试用
+  // 冒烟测试用（仅内部/测试可见，不暴露给渲染层）
   _internal: {
+    captureCookie,
+    capturePlatformToken,
     windowKeyOf,
     formatReset,
     readDoc,
@@ -2322,9 +2525,14 @@ module.exports = {
     setLocalStorageScanner: (fn) => {
       localStorageScanner = fn
     },
-    clearCaptureCache: () => {
-      captureCache.clear()
-      captureQueues.clear()
+    clearCaptureCache,
+    setConsentForTest: (enabled) => {
+      if (!enabled) {
+        consentEpoch += 1
+        clearCaptureCache()
+      }
+      return writeConsentDoc(!!enabled)
     },
+    captureTargetsText: consentTargetsText,
   },
 }

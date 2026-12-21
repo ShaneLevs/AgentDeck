@@ -195,6 +195,9 @@
       },
       "pickDirTitle": "Choose browser data folder",
       "pickDirConfirm": "Use this folder",
+      "consentConfirmTitle": "Enable subscription usage?",
+      "consentConfirmMessage": "When enabled, AgentDeck will read local browser sessions for the following sites and use them only to query your subscription usage from those sites' official APIs:\n\n{targets}\n\nOnly each site's declared session cookie or specific localStorage key is read. Credentials are encrypted and stored on this machine; they are never uploaded to AgentDeck servers or shared with any model provider.\n\nAllow?",
+      "consentConfirmNoTargets": "(Only the scope declared by each site adapter is read)",
       "remaining": "{window} {percent}% left",
       "localUnavailable": "The local database is unavailable. Subscription credentials will not be written to the uTools sync database; check disk permissions and retry."
     }

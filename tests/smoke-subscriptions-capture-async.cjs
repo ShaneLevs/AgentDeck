@@ -40,7 +40,7 @@ global.window = {
 
 const subs = require('../public/preload/services/subscriptions')
 const parse = subs._internal
-subs.setSubscriptionConsent(true)
+parse.setConsentForTest(true)
 
 let passed = 0
 let failed = 0
@@ -87,7 +87,7 @@ const MISS = { cookies: [], appBound: false, supported: true, scanned: ['Chrome'
   console.log('1. 异步：返回 thenable，扫描期间主线程可继续跑')
   installScanner(1500, HIT)
   const order = []
-  const pending = subs.captureCookie('open-design')
+  const pending = parse.captureCookie('open-design')
   ok(pending && typeof pending.then === 'function', 'captureCookie 返回 thenable')
   const timer = new Promise((r) =>
     setTimeout(() => {
@@ -107,8 +107,8 @@ const MISS = { cookies: [], appBound: false, supported: true, scanned: ['Chrome'
   console.log('2. 并发：同一 provider 两次调用只扫一次')
   installScanner(300, HIT)
   const [a, b] = await Promise.all([
-    subs.captureCookie('open-design'),
-    subs.captureCookie('open-design'),
+    parse.captureCookie('open-design'),
+    parse.captureCookie('open-design'),
   ])
   ok(scanCalls === 1, `同一 provider 并发两次只扫一次（实际 ${scanCalls} 次）`)
   ok(a.found === true && b.found === true, '两次调用都拿到命中结果')
@@ -116,21 +116,21 @@ const MISS = { cookies: [], appBound: false, supported: true, scanned: ['Chrome'
 
   // 参数不同时不能错误复用：同一个 provider 换了 customDirs 要重新扫
   installScanner(50, HIT)
-  await subs.captureCookie('open-design', { customDirs: [] })
-  await subs.captureCookie('open-design', { customDirs: ['/tmp/other-profile'] })
+  await parse.captureCookie('open-design', { customDirs: [] })
+  await parse.captureCookie('open-design', { customDirs: ['/tmp/other-profile'] })
   ok(scanCalls === 2, 'customDirs 不同 → 分别扫描（不错误复用）')
 
   // ==================== 3. 探测缓存 ====================
   console.log('3. 探测缓存：30 秒内成功结果直接复用')
   installScanner(50, HIT)
-  await subs.captureCookie('open-design')
-  await subs.captureCookie('open-design')
+  await parse.captureCookie('open-design')
+  await parse.captureCookie('open-design')
   ok(scanCalls === 1, '20 次连点只扫一次（成功结果进缓存）')
 
   // 失败不缓存：用户可能刚在浏览器里登录完，重试必须真的重扫
   installScanner(10, MISS)
-  const miss1 = await subs.captureCookie('open-design')
-  const miss2 = await subs.captureCookie('open-design')
+  const miss1 = await parse.captureCookie('open-design')
+  const miss2 = await parse.captureCookie('open-design')
   ok(miss1.found === false && miss2.found === false, '未命中时 found=false')
   ok(scanCalls === 2, '失败结果不进缓存（第二次真的重扫）')
 
@@ -142,7 +142,7 @@ const MISS = { cookies: [], appBound: false, supported: true, scanned: ['Chrome'
   try {
     installScanner(400, HIT)
     const started = Date.now()
-    const timedOut = await subs.captureCookie('open-design')
+    const timedOut = await parse.captureCookie('open-design')
     const cost = Date.now() - started
     ok(timedOut.found === false, '超时后 found=false')
     ok(timedOut.error === 'timeout', `超时错误码是 timeout（got=${timedOut.error}）`)
@@ -155,9 +155,9 @@ const MISS = { cookies: [], appBound: false, supported: true, scanned: ['Chrome'
   // ==================== 5. 退化输入 ====================
   console.log('5. 退化输入')
   installScanner(10, HIT)
-  const apiKeyProvider = await subs.captureCookie('opencode-go')
+  const apiKeyProvider = await parse.captureCookie('opencode-go')
   ok(apiKeyProvider.found === false && apiKeyProvider.error === 'api_key_provider', 'API Key 型不扫浏览器')
-  const unknown = await subs.captureCookie('nope')
+  const unknown = await parse.captureCookie('nope')
   ok(unknown.found === false && unknown.error === 'unknown_provider', '未知 provider 直接返回')
   ok(scanCalls === 0, '上述两种情况都没有启动扫描')
 
@@ -165,7 +165,7 @@ const MISS = { cookies: [], appBound: false, supported: true, scanned: ['Chrome'
   installScanner(10, HIT)
   parse.setCaptureScanner(async () => ({ error: 'worker_exit_1' }))
   parse.clearCaptureCache()
-  const broken = await subs.captureCookie('open-design')
+  const broken = await parse.captureCookie('open-design')
   ok(broken.found === false && broken.error === 'scan_failed', '扫描进程异常 → scan_failed')
 
   // ==================== 6. 平台登录态（localStorage） ====================
@@ -183,35 +183,35 @@ const MISS = { cookies: [], appBound: false, supported: true, scanned: ['Chrome'
   })
   parse.clearCaptureCache()
 
-  const token = await subs.capturePlatformToken('deepseek')
+  const token = await parse.capturePlatformToken('deepseek')
   ok(token.found === true, '命中平台登录态')
   ok(token.token === '{"value":"tok-abc"}', '返回原始 localStorage 值（交给统一的归一化入口）')
   ok(token.browser === 'ego lite', '结果带上命中的浏览器')
   ok(parse.normalizePlatformToken(token.token) === 'tok-abc', '整段 {"value":…} 能归一化成裸 token')
 
-  await subs.capturePlatformToken('deepseek')
+  await parse.capturePlatformToken('deepseek')
   ok(lsCalls === 1, '30 秒内连点只扫一次（成功结果进缓存）')
 
   // Cookie 与平台登录态用各自的缓存键 / 队列：上面 cookie 缓存不该命中这里
   installScanner(10, HIT)
-  const cookieAgain = await subs.captureCookie('open-design')
+  const cookieAgain = await parse.captureCookie('open-design')
   ok(cookieAgain.found === true && scanCalls === 1, 'Cookie 扫描没有被 localStorage 缓存影响')
   ok(lsCalls === 1, 'localStorage 扫描也没有被 Cookie 调用触发')
 
-  const noLsp = await subs.capturePlatformToken('opencode-go')
+  const noLsp = await parse.capturePlatformToken('opencode-go')
   ok(noLsp.found === false && noLsp.error === 'no_local_storage', '没有 localStorage 目标的站点直接返回')
-  const unknownPlatform = await subs.capturePlatformToken('nope')
+  const unknownPlatform = await parse.capturePlatformToken('nope')
   ok(unknownPlatform.error === 'unknown_provider', '未知 provider 直接返回')
   ok(lsCalls === 1, '上述两种情况都没有启动扫描')
 
   // 未命中 / 扫描异常都要有可展示的失败结果，不能抛异常
   parse.clearCaptureCache()
   lsResult = { values: [] }
-  const lsMiss = await subs.capturePlatformToken('deepseek')
+  const lsMiss = await parse.capturePlatformToken('deepseek')
   ok(lsMiss.found === false && !lsMiss.error, '未命中时 found=false')
   parse.clearCaptureCache()
   parse.setLocalStorageScanner(async () => ({ error: 'worker_exit_1' }))
-  const lsBroken = await subs.capturePlatformToken('deepseek')
+  const lsBroken = await parse.capturePlatformToken('deepseek')
   ok(lsBroken.found === false && lsBroken.error === 'scan_failed', '扫描进程异常 → scan_failed')
 
   console.log(`\n${failed === 0 ? '✅' : '❌'} passed=${passed} failed=${failed}`)

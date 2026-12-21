@@ -34,8 +34,8 @@ global.window = {
 const subs = require('../public/preload/services/subscriptions')
 const { windowKeyOf, formatReset, writeDoc, readDoc } = subs._internal
 
-// 后续用例涉及更新订阅（会校验用户授权），先模拟用户已同意首次使用弹窗。
-subs.setSubscriptionConsent(true)
+// 后续用例涉及更新订阅（会校验用户授权），模拟用户已同意首次使用弹窗。
+subs._internal.setConsentForTest(true)
 
 let passed = 0
 let failed = 0

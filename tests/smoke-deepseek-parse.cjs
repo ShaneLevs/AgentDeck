@@ -69,7 +69,7 @@ https.get = (target, options, callback) => {
 
 const subs = require('../public/preload/services/subscriptions')
 const parse = subs._internal
-subs.setSubscriptionConsent(true)
+subs._internal.setConsentForTest(true)
 
 let passed = 0
 let failed = 0

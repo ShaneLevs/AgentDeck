@@ -93,7 +93,7 @@ const subs = require('../public/preload/services/subscriptions')
   ok(fake.extraFields[0].secret === false && fake.extraFields[0].type === 'select', 'select 字段标记非敏感')
 
   console.log('2. addSubscription 存取 extra')
-  subs.setSubscriptionConsent(true)
+  subs._internal.setConsentForTest(true)
   const item = await subs.addSubscription({
     provider: 'fake',
     label: 'Fake',

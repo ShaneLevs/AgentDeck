@@ -762,7 +762,17 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
      一直挂着 → 首次超时 15s / 重试 5s，超时（SIGKILL）即记 keychainBlocked 并让 findCookies 的
      stop() 立即终止后续所有浏览器；失败结果只缓存 60s（用户这次点「拒绝」，下次点「允许」不该要重启插件）。
      不带 -w 的 `find-generic-password -s <svc>` 是 10ms 且不弹窗，用来廉价判断条目是否存在。
-  keychainBlocked 会随 captureCookie 返回给渲染进程 → UI 显示「去 macOS 弹窗里点允许」而不是干巴巴「没找到」。
+  授权边界（订阅用量）：
+   - 页面只能读取授权状态（getSubscriptionConsent），启用必须调用 requestSubscriptionConsent：
+     preload 通过 native-dialog.js 弹原生确认框，动态列出会读取浏览器登录态的目标站点与用途，
+     仅在用户确认后写入授权文档；取消不启用。撤销用 revokeSubscriptionConsent，清除探测缓存/队列
+     并递增授权纪元，让撤销前启动的扫描结果失效、不再回写明文缓存。
+   - 浏览器凭证读取与用量查询全部留在 preload 受控模块内：页面不再拿到 setSubscriptionConsent、
+     captureSubscriptionCookie、captureSubscriptionPlatformToken。页面可用的 probeSubscriptionCookie /
+     probeSubscriptionPlatformToken 只返回 { found, browser, error, keychainBlocked, ... } 状态，
+     不返回 Cookie 头或 token 原文；保存时页面只提交 useBrowserCookie / useBrowserPlatformToken /
+     useBrowserCredential 标记（或用户手填值），由 addSubscription/updateSubscription 内部读取并加密落盘。
+   - keychainBlocked 会随 probeSubscriptionCookie 状态返回给渲染进程 → UI 显示「去 macOS 弹窗里点允许」而不是干巴巴「没找到」。
 
   **扫描在后台 worker 里跑，captureCookie 是异步方法**：扫描本身几毫秒到 330ms（未命中扫完 1500+ 目录），
   钥匙串没人点时更久。它以前是同步函数，桌面版走同步 XHR 就在 WebView 主线程上原地跑完，
@@ -777,7 +787,7 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
      - 弹窗关闭 / 换了服务时 UI 会作废在途结果（readSeq），晚到的结果不写 state。
   扫描顺序新增一位 preferredBrowser（订阅条目的 cookieSource，上次命中的浏览器）：
   手选目录 → preferredBrowser → 已知清单 → 自动发现 → Firefox → Safari，命中即止的语义不变。
-  调用点全部改成 await：SubscriptionsView 的 readCookie、addSubscription、reloginSubscription。
+  调用点全部改成 await：SubscriptionsView 的 readCookie（安全探测）、addSubscription、updateSubscription、reloginSubscription。
 
 平台登录态来源（public/preload/services/browser-localstorage.js）—— DeepSeek 的 userToken 不在 Cookie 里，
   而在 platform.deepseek.com 的 **localStorage**（Chromium 的 `Local Storage/leveldb`），所以复用了
@@ -794,11 +804,12 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
       4) 键值编码 `_<origin>\x00<编码前缀><名字>` / 值同理，**前缀 0x00 = UTF-16LE，0x01 = 8 位编码**（写反过，
          键名会变成一串乱码汉字）；0x01 先按 UTF-8 解，非法序列才退回 Latin-1。
     扫描顺序：customDirs → preferredBrowser → 已知清单 → 自动发现，命中即止（单个 profile 约 90ms / 20MB）。
-    对外接口：capturePlatformToken(provider, {customDirs, preferredBrowser})，扫描在
+    对外接口（仅内部/测试可见）：capturePlatformToken(provider, {customDirs, preferredBrowser})，扫描在
     services/localstorage-worker.js（与 cookie-worker 同宿主适配层）里跑，缓存/队列键带 `platform|` 前缀，
     与 Cookie 探测缓存互不影响；返回值 { found, browser, token }，token 是原始 localStorage 值，
-    仍由 normalizePlatformToken 统一归一化。UI 的「重新读取」与来源浏览器记录是 platformTokenSource
-    （publicItem 只回传浏览器名，不回传 token 原文）。
+    仍由 normalizePlatformToken 统一归一化。页面侧只能调 probeSubscriptionPlatformToken 拿状态
+    （不含 token），UI 的「重新读取」与来源浏览器记录是 platformTokenSource
+    （publicItem 只回传浏览器名，不回传 token 原文）；保存时由 preload 内部 capturePlatformToken 落盘。
 
 适配器（public/preload/services/subscriptions.js 的 ADAPTERS）:
   { id, authKind, loginUrl, fetchUsage(credential) }
@@ -856,7 +867,7 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
     用 refreshToken POST /v1/auth/tokens:refresh 换新（不提前抢，网页控制台会在到期前 60s 自己
     刷新同一份一次性 refreshToken），返回 renewedCredential 由 subscriptions.js 加密回写。
     适配器声明的 localStorageOrigins/Keys 复用 localStorage 采集通道：
-      - 新建留空 / 刷新时本机没存凭证：自动读一次并加密落库；
+      - 新建留空 / 刷新时本机没存凭证：自动读一次并加密落库（页面只看到探测状态，不接触明文）；
       - 存储凭证刷新 401（被网页轮换或过期）：capturePlatformToken(fresh:true) 跳过 30s 缓存
         回读浏览器最新值再试一次，成功即回写新凭证；读不到或不通过才抛 unauthorized。
     适配器返回值新增可选 renewedCredential（stepfun 换新 access/refresh 后也返回）：
@@ -905,9 +916,9 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
       翻月：fetchSubscriptionMonth({ id, year, month }) 只拉 cost（月度区只需要金额），
           走 services.js 与 api-manifest.js 的 subscriptions 分组；没有平台登录态时抛
           platform_token_missing。用户粘贴的平台登录态字段是 platformToken，与 credential 一样
-          走 crypto.encrypt 落盘，对外只暴露 hasPlatformToken；也可以由 capturePlatformToken
-          直接从本机 Chromium 浏览器的 localStorage 读取（见上文「平台登录态来源」，读出时记
-          platformTokenSource）。
+          走 crypto.encrypt 落盘，对外只暴露 hasPlatformToken；也可以在 preload 内部由
+          capturePlatformToken 从本机 Chromium 浏览器的 localStorage 读取并落盘（见上文「平台登录态来源」，
+          页面只收到探测状态，不接收 token 原文；读出时记 platformTokenSource）。
       i18n：卡片文案在 commonApp.subscription.{billing*,peak*,monthly*,platform*}；
           托盘三行文案在 native.json 的 tray.{subBalance,subToday,subPeak,subOffPeak,subPlatformMissing}
           （同步进 src-tauri/src/i18n.rs 的 TRAY_KEYS 清单）。

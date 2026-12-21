@@ -195,6 +195,9 @@
       },
       "pickDirTitle": "选择浏览器数据目录",
       "pickDirConfirm": "使用此目录",
+      "consentConfirmTitle": "确认启用订阅用量",
+      "consentConfirmMessage": "启用后，AgentDeck 会读取本机浏览器中以下站点的登录态，并仅用于向对应站点的官方接口查询你的订阅用量：\n\n{targets}\n\n读取范围仅限各站点声明的会话 Cookie 或 localStorage 指定键；凭证会加密保存在本机，不会上传到 AgentDeck 服务器，也不会提供给任何模型供应商。\n\n是否允许？",
+      "consentConfirmNoTargets": "（按各站点适配器声明的范围读取）",
       "remaining": "{window}剩余 {percent}%",
       "localUnavailable": "本地数据库不可用，订阅凭证不会保存到 uTools 同步库；请检查磁盘权限后重试"
     }

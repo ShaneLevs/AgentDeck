@@ -76,7 +76,7 @@ https.get = (target, options, callback) => {
 
 const subs = require('../public/preload/services/subscriptions')
 const parse = subs._internal
-subs.setSubscriptionConsent(true)
+subs._internal.setConsentForTest(true)
 
 let passed = 0
 let failed = 0
@@ -257,6 +257,46 @@ const LEGAL = [
   const month = await subs.fetchSubscriptionMonth({ id: monthItem.id, year: 2026, month: 12 })
   eq(month.cost, 0.5, '翻月拿到合计')
   eq(seenAuth[0]?.auth, `Bearer ${TOKEN}`, '翻月请求用的是干净 token')
+
+  // ==================== 4b. 浏览器平台登录态标记由 preload 内部读取落盘 ====================
+  console.log('4b. useBrowserPlatformToken 在 preload 内部读取并落盘')
+  clearItems()
+  let browserToken = TOKEN
+  parse.setLocalStorageScanner(async () => ({
+    values: [
+      {
+        browser: 'Chrome',
+        origin: 'https://platform.deepseek.com',
+        key: 'userToken',
+        value: JSON.stringify({ value: browserToken, __version: '0' }),
+      },
+    ],
+  }))
+  parse.clearCaptureCache()
+  const browserAdded = await subs.addSubscription({
+    provider: 'deepseek',
+    label: 'DeepSeek',
+    apiKey: DEEPSEEK_KEY,
+    useBrowserPlatformToken: true,
+  })
+  const browserRaw = parse.readDoc().find((i) => i.id === browserAdded.id)
+  eq(parse.platformTokenOf(browserRaw), TOKEN, 'addSubscription 用浏览器平台登录态并归一化落盘')
+  eq(browserRaw.platformTokenSource, 'Chrome', '记录命中的浏览器来源')
+  eq(!JSON.stringify(browserAdded).includes(TOKEN), true, '对外结构不含平台登录态明文')
+
+  browserToken = 'browser-token-2'
+  parse.clearCaptureCache()
+  reset()
+  route('https://api.deepseek.com/user/balance', 200, BALANCE)
+  route('https://platform.deepseek.com/api/v0/usage/by_api_key/cost', 200, envelope(COST))
+  route('https://platform.deepseek.com/api/v0/usage/by_api_key/amount', 200, envelope(AMOUNT))
+  const browserUpdated = await subs.updateSubscription({
+    id: browserAdded.id,
+    useBrowserPlatformToken: true,
+  })
+  const browserUpdatedRaw = parse.readDoc().find((i) => i.id === browserAdded.id)
+  eq(parse.platformTokenOf(browserUpdatedRaw), 'browser-token-2', 'updateSubscription 用浏览器平台登录态更新')
+  eq(!JSON.stringify(browserUpdated).includes('browser-token-2'), true, '更新结果不含平台登录态明文')
 
   // ==================== 5. 纯函数边界 ====================
   console.log('5. 归一化纯函数的边界')
