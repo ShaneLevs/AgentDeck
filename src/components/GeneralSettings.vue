@@ -140,7 +140,7 @@ const handleCatalogRefresh = async () => {
 // 启动/后台拉取完成后同步上次更新时间（catalogVersion 在灌入新数据时递增）。
 watch(catalogVersion, loadCatalogStatus)
 
-// uTools 跨设备同步：轮询只读检查，手动同步按钮才会写宿主同步库
+// uTools 跨设备同步：后台自动对账；按钮仅用于立即触发一次同步
 const syncStatus = ref(null)
 const syncBusy = ref(false)
 const syncStateText = () => {

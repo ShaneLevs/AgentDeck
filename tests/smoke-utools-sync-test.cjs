@@ -619,25 +619,19 @@ ok(prunedDirs.length === 5, `同步备份只保留最近 5 份（实际 ${pruned
   cloudStatus = 0
   await sleep(900)
   ok(reimported === true, '云端拉取完成后执行强制重导')
-  ok(!hostStore.has('agentdeck_config_pending'), '云端拉取完成后不自动推送本地文档到宿主')
-  eq(
-    hostDb.get('agentdeck_common_providers')?.data?.providers?.[0]?.name,
-    undefined,
-    '云端拉取完成后只读检查不覆盖宿主旧副本',
-  )
-  eq(hostCalls.put, callsBefore.put, '云端拉取完成后不向宿主写同步库')
-  eq(hostCalls.remove, callsBefore.remove, '云端拉取完成后不删宿主同步库')
-  const pendingStatus = utoolsSync.getStatus()
-  ok(pendingStatus.state === 'pendingPush', '只读检查发现本地待上传差异')
-  utoolsSync.manualSync()
-  ok(hostStore.has('agentdeck_config_pending'), '手动同步后推送本地文档')
+  ok(hostStore.has('agentdeck_config_pending'), '云端拉取完成后自动推送本地文档到宿主')
   eq(
     hostDb.get('agentdeck_common_providers')?.data?.providers?.[0]?.name,
     'desktop-provider',
-    '手动同步后本地桌面配置覆盖宿主旧副本',
+    '云端拉取完成后自动以本地较新配置覆盖宿主旧副本',
   )
+  ok(hostCalls.put > callsBefore.put, '云端拉取完成后自动写入宿主同步库')
+  const autoStatus = utoolsSync.getStatus()
+  ok(autoStatus.state === 'synced', '自动 reconcile 后状态为已同步')
+  utoolsSync.manualSync()
+  ok(utoolsSync.getStatus().state === 'synced', '立即同步按钮重复触发保持已同步')
 
-  // ==================== 12. 定时轮询只读检查：只提示，不自动写宿主 ====================
+  // ==================== 12. 定时轮询自动对账：自动推送/拉取并撤销 MCP 授权 ====================
   resetWorld()
   localDb.setWriteHook(null)
   localDb.putForce({ _id: 'agentdeck_config_poll', name: 'poll-local', updatedAt: 10 })
@@ -648,22 +642,21 @@ ok(prunedDirs.length === 5, `同步备份只保留最近 5 份（实际 ${pruned
   const putsBeforePoll = hostCalls.put
   const removesBeforePoll = hostCalls.remove
   const status0 = utoolsSync.checkNow({ notify: true })
-  ok(status0.state === 'pendingPush', '只读检查发现本地有未上传差异')
-  ok(hostCalls.put === putsBeforePoll && hostCalls.remove === removesBeforePoll, '只读检查不写/删宿主同步库')
-  ok(!hostStore.has(SYNC_MANIFEST_ID), '只读检查不创建宿主清单')
-  ok(notifications >= 1, '发现差异时提示用户')
+  ok(status0.state === 'pendingPush', '只读状态查询发现本地有未上传差异')
+  ok(hostCalls.put === putsBeforePoll && hostCalls.remove === removesBeforePoll, '只读状态查询不写/删宿主同步库')
+  ok(!hostStore.has(SYNC_MANIFEST_ID), '只读状态查询不创建宿主清单')
+  ok(notifications >= 1, '只读状态查询在残留差异时提示用户')
   const putsBeforeTick = hostCalls.put
-  const removesBeforeTick = hostCalls.remove
   await sleep(2300)
-  ok(hostCalls.put === putsBeforeTick && hostCalls.remove === removesBeforeTick, '定时轮询只读，不自动写宿主同步库')
-  ok(!hostStore.has('agentdeck_config_poll'), '定时轮询不自动推送本地文档')
+  ok(hostStore.has('agentdeck_config_poll'), '定时轮询自动推送本地文档')
+  ok(hostCalls.put > putsBeforeTick, '定时轮询自动写入宿主同步库')
+  ok(hostStore.has(SYNC_MANIFEST_ID), '定时轮询自动创建宿主清单')
+  ok(utoolsSync.getStatus().state === 'synced', '定时轮询自动推送后状态为已同步')
   ok(
     entriesEqual(LPoll.entries, localManifest().entries) &&
       sameVersion(LPoll.version, localManifest().version),
-    '定时轮询不改本地清单',
+    '自动推送不改变本地清单版本',
   )
-  utoolsSync.manualSync()
-  ok(hostStore.has('agentdeck_config_poll'), '手动同步才写入宿主同步库')
   window.utools.showNotification = origNotify
 
   // 云端覆盖本地后，已授权的 MCP 本地命令也需重新确认
@@ -678,8 +671,12 @@ ok(prunedDirs.length === 5, `同步备份只保留最近 5 份（实际 ${pruned
     { ts: LPoll2.version.ts + 1000, device: 'peer-cloud' },
     { entries: buildEntriesFromDocs([hostNewDoc]) },
   )
-  utoolsSync.manualSync()
+  await sleep(2300)
+  eq(localDb.get('agentdeck_config_poll_cloud')?.name, 'cloud-new', '定时轮询自动拉取云端较新快照')
+  ok(sameVersion(localManifest().version, { ts: LPoll2.version.ts + 1000, device: 'peer-cloud' }), '自动拉取后本地清单采用云端版本')
   ok(!mcpAuth.isAuthorized('common', 'poll-srv', execCfg), '云端替换后 MCP 执行授权被撤销')
+  await sleep(2300)
+  ok(utoolsSync.getStatus().state === 'synced', '自动拉取并清理宿主残留后状态为已同步')
 
   fs.rmSync(DATA_DIR, { recursive: true, force: true })
   console.log(`\n${passed} passed, ${failed} failed`)

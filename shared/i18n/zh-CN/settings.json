@@ -70,14 +70,14 @@
     },
     "utoolsSync": {
       "title": "跨设备同步",
-      "desc": "可移植配置会镜像到 uTools 同步库。后台只做只读检查，发现本地与云端不一致时会提示你；只有主动保存配置或点右侧按钮才会写入同步库。",
+      "desc": "可移植配置会自动镜像到 uTools 同步库，并按版本较新的一方自动覆盖另一端。本地保存、定时检查、窗口聚焦与云端就绪后都会自动同步，也可以点右侧按钮立即同步。",
       "stateSynced": "本地与云端一致",
       "statePendingPush": "本地有尚未上传的修改",
       "statePendingPull": "云端有更新的配置",
       "stateConflict": "本地与云端配置不一致",
       "stateCloudPending": "等待 uTools 云端数据拉取完成",
       "stateUnavailable": "当前环境暂不支持",
-      "sync": "手动同步",
+      "sync": "立即同步",
       "syncedToast": "跨设备同步完成",
       "pendingToast": "同步完成，但两侧仍有差异，请稍后重试",
       "failedToast": "同步失败：{message}"

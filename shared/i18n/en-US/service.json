@@ -95,9 +95,9 @@
       "execGrantFailed": "Failed to save MCP execution authorization"
     },
     "sync": {
-      "pendingPush": "AgentDeck: local configuration differs from the cloud. Open Settings → General to sync manually.",
-      "pendingPull": "AgentDeck: newer configuration is available in the cloud. Open Settings → General to sync manually.",
-      "conflict": "AgentDeck: local and cloud configuration differ. Open Settings → General to sync manually."
+      "pendingPush": "AgentDeck: local configuration differs from the cloud. Sync is being retried automatically; if it persists, open Settings → General to sync now.",
+      "pendingPull": "AgentDeck: newer configuration is available in the cloud. Pulling automatically; if it persists, open Settings → General to sync now.",
+      "conflict": "AgentDeck: local and cloud configuration differ. Reconciling automatically; if it persists, open Settings → General to sync now."
     },
     "plugin": {
       "nameRequired": "Plugin name is required",

@@ -10,9 +10,9 @@
 // - 本地写入（uTools / 桌面端共用 local-db.js）成功即推进本地清单版本。
 // - reconcile：云端就绪后比较两侧清单版本；本地新 → push（文档先写、清单最后写），
 //   宿主新 → 先做完整性校验再 pull（覆盖本地、静默不推进版本），相同 → 清理残留。
-// - 写钩子只做 debounce 触发 reconcile（属于用户主动保存配置，允许写入宿主同步库）；
-// - 定时轮询与窗口聚焦只做只读检查，发现两侧有差异时提示用户，不再自动写宿主库；
-//   宿主库写入只发生在用户主动保存配置或手动触发同步时。
+// - 写钩子、启动/进入、定时轮询、窗口聚焦与云端就绪都会自动触发串行 reconcile；
+//   比较版本后自动 push / pull / 清理残留，无需用户确认（pull 前做完整性校验与备份）。
+// - 只读状态查询（getStatus / checkNow）仅用于界面状态与残留差异通知，不触发写入。
 // - 桌面 sidecar 没有 uTools DB，start 直接返回 false。
 const fs = require('node:fs')
 const path = require('node:path')
@@ -504,7 +504,7 @@ const pushLocalSnapshot = (db, expectedManifest) => {
   return 'ok'
 }
 
-// ==================== pull：云端较新（只在手动同步 / 用户保存触发的 reconcile 中执行） ====================
+// ==================== pull：云端较新（任何自动触发或手动同步的 reconcile 都会执行） ====================
 
 const fetchHostSnapshotDocs = (db, manifest) => {
   const docs = new Map()
@@ -620,15 +620,15 @@ const pullHostSnapshot = (db, manifest, { expectedLocal = null } = {}) => {
     pullFailureCount += 1
     const detail = failures.map((f) => `${f.id}:${f.reason}`).join(', ')
     if (pullFailureCount > 15) {
-      // 云端快照长期不完整：只提示用户，不自动改写宿主清单（写入必须由手动同步触发）
-      logError(`云端清单完整性校验多次失败（${detail}），停止本次拉取，等待手动同步重试`)
+      // 云端快照长期不完整：不改写宿主清单，等待后续自动重试
+      logError(`云端清单完整性校验多次失败（${detail}），停止本次拉取，等待后续自动重试`)
       pullFailureKey = ''
       pullFailureCount = 0
       return 'dirty'
     }
     log(
       `云端快照尚未齐全（第 ${pullFailureCount} 次尝试，${failures.length} 项：${detail}），` +
-        '不修改本地，等待手动同步重试',
+        '不修改本地，等待自动重试',
     )
     return 'retry'
   }
@@ -637,7 +637,7 @@ const pullHostSnapshot = (db, manifest, { expectedLocal = null } = {}) => {
   for (const payload of docs.values()) {
     if (!hasSyncCiphertext(payload)) continue
     if (!hostKey || !syncKeyMatchesDoc(payload, hostKey)) {
-      log('云端快照需要同步密钥（尚未就绪或密钥不匹配），不修改本地，等待手动同步重试')
+      log('云端快照需要同步密钥（尚未就绪或密钥不匹配），不修改本地，等待自动重试')
       return 'retry'
     }
   }
@@ -838,6 +838,7 @@ const notifyStatus = (status, allowNotify) => {
   }
 }
 
+// 只读状态查询：不写宿主同步库、不写本地库、不创建同步密钥文件，也不触发 reconcile。
 const checkNow = ({ notify = false } = {}) => {
   const db = hostDb()
   if (!db) {
@@ -904,7 +905,6 @@ const scheduleDebounce = () => {
   if (debounceTimer) clearTimeout(debounceTimer)
   debounceTimer = setTimeout(() => {
     debounceTimer = null
-    // 用户主动保存可移植配置：允许把本地快照写入宿主同步库
     syncNow()
   }, DEBOUNCE_MS)
   if (debounceTimer.unref) debounceTimer.unref()
@@ -943,7 +943,7 @@ const scheduleCloud = () => {
       return
     }
     handleCloudReady()
-    checkNow({ notify: true })
+    syncNow()
   }
   cloudTimer = setTimeout(poll, CLOUD_POLL_MS)
   if (cloudTimer.unref) cloudTimer.unref()
@@ -953,10 +953,10 @@ const ensurePolling = () => {
   if (pollTimer) return
   pollTimer = setInterval(() => {
     try {
-      // 定时轮询只读检查：发现差异只提示用户，不同步写宿主同步库
-      checkNow({ notify: true })
+      // 定时轮询自动触发串行 reconcile：发现差异按版本自动 push/pull
+      syncNow()
     } catch (e) {
-      logError(`轮询检查同步状态失败: ${e.message || e}`)
+      logError(`轮询同步失败: ${e.message || e}`)
     }
   }, POLL_MS)
   if (pollTimer.unref) pollTimer.unref()
@@ -969,10 +969,10 @@ const bindFocus = () => {
   try {
     window.addEventListener('focus', () => {
       try {
-        // 聚焦同样只做只读检查并提示
-        checkNow({ notify: true })
+        // 聚焦同样自动触发串行 reconcile
+        syncNow()
       } catch (e) {
-        logError(`聚焦检查同步状态失败: ${e.message || e}`)
+        logError(`聚焦同步失败: ${e.message || e}`)
       }
     })
   } catch (e) {
@@ -981,7 +981,7 @@ const bindFocus = () => {
 }
 
 /**
- * 安装同步钩子、启动只读轮询并做一次只读检查；可重复调用（每次进入插件都会再检查）。
+ * 安装同步钩子、启动自动轮询并立即触发一次 reconcile；可重复调用（每次进入插件都会再同步）。
  * 云端拉取期间不读写任何一侧的可移植文档。
  * options.cloudPending: 装载时的导入是否发生在云端拉取完成前
  * options.reimport: 云端拉取完成后重新执行一次全量导入
@@ -996,7 +996,7 @@ const start = (nextOptions = {}) => {
   const state = cloudState()
   if (state === 1) {
     // 云端还在拉取时 host 只是上一次启动留下的不完整副本，不能据此覆盖共享库，
-    // 也不能提前把本地状态推上去；拉完后统一做只读检查并提示差异。
+    // 也不能提前把本地状态推上去；拉完后统一自动 reconcile。
     scheduleCloud()
   } else {
     if (cloudTimer) {
@@ -1004,7 +1004,7 @@ const start = (nextOptions = {}) => {
       cloudTimer = null
     }
     handleCloudReady()
-    checkNow({ notify: true })
+    syncNow()
   }
   return true
 }

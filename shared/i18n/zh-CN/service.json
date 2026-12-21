@@ -95,9 +95,9 @@
       "execGrantFailed": "保存 MCP 执行授权失败"
     },
     "sync": {
-      "pendingPush": "AgentDeck：检测到本地有尚未上传到云端的配置差异，请在「设置 → 通用」中手动同步。",
-      "pendingPull": "AgentDeck：检测到云端有更新的配置，请在「设置 → 通用」中手动同步。",
-      "conflict": "AgentDeck：检测到本地与云端的配置不一致，请在「设置 → 通用」中手动同步。"
+      "pendingPush": "AgentDeck：本地配置与云端存在差异，已自动重试同步；持续未恢复时可到「设置 → 通用」立即同步。",
+      "pendingPull": "AgentDeck：检测到云端有更新的配置，正在自动拉取；持续未恢复时可到「设置 → 通用」立即同步。",
+      "conflict": "AgentDeck：本地与云端配置不一致，正在自动对账；持续未恢复时可到「设置 → 通用」立即同步。"
     },
     "plugin": {
       "nameRequired": "插件名不能为空",

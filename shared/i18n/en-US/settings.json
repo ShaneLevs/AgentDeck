@@ -70,7 +70,7 @@
     },
     "utoolsSync": {
       "title": "Cross-device sync",
-      "desc": "Portable config is mirrored to the uTools sync database. Background checks are read-only and notify you when local and cloud data differ; data is written to the sync database only when you save config or click the button on the right.",
+      "desc": "Portable config is automatically mirrored to the uTools sync database, and the newer version overwrites the other side. Saving locally, periodic checks, focusing the window and cloud readiness all trigger sync automatically; the button on the right syncs immediately.",
       "stateSynced": "Local and cloud are in sync",
       "statePendingPush": "Local changes have not been uploaded",
       "statePendingPull": "Newer config is available in the cloud",
