@@ -2,6 +2,10 @@
 
 **简体中文** | [English](README.en.md)
 
+<p align="center">
+  <img src="docs/assets/banner-zh.png" alt="AgentDeck 头图：一个窗口，改完十四种 AI 编程 CLI 的配置" width="100%">
+</p>
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20uTools-blue)](#安装)
 [![uTools](https://img.shields.io/badge/uTools-plugin-1a73e8)](https://u.tools/)
@@ -15,6 +19,15 @@
 
 产品介绍、安装步骤与完整使用文档：**<https://shanelevs.github.io/AgentDeck/>**
 
+<p align="center">
+  <picture>
+    <source srcset="website/public/shots/hero-shared-config.zh.webp" type="image/webp">
+    <img src="website/public/shots/hero-shared-config.zh.png" alt="AgentDeck 桌面版：通用配置界面" width="100%">
+  </picture>
+  <br>
+  <sub>桌面版 · 通用配置：供应商与模型主数据，可一键下发到各个 Agent</sub>
+</p>
+
 ## 功能特性
 
 - **统一应用切换** — 十四个 AI CLI + 跨 agent 的「通用配置」，各自独立配置，一键切换
@@ -27,6 +40,10 @@
 - **订阅用量** — 支持 Open Design、StepFun（浏览器 Cookie），OpenCode Go / Command Code / DeepSeek（API Key），以及 Cline、Kimi、Z.ai / GLM、GLM Team、MiniMax、Ollama Cloud、Volcengine（火山方舟）、Alibaba Cloud 百炼 Token Plan（控制台 Cookie）、第三方 API（New API / 自定义余额接口）等 14 种服务的额度查询，涵盖 5 小时／每日／每周／月度窗口与 credits 余额，显示在订阅页和桌面版托盘；通用配置里已有对应供应商时会自动关联，更换 Key 后即时生效。Cline 可直接读取本机已登录的客户端凭证
 - **批量编辑 / 导入导出 / 外观** — 按供应商聚合一键改 URL+Key，支持导入导出配置字符串（字符串包含明文 API Key，请勿分享或上传）；外观支持跟随系统 / 固定浅色 / 固定深色，深色下可选动态背景特效
 - **中英双语** — 默认跟随系统语言，可在「设置 → 通用」中切换简体中文 / English
+
+| uTools 插件版 · 通用配置 | 桌面版托盘 · 本地网关与订阅用量 |
+| :---: | :---: |
+| <img src="website/public/shots/utools-shared-config.zh.webp" alt="uTools 插件版通用配置" width="460"> | <img src="website/public/shots/tray-gateway.zh.webp" alt="桌面版托盘网关面板" width="285"> |
 
 ### 订阅用量隐私说明
 

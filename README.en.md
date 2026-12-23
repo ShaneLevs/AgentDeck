@@ -2,6 +2,10 @@
 
 [简体中文](README.md) | **English**
 
+<p align="center">
+  <img src="docs/assets/banner-en.png" alt="AgentDeck banner: one window to configure fourteen AI coding CLIs" width="100%">
+</p>
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20uTools-blue)](#installation)
 [![uTools](https://img.shields.io/badge/uTools-plugin-1a73e8)](https://u.tools/)
@@ -15,6 +19,15 @@ It gives fourteen AI coding CLIs a single place to manage API providers, models,
 
 Product page, install steps and the full documentation: **<https://shanelevs.github.io/AgentDeck/en/>**
 
+<p align="center">
+  <picture>
+    <source srcset="website/public/shots/hero-shared-config.zh.webp" type="image/webp">
+    <img src="website/public/shots/hero-shared-config.zh.png" alt="AgentDeck desktop app: Common Config view" width="100%">
+  </picture>
+  <br>
+  <sub>Desktop app · Common Config: shared providers and models, one click to dispatch to any agent (UI shown in Chinese)</sub>
+</p>
+
 ## Features
 
 - **Unified app switcher** — fourteen AI CLIs plus a cross-agent "Common Config", each with independent, switchable API configurations
@@ -27,6 +40,10 @@ Product page, install steps and the full documentation: **<https://shanelevs.git
 - **Subscription quota** — use browser cookies for Open Design and StepFun, API keys for OpenCode Go / Command Code / DeepSeek, and query quota for Cline, Kimi, Z.ai / GLM, GLM Team, MiniMax, Ollama Cloud, Volcengine, Alibaba Cloud Bailian Token Plan (console cookie), and third-party APIs (New API / custom balance endpoint) — 14 services with 5-hour / daily / weekly / monthly windows and credit balances, shown in the subscription page and desktop menu bar. Matching providers in Common Config are linked automatically so key changes take effect immediately; Cline can read the saved credential of the local client.
 - **Batch edit, import/export, appearance** — one-click URL+key updates per provider group, configuration-string import/export (the string contains plaintext API keys; do not share or upload it), and a three-mode appearance setting (follow system / light / dark) with optional dark-mode animated backgrounds
 - **Bilingual UI** — Simplified Chinese and English, follows the system language by default and can be switched in Settings → General
+
+| uTools plugin · Common Config | Desktop tray · local gateway and subscription quota |
+| :---: | :---: |
+| <img src="website/public/shots/utools-shared-config.zh.webp" alt="uTools plugin Common Config view" width="460"> | <img src="website/public/shots/tray-gateway.zh.webp" alt="Desktop tray gateway panel" width="285"> |
 
 ### Subscription privacy notice
 
