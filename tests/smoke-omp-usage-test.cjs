@@ -14,6 +14,8 @@ const path = require('node:path')
 const zlib = require('node:zlib')
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-test-omp-usage-'))
+// 清掉外部覆盖变量（如运行在 Pi/omp 宿主内时的 PI_CODING_AGENT_DIR / profile），避免读到真实目录
+for (const key of ['PI_CODING_AGENT_DIR', 'PI_PROFILE', 'OMP_PROFILE']) delete process.env[key]
 process.env.PI_CONFIG_DIR = '.omp-test'
 os.homedir = () => tmp
 
