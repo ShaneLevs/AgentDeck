@@ -6,7 +6,8 @@
 //   4. 手动改 router（改 baseUrl / 删条目）→ 带 app 读取返回 released 且记录被删除，之后网关改动不再写它
 //   5. 刚下发完立刻校验不误判（含 Claude 加密 key 的非确定性）
 //   6. 再次手动下发能把 app 重新置为 state:'ok'
-//   7. 换默认模型 / 停用供应商不解除托管（pi defaultModel、minimax enabled）
+//   7. 换默认模型 / 停用供应商不解除托管（pi defaultModel、minimax enabled）；
+//      自动同步仍会重新启用并接管默认模型（下发即使用网关模型）
 //   8. 写文件失败 → 记录变 state:'error'，且读取时不会被当成手动编辑删除；
 //      自动同步失败会排延时自动重试（有界退避），用完仍失败时保留 error 供手动重试
 // 放 tests/ 而非 public/：public 下文件会被 Vite 原样复制进 dist 随插件打包。
@@ -280,7 +281,8 @@ minimax.writeMinimaxConfig(mmDoc)
 ok(SVC.getAutoRouteTakeover('minimax').app.managed === true, 'minimax：停用 router 供应商 → 仍托管')
 writeConfig({ port: 19333 })
 const mmAfter = minimax.getMinimaxProviderList().find((p) => p.id === minimaxKey)
-ok(mmAfter.enabled === false, 'minimax：自动同步后停用开关保持原样')
+eq(mmAfter.enabled, true, 'minimax：自动同步后重新启用 router')
+eq(minimax.getMinimaxDefaultModel(), `custom_provider:${minimaxKey}/pro`, 'minimax：自动同步后沿用仍在清单里的原默认模型（pro）')
 
 // ==================== 8. 同步失败 → error，且不被当成手动编辑 ====================
 console.log('8. 同步失败进入 error')

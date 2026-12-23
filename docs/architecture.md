@@ -286,16 +286,15 @@ Claude:
       协议：由 AUTOROUTE_APP_APIS（各 agent 真实能表达的协议）+ AUTOROUTE_API_PRIORITY（responses > anthropic > chat）
         选出 pickGatewayApi(app)，写入后记进 takeover[app].api。协议变化属于接管指纹的一部分，
         升级后由 dispatch.syncGatewayProtocols 在启动/进入时把旧协议的托管 agent 重建一次（指纹不符则不覆盖）
-      继承生效状态：router 原本是该 agent 的当前/默认供应商 → 重建后继续生效；Claude / Codex 例外：
-        Claude 网关下发后无条件自动启用 router 配置（写 settings.json 托管 env + 额外字段合并、改
-        agentdeck_active_config_id 激活指针，不依赖 prior.active；首次下发也执行 after），
-        同时确保 ~/.claude.json 的 hasCompletedOnboarding = true（「跳过登录验证」未开启则点开）；
-        Codex 网关下发后自动启用 router（顶层 model_provider/model + forced_login_method + 模型目录），
-        router 原本生效且旧默认模型仍在清单时沿用，否则默认选新清单第一个模型；首次下发同样启用
-      继承默认模型：原默认模型仍在新清单里就沿用，否则取新清单第一个；ZCode 非首选时还会把 providerOrder 位置还回去
-      继承停用开关：MiniMax provider.enabled / Command Code provider.disabled / Cline 条目 enabled 原样保留
-      各 agent 的「生效点」：Claude 激活配置（agentdeck_active_config_id）、OpenCode 顶层 model、Pi defaultProvider、
-      omp modelRoles 引用（旧模型被删时改指新清单第一个，保留 :level）、Codex 顶层 model_provider/model、
+      生效与启用（网关下发即「改用网关模型」，不再继承原生效状态；首次下发同样执行 after）：
+        Claude 激活 router 配置（写 settings.json 托管 env + 额外字段合并、改 agentdeck_active_config_id
+        激活指针），同时确保 ~/.claude.json 的 hasCompletedOnboarding = true（「跳过登录验证」未开启则点开）；
+        Codex 走 setCodexDefaultModel 自动启用 router（顶层 model_provider/model + forced_login_method=api
+        + 同步本地模型目录）；MiniMax / Command Code / Cline 重建后重新启用 router 条目（原 enabled / disabled 不再继承）
+      默认模型：原默认模型仍在新清单里就沿用，否则取新清单第一个；所有 agent 均在重建后无条件写入生效点
+        （含 ZCode providerOrder[0] / modelOrder[0] 置顶；omp 写 modelRoles.default，旧模型失效的角色改指清单第一个，保留 :level）
+      各 agent 的「生效点」：Claude 激活配置（agentdeck_active_config_id）、OpenCode 顶层 model、Pi defaultProvider/defaultModel、
+      omp modelRoles（default + 引用跟随）、Codex 顶层 model_provider/model、
       Kimi default_model 别名、MiniMax doc.defaultModel、Qoder provider.model、ZCode providerOrder[0]+modelOrder[0]、
       Hermes 顶层 model.provider/default、DSH agent-default-model、Grok models.default、Cline lastUsedProvider、Command Code settings.model
     清空时绕过 delete* 的「在用」守卫（生效中的供应商本来就删不掉）；Claude 只清空六个模型槽位、保留 _id/名称/额外字段；
@@ -385,8 +384,9 @@ Codex:
   带「由 AgentDeck 生成」标记的旧条目同步时原地重建；打开 Codex 页（getCodexCurrent）时自愈：
     条目缺必填字段 → 重建；models.json 丢了但 config.toml 仍引用 → 按 DB 模型列表补回；文件损坏不动
   网关下发额外写 [model_providers.router].model_catalog_url = <网关>/v1/codex/models，
-    并默认启用 router、把新清单第一个模型（若原默认模型仍在则沿用）写入顶层 model_provider/model：
-    Codex ≥0.161 直接拉目录（用 API key 的 Codex 不会自己 GET /v1/models），不再依赖本地文件
+    并自动启用 router、把新清单第一个模型（若原默认模型仍在则沿用）写入顶层 model_provider/model：
+    setCodexDefaultModel 同时补 forced_login_method=api 并同步本地模型目录（model_catalog_json），
+    首次下发同样生效；Codex ≥0.161 直接拉目录（用 API key 的 Codex 不会自己 GET /v1/models），不再依赖本地文件
     网关目录为空时返回 409，绝不声称下发了一个 Codex 无法加载的空目录
   使用统计：CODEX_HOME/sessions/**/*.jsonl
     0.166 token_usage_record.usage 是单次响应增量；旧版 token_count.last_token_usage 为增量回退
@@ -620,6 +620,8 @@ Cline（AI 编程 agent，命令 `cline`；CLI / Desktop / SDK 共用一套文�
     通用库 / 网关下发（`dispatchToCline`）在未勾「设为默认」时也调 `activateClineIfUnset`：
     仅当 Cline 里没有生效的当前供应商（空配置 / lastUsedProvider 悬空 / 条目被判废）才启用刚下发的这条，
     并给它选上目录里第一个模型（settings.model + defaultModelId 双写）；已有生效配置时不改动用户的选择
+    网关下发（dispatchAutoRoute）例外：重建后无条件接管 lastUsedProvider 并设默认模型（原默认模型仍在则沿用，
+    否则取清单第一个），原 enabled: false 也不再继承
   <data>/settings/models.json  —— 独立于 providers.json 的另一套 { version: 1, providers: {...} } 信封
     providers.<providerId> = { provider: { name, baseUrl, defaultModelId? }, models: { <modelId>: {
       id, name?, contextWindow?, maxTokens?, capabilities? } }, discoveredModelIds? }

@@ -205,7 +205,7 @@
       "dispatchTitle": "下发自动网关到 Agent",
       "dispatch": "下发",
       "dispatchHintLabel": "下发说明",
-      "dispatchHint": "写入虚拟供应商「router」（{baseUrl}，{scope}）；每次下发整条覆盖该供应商的模型清单，原先生效的继续生效；Claude Code 和 Codex 下发后自动启用 router（Codex 原默认模型仍在清单中时沿用，否则选第一个）。映射模式写入映射名，Claude Code 用 Anthropic 协议，其余 OpenAI 兼容。",
+      "dispatchHint": "写入虚拟供应商「router」（{baseUrl}，{scope}）；每次下发整条覆盖该供应商的模型清单，并把该 Agent 切换为使用 router（首次下发也会设置默认模型：原默认模型仍在清单中时沿用，否则选第一个；Codex 会同步启用模型目录与 API 登录，Claude Code 激活 router 配置）。映射模式写入映射名，Claude Code 用 Anthropic 协议，其余 OpenAI 兼容。",
       "scopeMappings": "全部 {count} 个映射",
       "scopeModels": "全部已启用的 {count} 个模型",
       "dispatchTakeoverHint": "下发的 Agent 会被持续接管：之后在网关里改接入模式 / 模型勾选 / 映射行 / 端口 / 网关 Key，都会自动重建它的 router 条目，无需再次下发；在 Agent 自己的配置页手动改这条配置会解除接管。",

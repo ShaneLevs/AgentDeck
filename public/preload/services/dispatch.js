@@ -1002,17 +1002,19 @@ const cleanupLegacyAutoRoute = (app) => {
 // ==================== 网关下发：router 供应商覆盖式重建 ====================
 // 网关下发代表「当前全量模型清单」，因此每次下发都把 router 供应商整条重建（连接信息 + 模型列表
 // 全部由网关重写），不在 agent 侧做合并——否则历次下发过的模型会沉淀成混合清单（旧模型删不掉、
-// 已下线的模型还在选择器里）。重建前后继承三件事（仅网关下发；通用模型下发仍是合并语义）：
-//   1. 生效状态：router 原本是当前生效/默认供应商 → 重建后继续生效；
-//      Codex 下发后默认启用 router 并选新清单第一个模型（旧默认模型仍有效时沿用）
-//   2. 默认模型：原默认模型仍在新清单里就沿用，否则取新清单第一个
-//   3. 停用开关：agent 自己的供应商级 enabled / disabled（MiniMax / Command Code / Cline）保持原样
+// 已下线的模型还在选择器里）。网关下发即「改用网关模型」：重建后无条件让 router 生效并设为默认
+// （仅网关下发；通用模型下发仍是合并语义）：
+//   1. 生效 / 启用：不再限制 after 只看原本生效状态——首次下发同样执行 after，各 agent 按自己的
+//      「生效点」切到 router（Claude 激活配置、Codex 模型目录 + API 登录、MiniMax / Command Code /
+//      Cline 补齐供应商启用状态、ZCode 首选顺序置顶等）
+//   2. 默认模型：原默认模型仍在新清单里就沿用，否则取新清单第一个（= 勾选 / 映射顺序的第一个）
+//   3. 停用开关：不再继承——下发后 router 重新启用，避免下发了却仍不生效
 // 每个 agent 一个 spec：
 //   apis   支持的协议。不匹配时不做任何清理（否则协议不兼容会先把 router 删空再报错）
 //   before 读状态，返回 null 表示当前没有 router 条目（无需清理）
 //   clear  删除 router 条目与其全部模型。**不依赖 delete* 的「在用」守卫**：生效中的供应商
 //          本来就删不掉，直接按文件结构清理
-//   after  恢复生效状态 / 默认模型 / 停用开关。applied = 本次成功写入的模型 ID（按下发顺序）
+//   after  无条件接管生效并启用 router、设置默认模型（重建前生效状态与停用开关不再继承）。applied = 本次成功写入的模型 ID（按下发顺序）
 //   snapshot 读出 router 条目的真实状态（连接信息 + 协议 + 模型清单，含 key），用于「持续接管」
 //          的手动编辑判定：下发成功后用它算指纹，之后任何来源的改动都会让比对失配。
 //          只含受管字段，默认模型 / 启用状态等继承项不进快照（换默认模型不算手动编辑）。
@@ -1121,10 +1123,9 @@ const ensureClaudeSkipLogin = () => {
 
 const AUTOROUTE_REBUILD = {
   // Claude：router 是一份 DB 配置文档（6 个模型槽位），清空槽位后由 dispatchToClaude 按顺序重填。
-  // 网关下发后无条件自动启用（不依赖 prior.active），首次下发（无 prior）也要执行 after。
+  // 网关下发后无条件自动启用（不依赖 prior.active）。
   claude: {
     apis: ['anthropic-messages'],
-    afterOnFirst: true,
     before() {
       let doc = null
       try { doc = db.get(claudeRouterDocId()) } catch (e) { return null }
@@ -1212,7 +1213,7 @@ const AUTOROUTE_REBUILD = {
       opencode.writeOpencodeConfig(current)
     },
     after(prior, applied) {
-      if (!prior.active || !applied.length) return
+      if (!applied.length) return
       const current = opencode.readOpencodeConfig()
       current.model = `${AUTOROUTE_PROVIDER_NAME}/${pickAppliedModel(prior, applied)}`
       opencode.writeOpencodeConfig(current)
@@ -1247,7 +1248,7 @@ const AUTOROUTE_REBUILD = {
       pi.writePiModels(models)
     },
     after(prior, applied) {
-      if (!prior.active || !applied.length) return
+      if (!applied.length) return
       const settings = pi.readPiSettings()
       settings.defaultProvider = AUTOROUTE_PROVIDER_NAME
       settings.defaultModel = pickAppliedModel(prior, applied)
@@ -1266,7 +1267,8 @@ const AUTOROUTE_REBUILD = {
     },
   },
 
-  // omp：models.yml providers[name]（无默认供应商概念，modelRoles 的 "<provider>/<model>[:level]" 才是生效点）
+  // omp：models.yml providers[name]（无默认供应商概念，modelRoles 的 "<provider>/<model>[:level]" 才是生效点；
+  // default 角色就是默认模型，网关下发无条件把 default 指向 router 并修正其它引用 router 的失效角色）
   omp: {
     before() {
       const models = omp.readOmpModels()
@@ -1284,15 +1286,24 @@ const AUTOROUTE_REBUILD = {
       omp.writeOmpModels(models)
     },
     after(prior, applied) {
-      if (!prior.active || !applied.length) return
-      // 角色引用的旧模型已不在新清单里 → 改指新清单第一个（保留 :level 后缀）
+      if (!applied.length) return
       const roles = omp.readOmpModelRoles() || {}
+      const chosen = pickAppliedModel(prior, applied)
       let touched = false
-      for (const { role, ref } of prior.refs || []) {
+      // 角色引用的旧模型已不在新清单里 → 改指新清单第一个（保留 :level 后缀）
+      for (const { role, ref } of omp.getOmpModelRoleRefs()) {
         const parsed = omp.parseOmpModelRef(ref)
         if (!parsed || parsed.provider !== AUTOROUTE_PROVIDER_NAME) continue
         if (applied.includes(parsed.model)) continue
-        roles[role] = `${AUTOROUTE_PROVIDER_NAME}/${pickAppliedModel(prior, applied)}${parsed.level ? `:${parsed.level}` : ''}`
+        roles[role] = `${AUTOROUTE_PROVIDER_NAME}/${chosen}${parsed.level ? `:${parsed.level}` : ''}`
+        touched = true
+      }
+      // 默认角色无条件指向 router（首次下发 / 原默认模型不是 router 时同样接管，保留 router 侧的 :level）
+      const defaultParsed = omp.parseOmpModelRef(roles.default)
+      const level = defaultParsed && defaultParsed.provider === AUTOROUTE_PROVIDER_NAME ? defaultParsed.level : ''
+      const nextDefault = `${AUTOROUTE_PROVIDER_NAME}/${chosen}${level ? `:${level}` : ''}`
+      if (roles.default !== nextDefault) {
+        roles.default = nextDefault
         touched = true
       }
       if (touched) omp.writeOmpModelRoles(roles)
@@ -1313,7 +1324,6 @@ const AUTOROUTE_REBUILD = {
   // Codex：[model_providers.<id>] + 顶层 model_provider/model，模型列表另存 uTools DB
   codex: {
     apis: ['openai-completions', 'openai-responses'],
-    afterOnFirst: true,
     before() {
       const doc = codex.readCodexConfig()
       const tables = doc.model_providers && typeof doc.model_providers === 'object' ? doc.model_providers : {}
@@ -1335,8 +1345,9 @@ const AUTOROUTE_REBUILD = {
     },
     after(prior, applied) {
       if (!applied.length) return
-      // 网关下发后默认启用 Codex：router 原本生效且旧默认模型仍在时沿用，否则选新清单第一个。
-      // 首次下发 prior 为 null，也通过 afterOnFirst 走这里。
+      // 网关下发后无条件启用 Codex：写顶层 model_provider/model + forced_login_method=api，
+      // 并同步本地模型目录（setCodexDefaultModel 一并完成）。router 原本生效且旧默认模型仍在时沿用，
+      // 否则选新清单第一个；首次下发 prior 为 null 同样启用。
       codex.setCodexDefaultModel(
         AUTOROUTE_PROVIDER_NAME,
         pickAppliedModel(prior && prior.active ? prior : null, applied),
@@ -1391,7 +1402,7 @@ const AUTOROUTE_REBUILD = {
       if (touched) kimi.writeKimiConfig(doc)
     },
     after(prior, applied) {
-      if (!prior.active || !applied.length) return
+      if (!applied.length) return
       kimi.setKimiDefaultModel(`${AUTOROUTE_PROVIDER_NAME}/${pickAppliedModel(prior, applied)}`)
     },
     snapshot() {
@@ -1439,20 +1450,13 @@ const AUTOROUTE_REBUILD = {
     },
     after(prior, applied) {
       if (!applied.length) return
-      const key = prior.key
+      const key = minimax.providerKeyFor(AUTOROUTE_PROVIDER_NAME)
       const doc = minimax.readMinimaxConfig()
       const entry = doc.custom_provider && doc.custom_provider[key]
       if (!entry) return
-      let touched = false
-      if (prior.enabled === false && entry.enabled !== false) {
-        entry.enabled = false
-        touched = true
-      }
-      if (prior.active) {
-        doc.defaultModel = `${minimax.CUSTOM_PREFIX}:${key}/${pickAppliedModel(prior, applied)}`
-        touched = true
-      }
-      if (touched) minimax.writeMinimaxConfig(doc)
+      // 重建时 upsertMinimaxProvider 已恢复 enabled: true（停用开关不再继承），这里无条件接管默认模型
+      doc.defaultModel = `${minimax.CUSTOM_PREFIX}:${key}/${pickAppliedModel(prior, applied)}`
+      minimax.writeMinimaxConfig(doc)
     },
     snapshot() {
       const key = minimax.providerKeyFor(AUTOROUTE_PROVIDER_NAME)
@@ -1483,8 +1487,8 @@ const AUTOROUTE_REBUILD = {
       qoder.deleteQoderProvider(qoder.providerKeyFor(AUTOROUTE_PROVIDER_NAME))
     },
     after(prior, applied) {
-      if (!prior.active || !applied.length) return
-      qoder.setQoderDefaultModel(prior.key, pickAppliedModel(prior, applied))
+      if (!applied.length) return
+      qoder.setQoderDefaultModel(qoder.providerKeyFor(AUTOROUTE_PROVIDER_NAME), pickAppliedModel(prior, applied))
     },
     snapshot() {
       const key = qoder.providerKeyFor(AUTOROUTE_PROVIDER_NAME)
@@ -1519,12 +1523,11 @@ const AUTOROUTE_REBUILD = {
     },
     after(prior, applied) {
       if (!applied.length) return
-      if (prior.active) {
-        zcode.setZcodeDefaultModel(prior.id, pickAppliedModel(prior, applied))
-        return
-      }
-      // 不是首选供应商：把原来的选择器位置还回去（重建时它被挤到了末尾）
-      if (prior.order > 0) zcode.reinsertZcodeProviderOrder(prior.id, prior.order)
+      // 无条件把 router 设为默认：providerOrder[0] 置顶 + 选定模型的 modelOrder 置顶
+      zcode.setZcodeDefaultModel(
+        zcode.providerIdFor(AUTOROUTE_PROVIDER_NAME),
+        pickAppliedModel(prior, applied),
+      )
     },
     snapshot() {
       const id = zcode.providerIdFor(AUTOROUTE_PROVIDER_NAME)
@@ -1570,8 +1573,8 @@ const AUTOROUTE_REBUILD = {
       if (touched) hermes.writeHermesConfig(doc)
     },
     after(prior, applied) {
-      if (!prior.active || !applied.length) return
-      hermes.setHermesDefaultModel(prior.key, pickAppliedModel(prior, applied))
+      if (!applied.length) return
+      hermes.setHermesDefaultModel(hermes.providerKeyFor(AUTOROUTE_PROVIDER_NAME), pickAppliedModel(prior, applied))
     },
     snapshot() {
       const key = hermes.providerKeyFor(AUTOROUTE_PROVIDER_NAME)
@@ -1602,8 +1605,12 @@ const AUTOROUTE_REBUILD = {
       dsh.dropDshProviderEntry(dsh.providerRouteFor(AUTOROUTE_PROVIDER_NAME))
     },
     after(prior, applied) {
-      if (!prior.active || !applied.length) return
-      dsh.setDshDefaultModel(prior.route, pickAppliedModel(prior, applied), prior.reasoningEffort || '')
+      if (!applied.length) return
+      dsh.setDshDefaultModel(
+        dsh.providerRouteFor(AUTOROUTE_PROVIDER_NAME),
+        pickAppliedModel(prior, applied),
+        (prior && prior.reasoningEffort) || '',
+      )
     },
     snapshot() {
       const route = dsh.providerRouteFor(AUTOROUTE_PROVIDER_NAME)
@@ -1652,7 +1659,7 @@ const AUTOROUTE_REBUILD = {
       if (touched) grok.writeGrokConfig(doc)
     },
     after(prior, applied) {
-      if (!prior.active || !applied.length) return
+      if (!applied.length) return
       const chosen = pickAppliedModel(prior, applied)
       if (grok.getGrokModelList().some((m) => m.id === chosen)) grok.setGrokDefaultModel(chosen)
     },
@@ -1710,17 +1717,10 @@ const AUTOROUTE_REBUILD = {
     },
     after(prior, applied) {
       if (!applied.length) return
-      const key = prior.key
-      // 停用开关原样保留（Cline 自己的启用/停用就是条目顶层的 enabled）
-      if (prior.enabled === false) {
-        const doc = cline.readProvidersDoc()
-        if (doc.providers && doc.providers[key]) {
-          doc.providers[key].enabled = false
-          cline.writeProvidersDoc(doc)
-        }
-      }
-      if (!prior.active) return
+      const key = cline.providerKeyFor(AUTOROUTE_PROVIDER_NAME)
       const chosen = pickAppliedModel(prior, applied)
+      // 无条件接管：写 router 的默认模型并把 lastUsedProvider 改指 router
+      // （clear + upsert 重建后条目已恢复启用，原 enabled: false 不再继承）
       cline.setClineDefaultModelForProvider(key, chosen)
       cline.setClineActiveProvider(key)
     },
@@ -1764,15 +1764,9 @@ const AUTOROUTE_REBUILD = {
     },
     after(prior, applied) {
       if (!applied.length) return
-      const key = prior.key
-      const doc = commandCode.readProvidersDoc()
-      const entry = doc.provider && doc.provider[key]
-      if (!entry) return
-      if (prior.disabled === true && entry.disabled !== true) {
-        entry.disabled = true
-        commandCode.writeProvidersDoc(doc)
-      }
-      if (prior.active) commandCode.setCommandCodeDefaultModel(key, pickAppliedModel(prior, applied))
+      const key = commandCode.providerKeyFor(AUTOROUTE_PROVIDER_NAME)
+      // clear + upsert 重建后条目已恢复启用（disabled 不再继承），这里无条件接管默认模型
+      commandCode.setCommandCodeDefaultModel(key, pickAppliedModel(prior, applied))
     },
     snapshot() {
       const key = commandCode.providerKeyFor(AUTOROUTE_PROVIDER_NAME)
@@ -1938,9 +1932,10 @@ const dispatchAutoRoute = (targets) => {
         targetResults.push({ app: target.app, ok: false, message: e.message || String(e) });
       }
     }
-    // 重建后恢复「原本生效 / 原本停用」的状态，并沿用原默认模型（已不在新清单则取第一个）；
-    // 带 afterOnFirst 的 agent（Claude / Codex）首次下发也执行 after，用于自动启用
-    if (canRebuild && (prior || rebuild.afterOnFirst)) {
+    // 重建后无条件切到 router：设默认模型（原默认模型仍在新清单则沿用，否则取第一个）
+    // 并补齐各 agent 的启用步骤（Codex 模型目录 / API 登录、Claude 激活配置、各供应商启用开关等），
+    // 首次下发（prior 为 null）同样执行
+    if (canRebuild) {
       try {
         rebuild.after(prior, applied);
       } catch (e) {

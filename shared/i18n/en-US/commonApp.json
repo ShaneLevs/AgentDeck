@@ -205,7 +205,7 @@
       "dispatchTitle": "Dispatch gateway to Agent",
       "dispatch": "Dispatch",
       "dispatchHintLabel": "Dispatch details",
-      "dispatchHint": "Writes the virtual provider \"router\" ({baseUrl}, {scope}); each dispatch replaces that provider's whole model list, and keeps it active if it already was. Claude Code and Codex are activated after dispatch; Codex keeps its previous default when still available, otherwise selects the first model. Mapping mode writes mapping names. Claude Code uses the Anthropic protocol, the rest use OpenAI-compatible APIs.",
+      "dispatchHint": "Writes the virtual provider \"router\" ({baseUrl}, {scope}); each dispatch replaces that provider's whole model list and switches the agent to use router (the default model is set even on the first dispatch: the previous default is kept when still available, otherwise the first model is selected; Codex also enables the model catalog and API login, Claude Code activates the router config). Mapping mode writes mapping names. Claude Code uses the Anthropic protocol, the rest use OpenAI-compatible APIs.",
       "scopeMappings": "all {count} mappings",
       "scopeModels": "all {count} enabled models",
       "dispatchTakeoverHint": "Dispatched agents stay managed: later changes to the access mode, model selection, mapping rows, port, or gateway key rebuild their router entry automatically, with no second dispatch. Editing that entry on the agent's own config page releases the takeover.",

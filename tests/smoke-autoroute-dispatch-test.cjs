@@ -1,8 +1,9 @@
 // dispatch.js 网关下发（覆盖式重建 router 供应商）冒烟测试：node tests/smoke-autoroute-dispatch-test.cjs
 // 验证：
 //   1. 每次网关下发都把 router 供应商整条重建（旧模型消失，不会累积成混合清单）
-//   2. 生效状态继承：router 原本是当前默认/生效供应商 → 重建后继续生效，并沿用原默认模型
-//   3. 停用开关继承：MiniMax 的 enabled / Command Code 的 disabled / Cline 的 enabled 保持原样
+//   2. 网关下发后无条件接管：设置默认模型（原默认模型仍在新清单则沿用，否则取第一个）
+//      并补齐启用步骤（Codex 模型目录 / API 登录、Claude 激活配置、供应商启用开关等），首次下发同样生效
+//   3. 停用开关不再继承：MiniMax / Command Code / Cline 原本停用 → 重建后重新启用
 //   4. 普通「通用模型下发」（dispatchCommonModel）仍是合并语义，不受影响
 // 放 tests/ 而非 public/：public 下文件会被 Vite 原样复制进 dist 随插件打包。
 const fs = require('node:fs')
@@ -14,7 +15,7 @@ process.env.HOME = tmp
 process.env.USERPROFILE = tmp
 process.env.AGENTDECK_LOCALE = 'zh-CN'
 // 统计/技能等无关域不参与本次测试，清掉外部覆盖变量避免读到真实目录
-for (const key of ['CLINE_DIR', 'CLINE_DATA_DIR', 'DSH_HOME', 'KIMI_HOME', 'MINIMAX_HOME', 'CODEX_HOME', 'ZCODE_HOME', 'GROK_HOME', 'HERMES_HOME', 'PI_HOME', 'OMP_HOME']) {
+for (const key of ['CLINE_DIR', 'CLINE_DATA_DIR', 'DSH_HOME', 'KIMI_HOME', 'MINIMAX_HOME', 'CODEX_HOME', 'ZCODE_HOME', 'GROK_HOME', 'HERMES_HOME', 'PI_HOME', 'OMP_HOME', 'PI_CONFIG_DIR', 'PI_CODING_AGENT_DIR', 'PI_PROFILE', 'OMP_PROFILE']) {
   delete process.env[key]
 }
 
@@ -122,6 +123,31 @@ eq(freshClaudeSettings.env.ANTHROPIC_MODEL, 'm-a', 'claude：首次下发自动�
 eq(window.utools.db.get('agentdeck_active_config_id').configId, 'agentdeck_config_dispatch_router', 'claude：首次下发设置激活指针')
 const freshClaudeJson = JSON.parse(fs.readFileSync(path.join(tmp, '.claude.json'), 'utf-8'))
 eq(freshClaudeJson.hasCompletedOnboarding, true, 'claude：首次下发自动开启跳过登录验证')
+// 其余 agent 首次下发（无旧 router 条目）也要直接设为使用 gateway 模型
+const freshPiSettings = pi.readPiSettings()
+eq([freshPiSettings.defaultProvider, freshPiSettings.defaultModel], ['router', 'm-a'], 'pi：首次下发自动设默认供应商/默认模型')
+eq(opencode.readOpencodeConfig().model, 'router/m-a', 'opencode：首次下发自动设默认模型')
+eq(kimi.getKimiDefaultModel(), 'router/m-a', 'kimi：首次下发自动设 default_model')
+eq(minimax.getMinimaxDefaultModel(), `custom_provider:${minimax.providerKeyFor('router')}/m-a`, 'minimax：首次下发自动设 defaultModel')
+eq(require('../public/preload/services/qoder').getQoderDefaultModel(require('../public/preload/services/qoder').providerKeyFor('router')), 'm-a', 'qoder：首次下发自动设 provider.model')
+const freshZcodeDispatch = require('../public/preload/services/zcode')
+eq(freshZcodeDispatch.getZcodeDefaultModel(), { providerId: freshZcodeDispatch.providerIdFor('router'), modelId: 'm-a' }, 'zcode：首次下发自动把 router 置顶为首选')
+const freshHermes = require('../public/preload/services/hermes')
+eq(freshHermes.getHermesDefaultModel(), { provider: freshHermes.providerKeyFor('router'), modelId: 'm-a' }, 'hermes：首次下发自动设默认模型')
+const freshDsh = require('../public/preload/services/dsh')
+eq(freshDsh.getDshDefaultModel(), { provider: freshDsh.providerRouteFor('router'), modelId: 'm-a', reasoningEffort: '' }, 'dsh：首次下发自动设 agent-default-model')
+eq(require('../public/preload/services/grok').getGrokDefaultModel().modelId, 'm-a', 'grok：首次下发自动设 models.default')
+eq(cline.effectiveLastUsedProvider(cline.readProvidersDoc()), 'router', 'cline：首次下发自动把 router 设为当前使用')
+eq(cline.readProvidersDoc().providers.router.settings.model, 'm-a', 'cline：首次下发自动设默认模型')
+eq(
+  (() => {
+    const def = commandCode.getCommandCodeDefaultModel()
+    return [def.provider, def.modelId]
+  })(),
+  ['router', 'm-a'],
+  'commandcode：首次下发自动设默认模型',
+)
+eq(require('../public/preload/services/omp').readOmpModelRoles().default, 'router/m-a', 'omp：首次下发自动把 default 角色指向 router')
 
 // ==================== 1. Pi：模型覆盖 + 默认供应商/默认模型继承 ====================
 console.log('1. Pi 覆盖式重建')
@@ -310,7 +336,7 @@ fs.writeFileSync(minimaxFile, [
 dispatchTo(['minimax'])
 const minimaxProv = minimax.getMinimaxProviderList().find((p) => p.id === minimaxKey)
 eq(minimaxProv.models.map((m) => m.id), ['m-a', 'm-b', 'm-c'], 'minimax：模型字典 = 网关清单')
-eq(minimaxProv.enabled, false, 'minimax：原本停用 → 重建后仍停用')
+eq(minimaxProv.enabled, true, 'minimax：原本停用 → 重建后重新启用')
 const minimaxDoc = fs.readFileSync(minimaxFile, 'utf-8')
 ok(minimaxDoc.includes('custom_provider:router/m-a'), 'minimax：defaultModel 改指新清单第一个')
 
@@ -340,7 +366,7 @@ const clineProviders = cline.readProvidersDoc()
 eq(Object.keys(cline.readModelsDoc().providers.router.models), ['m-a', 'm-b', 'm-c'], 'cline：模型目录 = 网关清单')
 eq(cline.effectiveLastUsedProvider(clineProviders), 'router', 'cline：原本是当前使用 → 重建后仍是')
 eq(clineProviders.providers.router.settings.model, 'm-a', 'cline：默认模型改指新清单第一个')
-eq(clineProviders.providers.router.enabled, false, 'cline：原本停用 → 重建后仍停用')
+ok(clineProviders.providers.router.enabled !== false, 'cline：原本停用 → 重建后重新启用')
 
 // ==================== 8. Command Code：disabled 继承 ====================
 console.log('8. Command Code 覆盖式重建')
@@ -363,7 +389,7 @@ fs.writeFileSync(path.join(ccHome, 'auth.json'), JSON.stringify({ router: { apiK
 dispatchTo(['commandcode'])
 const ccProv = commandCode.getCommandCodeProviderList().find((p) => p.id === 'router')
 eq(ccProv.models.map((m) => m.id), ['m-a', 'm-b', 'm-c'], 'commandcode：模型字典 = 网关清单')
-eq(ccProv.disabled, true, 'commandcode：原本停用 → 重建后仍停用')
+eq(ccProv.disabled, false, 'commandcode：原本停用 → 重建后重新启用')
 eq(commandCode.getCommandCodeDefaultModel().modelId, 'm-a', 'commandcode：默认模型改指新清单第一个')
 eq(JSON.parse(fs.readFileSync(path.join(ccHome, 'auth.json'), 'utf-8')).router.apiKey, 'sk-ccr-testkey', 'commandcode：apiKey 按网关占位 key 重写')
 
@@ -388,7 +414,7 @@ dispatchTo(['zcode'])
 const zcodeDoc = JSON.parse(fs.readFileSync(zcodeFile, 'utf-8'))
 const zcodeRouter = zcodeDoc.config.providerConfigRules.providerRules.find((r) => r.providerId === 'router')
 eq(zcodeRouter.config.modelOrder, ['m-a', 'm-b', 'm-c'], 'zcode：router 的模型顺序 = 网关清单')
-eq(zcodeDoc.config.providerOrder, ['other', 'router'], 'zcode：原本不是首选 → 选择器位置不变')
+eq(zcodeDoc.config.providerOrder, ['router', 'other'], 'zcode：原本不是首选 → 下发后置顶为默认供应商')
 // 让 router 成为首选后再下发
 fs.writeFileSync(zcodeFile, JSON.stringify({
   schemaVersion: 1,
@@ -430,6 +456,7 @@ eq(ompModels.providers.router.models.map((m) => m.id), ['m-a', 'm-b', 'm-c'], 'o
 const ompRoles = require('../public/preload/services/omp').readOmpModelRoles()
 eq(ompRoles.main, 'router/m-a', 'omp：角色引用的旧模型改指新清单第一个')
 eq(ompRoles.fast, 'router/m-a:low', 'omp：角色的 :level 后缀保留')
+eq(ompRoles.default, 'router/m-a', 'omp：default 角色指向 router 清单第一个')
 
 // ==================== 12. Qoder：provider.model 默认模型 ====================
 console.log('12. Qoder 覆盖式重建')
@@ -544,10 +571,10 @@ dispatch.dispatchCommonModel(mergeProvider, { id: 'x-2', name: 'x-2' }, [{ app: 
 eq(pi.readPiModels().providers['other-provider'].models.map((m) => m.id), ['x-1', 'x-2'], 'pi：普通下发按模型累加（未受影响）')
 eq(pi.readPiModels().providers.router.models.map((m) => m.id), ['m-a', 'm-b'], 'pi：普通下发不改动 router 的清单')
 
-// ==================== 17. 未生效时不得抢走当前的供应商 ====================
-console.log('17. 未生效时不改变当前选择')
+// ==================== 17. 下发后无条件接管当前选择 ====================
+console.log('17. 下发后无条件接管当前选择')
 setGatewayModels(['m-a', 'm-b'])
-// Cline：当前使用是另一条供应商 → 重建 router 后不得接管
+// Cline：当前使用是另一条供应商 → 网关下发后无条件改指 router
 const clineDir2 = path.join(tmp, '.cline', 'data', 'settings')
 fs.writeFileSync(path.join(clineDir2, 'providers.json'), JSON.stringify({
   version: 1,
@@ -559,7 +586,8 @@ fs.writeFileSync(path.join(clineDir2, 'providers.json'), JSON.stringify({
   },
 }, null, 2))
 dispatchTo(['cline'])
-eq(cline.effectiveLastUsedProvider(cline.readProvidersDoc()), 'other', 'cline：当前使用是别的供应商 → 不被 router 抢走')
+eq(cline.effectiveLastUsedProvider(cline.readProvidersDoc()), 'router', 'cline：当前使用是别的供应商 → 下发后改指 router')
+eq(cline.readProvidersDoc().providers.router.settings.model, 'm-a', 'cline：当前使用是别的供应商 → 默认模型设为 router 清单第一个')
 eq(Object.keys(cline.readModelsDoc().providers.router.models), ['m-a', 'm-b'], 'cline：router 仍按覆盖式重建')
 
 // Claude：网关下发后无条件自动启用 router 配置（即使之前生效的是另一份配置），
