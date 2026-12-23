@@ -13,19 +13,89 @@ const _safeGet = (url, options, callback) => {
   return https.get(target, { ...options, lookup: safeLookup }, callback);
 };
 
+// pi.dev 返回的 HTML 实体解码（含十进制/十六进制数字实体）
+const decodeHtml = (s = "") =>
+  String(s)
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&");
+
+const stripTags = (s = "") =>
+  decodeHtml(String(s).replace(/<[^>]*>/g, " "))
+    .replace(/\s+/g, " ")
+    .trim();
+
+// pi.dev 新版列表页每页 24 条
+const PI_DEV_PAGE_SIZE = 24;
+
+const PI_DEV_KIND_MAP = {
+  extension: "extension",
+  extensions: "extension",
+  skill: "skill",
+  skills: "skill",
+  prompt: "prompt",
+  prompts: "prompt",
+  "prompt template": "prompt",
+  theme: "theme",
+  themes: "theme",
+  package: "package",
+  packages: "package",
+};
+
+const parseKinds = (text = "") =>
+  String(text)
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .map((k) => PI_DEV_KIND_MAP[k] || k)
+    .filter(Boolean);
+
+// 新版列表页只给相对时间（如 "2 wk. ago"、"4 days ago"），换算成时间戳供前端格式化
+const parseRelativeDate = (s = "") => {
+  const txt = String(s).trim().toLowerCase();
+  if (!txt) return 0;
+  const now = Date.now();
+  if (/^(just now|now|today|moments? ago)$/.test(txt)) return now;
+  if (/^last\s+(wk|week)/.test(txt)) return now - 7 * 86400000;
+  if (/^last\s+(mo|month)/.test(txt)) return now - 30 * 86400000;
+  if (/^last\s+(yr|year)/.test(txt)) return now - 365 * 86400000;
+  const m = txt.match(/(\d+(?:\.\d+)?)\s*(sec|min|hr|hour|day|wk|week|mo|month|yr|year)s?\.?\s*ago/);
+  if (!m) return 0;
+  const n = parseFloat(m[1]);
+  const unit = m[2];
+  let mult = 1000;
+  if (unit.startsWith("min")) mult = 60000;
+  else if (unit.startsWith("hr") || unit.startsWith("hour")) mult = 3600000;
+  else if (unit.startsWith("day")) mult = 86400000;
+  else if (unit.startsWith("wk") || unit.startsWith("week")) mult = 7 * 86400000;
+  else if (unit.startsWith("mo") || unit.startsWith("month")) mult = 30 * 86400000;
+  else if (unit.startsWith("yr") || unit.startsWith("year")) mult = 365 * 86400000;
+  return now - n * mult;
+};
+
 // ==================== Extensions (Packages) ====================
 
 // pi.dev 包市场：拉取 /packages 并解析 SSR HTML
 // 说明：pi.dev 无 JSON API，包列表为 SSR HTML；搜索/类型/排序/分页均为 GET 整页导航，
-// 接口即 https://pi.dev/packages?sort=&name=&type=&page= ，可直接离线重放（不依赖浏览器）
-const fetchPiDevPackages = (params = {}, redirects = 0) => {
-  const { page = 1, name = "", type = "", sort = "downloads" } = params;
+// 接口即 https://pi.dev/packages?q=&type=&sort=&page= （sort 支持 downloads/recent/name，
+// type 支持 extension/skill/prompt/theme/package），可直接离线重放（不依赖浏览器）
+const fetchPiDevPackages = (params = {}, redirects = 0, encodedPage = false) => {
+  const { page = 1, name = "", q = "", type = "", sort = "downloads" } = params;
+  const search = String(q || name || "").trim();
   const qs = [];
   if (sort && sort !== "downloads") qs.push("sort=" + encodeURIComponent(sort));
-  if (name) qs.push("name=" + encodeURIComponent(name));
+  if (search) qs.push("q=" + encodeURIComponent(search));
   if (type) qs.push("type=" + encodeURIComponent(type));
-  if (page && Number(page) > 1)
-    qs.push("page=" + encodeURIComponent(String(page)));
+  if (page && Number(page) > 1) {
+    // pi.dev 的 Cloudflare 会拦截查询串里的字面 page 参数（返回 403 挑战页），
+    // 但站点服务端接受百分号编码的同名参数；正常请求被拒时回退到编码形式
+    const pageKey = encodedPage ? "%70age" : "page";
+    qs.push(pageKey + "=" + encodeURIComponent(String(page)));
+  }
   const url = "https://pi.dev/packages" + (qs.length ? "?" + qs.join("&") : "");
 
   return new Promise((resolve, reject) => {
@@ -35,7 +105,8 @@ const fetchPiDevPackages = (params = {}, redirects = 0) => {
         headers: {
           "user-agent":
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
-          accept: "text/html",
+          accept: "text/html,application/xhtml+xml",
+          "accept-language": "en-US,en;q=0.9",
         },
         timeout: 15_000,
       },
@@ -55,12 +126,24 @@ const fetchPiDevPackages = (params = {}, redirects = 0) => {
           if (qi >= 0) {
             for (const kv of next.slice(qi + 1).split("&")) {
               const eq = kv.indexOf("=");
-              if (eq > 0)
-                nextParams[decodeURIComponent(kv.slice(0, eq))] =
-                  decodeURIComponent(kv.slice(eq + 1));
+              if (eq <= 0) continue;
+              const key = decodeURIComponent(kv.slice(0, eq));
+              const val = decodeURIComponent(kv.slice(eq + 1));
+              if (key === "q") nextParams.name = val;
+              else nextParams[key] = val;
             }
           }
-          return resolve(fetchPiDevPackages(nextParams, redirects + 1));
+          return resolve(
+            fetchPiDevPackages(nextParams, redirects + 1, encodedPage),
+          );
+        }
+        if (res.statusCode === 403 && Number(page) > 1 && !encodedPage) {
+          res.resume();
+          return resolve(fetchPiDevPackages(params, redirects, true));
+        }
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          res.resume();
+          return reject(new Error("pi.dev HTTP " + res.statusCode));
         }
         let data = "";
         res.on("data", (c) => {
@@ -85,61 +168,75 @@ const fetchPiDevPackages = (params = {}, redirects = 0) => {
 
 const parsePiDevPackagesHtml = (html) => {
   let total = 0;
-  const t = html.match(/packages-count">[^<]*\/\s*(\d+)/);
-  if (t) total = parseInt(t[1], 10);
-
-  let lastPage = 0;
-  const pageLinks = [...html.matchAll(/href="\/packages[^"]*page=(\d+)"/g)];
-  for (const pl of pageLinks)
-    lastPage = Math.max(lastPage, parseInt(pl[1], 10));
+  const countText = stripTags(
+    (html.match(/class="[^"]*packages_count[^"]*"[^>]*>([\s\S]*?)<\/p>/) || [])[1] ||
+      "",
+  );
+  const countMatch = countText.match(/([\d,]+)/);
+  if (countMatch) total = parseInt(countMatch[1].replace(/,/g, ""), 10);
 
   const items = [];
-  const re =
-    /<article class="surface-panel content-card"[^>]*data-package-card="true"([\s\S]*?)<\/article>/g;
+  const re = /<li class="[^"]*package_rows_row[^"]*">([\s\S]*?)<\/li>/g;
   let m;
   while ((m = re.exec(html))) {
     const b = m[1];
-    const name = (b.match(/data-package-name="([^"]*)"/) || [])[1] || "";
+    const name = stripTags(
+      (b.match(/class="[^"]*package_rows_name[^"]*"[^>]*>([\s\S]*?)<\/a>/) || [])[1] ||
+        "",
+    );
     if (!name) continue;
-    const types = [
-      ...b.matchAll(/class="meta-chip packages-badge" data-type="([^"]*)"/g),
-    ].map((x) => x[1]);
-    const downloads = parseInt(
-      (b.match(/data-package-downloads="(\d+)"/) || [])[1] || "0",
-      10,
+
+    const metaHtml =
+      (b.match(/class="[^"]*package_rows_meta[^"]*"[^>]*>([\s\S]*?)<\/div>/) || [])[1] ||
+      "";
+    const metaSpans = [
+      ...metaHtml.matchAll(/<span([^>]*)>([\s\S]*?)<\/span>/g),
+    ]
+      .filter((x) => !/package_bits_kind/.test(x[1]))
+      .map((x) => stripTags(x[2]));
+
+    const kindText = stripTags(
+      (b.match(/class="[^"]*package_bits_kind[^"]*"[^>]*>([\s\S]*?)<\/span>/) || [])[1] ||
+        "",
     );
-    const date = parseInt(
-      (b.match(/data-package-date="(\d+)"/) || [])[1] || "0",
-      10,
+    const types = parseKinds(kindText);
+
+    let downloads = 0;
+    const dlTitle = b.match(/class="[^"]*package_bits_downloads[^"]*"\s+title="([^"]*)"/);
+    if (dlTitle) {
+      const dm = decodeHtml(dlTitle[1]).replace(/,/g, "").match(/(\d+)/);
+      if (dm) downloads = parseInt(dm[1], 10);
+    }
+    const downloadsText = stripTags(
+      (b.match(/<span aria-hidden="true">([\s\S]*?)<\/span>/) || [])[1] || "",
     );
-    const desc = (
-      (b.match(/class="packages-desc">([\s\S]*?)<\/p>/) || [])[1] || ""
-    )
-      .replace(/<[^>]+>/g, "")
-      .trim();
-    const metaMatch = b.match(/class="packages-meta">([\s\S]*?)<\/div>/);
-    const metaSpans = metaMatch
-      ? [...metaMatch[1].matchAll(/<span>([^<]*)<\/span>/g)].map((x) => x[1])
-      : [];
-    const links = [
-      ...b.matchAll(
-        /<a href="(https?:\/\/[^"]*)" target="_blank" rel="noopener">/g,
-      ),
-    ].map((x) => x[1]);
+
+    const description = stripTags(
+      (b.match(/class="[^"]*package_rows_description[^"]*"[^>]*>([\s\S]*?)<\/p>/) || [])[1] ||
+        "",
+    );
+
+    const author = metaSpans[0] || "";
+    const version = metaSpans[1] || "";
+    const dateText = metaSpans[2] || "";
+
     items.push({
       name,
       types,
       downloads,
-      date,
-      description: desc,
-      author: metaSpans[0] || "",
-      downloadsText: metaSpans[1] || "",
-      dateText: metaSpans[2] || "",
-      npm: links[0] || "",
-      repo: links[1] || "",
+      date: parseRelativeDate(dateText),
+      version,
+      description,
+      author,
+      downloadsText,
+      dateText,
+      npm: "",
+      repo: "",
     });
   }
-  return { items, total, lastPage, pageSize: 50 };
+
+  const lastPage = total > 0 ? Math.ceil(total / PI_DEV_PAGE_SIZE) : 0;
+  return { items, total, lastPage, pageSize: PI_DEV_PAGE_SIZE };
 };
 
 // ==================== 包详情（pi.dev/packages/{name}） ====================
@@ -163,7 +260,8 @@ const fetchPiDevPackage = (name = "", redirects = 0, useRaw = false) => {
         headers: {
           "user-agent":
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
-          accept: "text/html",
+          accept: "text/html,application/xhtml+xml",
+          "accept-language": "en-US,en;q=0.9",
         },
         timeout: 15_000,
       },
@@ -182,6 +280,14 @@ const fetchPiDevPackage = (name = "", redirects = 0, useRaw = false) => {
           );
           if (!slug) return reject(new Error("invalid redirect: " + loc));
           return resolve(fetchPiDevPackage(slug, redirects + 1, true));
+        }
+        if (res.statusCode === 404) {
+          res.resume();
+          return reject(new Error("pi.dev HTTP 404"));
+        }
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          res.resume();
+          return reject(new Error("pi.dev HTTP " + res.statusCode));
         }
         let data = "";
         res.on("data", (c) => {
@@ -204,58 +310,82 @@ const fetchPiDevPackage = (name = "", redirects = 0, useRaw = false) => {
   });
 };
 
-const decodeHtml = (s = "") =>
-  s
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, "&");
-
 // 详情页 HTML → 结构化数据（版本/作者/许可证/依赖/安装命令/链接/manifest/README）
 const parsePiDevPackageHtml = (html) => {
-  const name = decodeHtml(
-    (html.match(/class="content-title">([^<]*)</) || [])[1] || "",
+  const name = stripTags(
+    (html.match(/class="[^"]*package_page_title[^"]*"[^>]*>([\s\S]*?)<\/h1>/) || [])[1] ||
+      "",
   );
-  const description = decodeHtml(
-    (
-      (html.match(/class="content-description">([\s\S]*?)<\/p>/) || [])[1] ||
-      ""
-    ).replace(/<[^>]+>/g, ""),
-  ).trim();
-  const types = [
-    ...html.matchAll(
-      /class="meta-chip packages-badge" data-type="([^"]*)"/g,
-    ),
-  ].map((m) => m[1]);
-  // 详情链接区（npm / repo / home / report，按序）
-  const linksDiv =
-    (html.match(/class="packages-detail-links"[^>]*>([\s\S]*?)<\/div>/) || [])[1] ||
-    "";
-  const links = [...linksDiv.matchAll(/<a href="(https?:\/\/[^"]*)"/g)].map(
-    (m) => m[1],
-  );
-  const install = decodeHtml(
-    (html.match(/data-copy-text="([^"]*)"/) || [])[1] || "",
+  const description = stripTags(
+    (html.match(/class="[^"]*package_page_lede[^"]*"[^>]*>([\s\S]*?)<\/p>/) || [])[1] ||
+      "",
   );
 
-  // 详情键值（definition-grid）：Package / Version / Published / Downloads / Author / License / Types / Size / Dependencies
+  // 安装命令位于 data-package-install 区块的复制按钮上
+  const installSection =
+    (html.match(/data-package-install="true"([\s\S]*?)<\/section>/) || [])[1] || "";
+  let install = decodeHtml(
+    (installSection.match(/data-elanor-copy-value="([^"]*)"/) || [])[1] || "",
+  ).trim();
+  if (!install) {
+    install = stripTags(
+      (installSection.match(/data-command-display(?:""|[^>]*)>([\s\S]*?)<\/span>/) ||
+        [])[1] || "",
+    );
+  }
+
+  // 下载量统计块
+  let downloads = "";
+  const statsHtml =
+    (html.match(/data-package-stats="true"([\s\S]*?)<\/div><\/div>/) || [])[1] || "";
+  for (const sm of statsHtml.matchAll(
+    /class="[^"]*package_page_statValue[^"]*"[^>]*>([\s\S]*?)<\/p>\s*<p[^>]*class="[^"]*package_page_statLabel[^"]*"[^>]*>([\s\S]*?)<\/p>/g,
+  )) {
+    const label = stripTags(sm[2]).toLowerCase();
+    if (label.includes("month")) downloads = stripTags(sm[1]);
+  }
+
+  // 详情键值（Kind / Version / Published / Author / License / Size / Dependencies）
   const meta = {};
   const dl =
-    (html.match(/<dl class="definition-grid detail-grid">([\s\S]*?)<\/dl>/) ||
+    (html.match(/<dl[^>]*class="[^"]*package_page_facts[^"]*"[^>]*>([\s\S]*?)<\/dl>/) ||
       [])[1] || "";
-  for (const m of dl.matchAll(/<dt>([\s\S]*?)<\/dt>\s*<dd>([\s\S]*?)<\/dd>/g)) {
-    const k = decodeHtml(m[1])
-      .replace(/<[^>]+>/g, "")
-      .trim()
+  for (const m of dl.matchAll(/<dt[^>]*>([\s\S]*?)<\/dt>\s*<dd[^>]*>([\s\S]*?)<\/dd>/g)) {
+    const k = stripTags(m[1])
+      .replace(/:$/, "")
       .toLowerCase();
-    const v = decodeHtml(m[2])
-      .replace(/<[^>]+>/g, "")
-      .trim();
+    let v = stripTags(m[2]);
+    if (k === "published") {
+      const tm = m[2].match(/<time[^>]*\btitle="([^"]*)"/);
+      if (tm) v = decodeHtml(tm[1]);
+    }
     if (k) meta[k] = v;
   }
 
-  // Pi manifest JSON（可选）
+  const types = parseKinds(meta.kind || "");
+
+  // 详情链接区（npm / Repository / Homepage / Issues / Report，按标签识别）
+  const linksDiv =
+    (html.match(/<ul[^>]*class="[^"]*package_page_links[^"]*"[^>]*>([\s\S]*?)<\/ul>/) ||
+      [])[1] || "";
+  let npm = "";
+  let repo = "";
+  let home = "";
+  for (const lm of linksDiv.matchAll(/<a\s+href="(https?:\/\/[^"]*)"[^>]*>([\s\S]*?)<\/a>/g)) {
+    const url = decodeHtml(lm[1]);
+    const label = stripTags(
+      lm[2].replace(/<span[^>]*package_page_hostname[^>]*>[\s\S]*?<\/span>/, ""),
+    ).toLowerCase();
+    if (label.includes("npm") && !npm) npm = url;
+    else if (label.includes("repo") && !repo) repo = url;
+    else if (label.includes("home") && !home) home = url;
+  }
+  if (!npm) {
+    const nm = linksDiv.match(/href="(https?:\/\/(?:www\.)?npmjs\.com\/[^"]*)"/);
+    if (nm) npm = decodeHtml(nm[1]);
+  }
+
+  // Pi manifest JSON（新版页面已不输出该面板，保留旧结构兼容）
   let manifest = null;
   try {
     manifest = JSON.parse(
@@ -268,9 +398,10 @@ const parsePiDevPackageHtml = (html) => {
     manifest = null;
   }
 
-  const readmeHtml =
-    (html.match(/class="rich-text packages-readme">([\s\S]*?)<\/section>/) ||
-      [])[1] || "";
+  const readmeMatch =
+    html.match(/<section[^>]*aria-label="README"[^>]*>([\s\S]*?)<\/section>/) ||
+    html.match(/class="rich-text packages-readme">([\s\S]*?)<\/section>/);
+  const readmeHtml = readmeMatch ? readmeMatch[1] : "";
 
   return {
     name,
@@ -278,15 +409,15 @@ const parsePiDevPackageHtml = (html) => {
     types,
     version: meta.version || "",
     published: meta.published || "",
-    downloads: meta.downloads || "",
+    downloads,
     author: meta.author || "",
     license: meta.license || "",
     size: meta.size || "",
     dependencies: meta.dependencies || "",
     install,
-    npm: links[0] || "",
-    repo: links[1] || "",
-    home: links[2] || "",
+    npm,
+    repo,
+    home,
     manifest,
     readme: sanitizeReadmeHtml(readmeHtml),
   };

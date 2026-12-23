@@ -158,6 +158,7 @@ const marketItems = ref([]);
 const marketTotal = ref(0);
 const marketLastPage = ref(1);
 const marketPage = ref(1);
+const marketPageSize = ref(24);
 const marketName = ref("");
 const marketType = ref("");
 const marketSort = ref("downloads");
@@ -179,6 +180,7 @@ const MARKET_TYPE_OPTIONS = [
   { label: "skill", value: "skill" },
   { label: "theme", value: "theme" },
   { label: "prompt", value: "prompt" },
+  { label: "package", value: "package" },
 ];
 const marketTypeOptions = computed(() =>
   MARKET_TYPE_OPTIONS.map((o) => (o.labelKey ? { ...o, label: t(o.labelKey) } : o)),
@@ -207,6 +209,7 @@ const loadMarket = async (page = marketPage.value) => {
     marketItems.value = data.items || [];
     marketTotal.value = data.total || 0;
     marketLastPage.value = Math.max(data.lastPage || 1, 1);
+    marketPageSize.value = data.pageSize || 24;
     marketPage.value = page;
   } catch (e) {
     marketError.value = (e && (e.message || e.stack || String(e))) || t("pi.plugin.marketError");
@@ -420,7 +423,7 @@ defineExpose({ installFromUrl });
         <Pagination
           :current="marketPage"
           :total="marketTotal"
-          :page-size="50"
+          :page-size="marketPageSize"
           :show-jumper="true"
           :show-page-size="false"
           size="small"
