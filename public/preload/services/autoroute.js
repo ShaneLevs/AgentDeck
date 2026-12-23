@@ -1222,9 +1222,10 @@ const handleRequest = async (req, res) => {
 
       const wantsStream = body.stream === true;
       const isPassthrough = SOURCE_OF_API[provider.api] === sourceProtocol;
-      // 客户端协议头（anthropic-beta / openai-beta / anthropic-version / 可选 UA）透传给上游：
-      // 1M 上下文、interleaved thinking 等 beta 特性都靠 anthropic-beta 点名，漏发等于特性失效
-      const headers = buildUpstreamHeaders(provider, req.headers);
+      // 客户端协议头（anthropic-beta / openai-beta / anthropic-version / 可选 UA）与会话亲和头透传给上游：
+      // 1M 上下文、interleaved thinking 等 beta 特性都靠 anthropic-beta 点名，漏发等于特性失效；
+      // Command Code Provider API 要求每段对话带 session ID（客户端没带时按对话内容生成稳定兜底）
+      const headers = buildUpstreamHeaders(provider, req.headers, body, model);
 
       if (isPassthrough) {
         // 同协议直通：仅重写 model，原样转发（保留图片、cache_control 等全部字段）；

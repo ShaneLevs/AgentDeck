@@ -53,7 +53,7 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify({ error: { message: 'bad key' } }))
       return
     }
-    if (req.url === '/v1/chat/completions') {
+    if (req.url === '/v1/chat/completions' || req.url === '/provider/v1/chat/completions') {
       sse(res, { choices: [{ delta: { role: 'assistant' } }] })
       setTimeout(() => {
         sse(res, { choices: [{ delta: { content: 'pong' } }] })
@@ -90,6 +90,7 @@ const server = http.createServer((req, res) => {
 server.listen(0, '127.0.0.1', async () => {
   const { port } = server.address()
   PROVIDER.baseUrl = `http://127.0.0.1:${port}/v1`
+  PROVIDER.models.push({ id: 'm-cmd', baseURL: `http://127.0.0.1:${port}/provider/v1` })
   try {
     const results = {}
     for (const model of PROVIDER.models) {
@@ -101,6 +102,7 @@ server.listen(0, '127.0.0.1', async () => {
     assert.strictEqual(results['m-resp'].ok, true, 'responses 应成功')
     assert.strictEqual(results['m-anth'].ok, true, 'anthropic 应成功')
     assert.strictEqual(results['m-gemini'].ok, true, 'google 应成功')
+    assert.strictEqual(results['m-cmd'].ok, true, 'Command Code 端点应自动补 session 头并成功')
     assert.strictEqual(results['m-bad'].ok, false, '401 应失败')
     assert.match(results['m-bad'].error, /HTTP 401/, '错误应包含状态码')
     assert.match(results['m-bad'].error, /bad key/, '错误应包含上游 message')
@@ -121,6 +123,14 @@ server.listen(0, '127.0.0.1', async () => {
     const gemini = seen.find((item) => item.path.startsWith('/v1/models/m-gemini:streamGenerateContent'))
     assert.ok(gemini, 'google 应拼出 streamGenerateContent')
     assert.strictEqual(gemini.headers['x-goog-api-key'], 'sk-test', 'google 应带 x-goog-api-key')
+
+    const cmd = seen.find((item) => item.path === '/provider/v1/chat/completions')
+    assert.ok(cmd, 'Command Code 模型应请求 /provider/v1/chat/completions')
+    assert.match(
+      cmd.headers['commandcode-session-id'] || '',
+      /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      '连接测试应自动带 CommandCode-Session-Id',
+    )
 
     const missing = await connectionTest.testCommonModelConnection('local', 'nope')
     assert.strictEqual(missing.ok, false, '不存在的模型应失败')

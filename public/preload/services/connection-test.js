@@ -8,6 +8,7 @@ const https = require("node:https");
 const { t } = require("./i18n");
 const { assertSafeUrl, safeLookup } = require("./net-guard");
 const { readCommonProviders } = require("./common");
+const { fallbackSessionHeaders } = require("./autoroute-convert/canonical");
 
 const REQUEST_TIMEOUT_MS = 30000;
 const MAX_BODY_CHARS = 64 * 1024;
@@ -77,7 +78,7 @@ const buildRequestBody = (api, modelId) => {
   };
 };
 
-const buildHeaders = (provider, model, api) => {
+const buildHeaders = (provider, model, api, body) => {
   const key = provider.apiKey || "";
   const headers = {
     "content-type": "application/json",
@@ -96,10 +97,12 @@ const buildHeaders = (provider, model, api) => {
   } else if (key && provider.authHeader !== false) {
     headers.authorization = `Bearer ${key}`;
   }
+  const extraHeaders = { ...(provider.headers || {}), ...(model.extraHeaders || {}) };
   return {
     ...headers,
-    ...(provider.headers || {}),
-    ...(model.extraHeaders || {}),
+    ...extraHeaders,
+    // Command Code 连接测试没有 agent 会话，自动补一个按测试对话稳定的 session 头
+    ...fallbackSessionHeaders(model.baseURL || provider.baseUrl, extraHeaders, body),
   };
 };
 
@@ -189,9 +192,10 @@ const requestModel = (provider, model, api) =>
       resolve({ ok: false, api, error: t("service.connectionTest.baseUrlMissing") });
       return;
     }
-    const body = JSON.stringify(buildRequestBody(api, model.id));
+    const requestBody = buildRequestBody(api, model.id);
+    const body = JSON.stringify(requestBody);
     const headers = {
-      ...buildHeaders(provider, model, api),
+      ...buildHeaders(provider, model, api, requestBody),
       "content-length": Buffer.byteLength(body),
     };
 

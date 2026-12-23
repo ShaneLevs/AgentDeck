@@ -298,38 +298,191 @@ const buildUpstreamUrl = (baseUrl, api) => {
   return /\/v1$/i.test(base) ? base + path.slice(3) : base + path;
 };
 
-// 客户端 → 上游需要透传的协议头：
-//  anthropic-beta   1M 上下文、interleaved thinking、tool search 等 beta 特性由它点名，漏发等于特性失效
-//  anthropic-version 客户端认的版本，跟随客户端
-//  openai-beta      OpenAI 系的 beta 开关
-// 只往同协议的上游发（anthropic-beta 发给 OpenAI 兼容端点无意义）；
-// UA 是否透传由供应商的 passUserAgent 决定（部分中转站按 UA 判定 Claude Code）
+// 客户端 → 上游请求头：
+// 透传网关原则——原始请求里带什么头就原样发什么（任意自定义头、x-cmd-zdr、trace 头等），
+// 只排除三类：逐跳/传输头与网关重算的头、入站网关鉴权头（要换成供应商凭据）、按目标协议专门处理的协议头。
+// 协议头规则：
+//  anthropic-beta   1M 上下文、interleaved thinking、tool search 等 beta 特性由它点名，漏发等于特性失效；
+//                   oauth-* 是登录态专用的，供应商不认识，去掉
+//  anthropic-version 客户端认的版本，跟随客户端（只发给 Anthropic 协议上游）
+//  openai-beta      OpenAI 系的 beta 开关（只发给 OpenAI 系上游）
+// UA 默认原样透传，供应商显式 passUserAgent=false 时关闭
 const CLIENT_BETA_HEADERS = ["anthropic-beta", "anthropic-version", "openai-beta"];
+const GATEWAY_OWNED_HEADERS = new Set([
+  "host",
+  "connection",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+  "content-length",
+  "expect",
+  // 出站始终重新序列化 JSON，流式响应也不能被上游压缩破坏解析
+  "content-type",
+  "accept-encoding",
+  // 入站鉴权头是网关自己的 key，必须由供应商凭据替换，不能透传
+  "authorization",
+  "x-api-key",
+]);
+const CLIENT_PROTOCOL_HEADERS = new Set([...CLIENT_BETA_HEADERS, "user-agent"]);
+
+// 会话亲和（Command Code Provider API）：每段对话必须带稳定的 session ID，否则 400 session_id_required。
+// 官方接受的头：CommandCode-Session-Id / X-Claude-Code-Session-Id / session-id / session_id /
+// x-session-affinity / x-deepseek-harness-session-id / agent-session-id / x-session-id（大小写不敏感）。
+const SESSION_HEADER_KEYS = [
+  "commandcode-session-id",
+  "x-claude-code-session-id",
+  "session-id",
+  "session_id",
+  "x-session-affinity",
+  "x-deepseek-harness-session-id",
+  "agent-session-id",
+  "x-session-id",
+];
+const SESSION_VALUE_MAX = 256;
+
+// 头名大小写不敏感：统一收成小写对象，后续按 key 合并/覆盖不会出现同一头两份不同大小写
+const lowerHeaderMap = (headers) => {
+  const out = {};
+  if (!headers || typeof headers !== "object") return out;
+  for (const [rawKey, rawValue] of Object.entries(headers)) {
+    const key = String(rawKey).toLowerCase();
+    if (rawValue === undefined || rawValue === null) continue;
+    out[key] = rawValue;
+  }
+  return out;
+};
 
 const pickClientHeaders = (clientHeaders, provider) => {
+  const src = lowerHeaderMap(clientHeaders);
   const out = {};
-  const src = clientHeaders || {};
   const api = provider && provider.api;
+  // 普通头全量透传；协议头与 session 头交给下面的专用逻辑（过滤无效值后决定是否发）
+  for (const [key, value] of Object.entries(src)) {
+    if (GATEWAY_OWNED_HEADERS.has(key) || CLIENT_PROTOCOL_HEADERS.has(key)) continue;
+    if (SESSION_HEADER_KEYS.includes(key)) continue;
+    if (typeof value === "string") {
+      if (value) out[key] = value;
+    } else if (Array.isArray(value) && value.length && value.every((v) => typeof v === "string")) {
+      out[key] = value;
+    }
+  }
   const keys = api === "anthropic-messages" ? ["anthropic-beta", "anthropic-version"] : ["openai-beta"];
   for (const key of keys) {
     const raw = src[key];
     if (typeof raw !== "string" || !raw.trim()) continue;
-    // anthropic-beta 可能是逗号分隔的一串；oauth-* 是登录态专用的，供应商不认识，去掉
     const value = key === "anthropic-beta"
       ? raw.split(",").map((s) => s.trim()).filter((s) => s && !/^oauth-/i.test(s)).join(", ")
       : raw.trim();
     if (value) out[key] = value;
   }
-  if (provider && provider.passUserAgent === true && typeof src["user-agent"] === "string" && src["user-agent"]) {
+  if ((!provider || provider.passUserAgent !== false) && typeof src["user-agent"] === "string" && src["user-agent"]) {
     out["user-agent"] = src["user-agent"];
   }
   return out;
 };
 
+// 取一份 headers 里全部合法 session 头（键统一小写）；有多个就全部透传，由上游按自己的优先级选。
+const sessionHeaderLookup = (headers) => {
+  const out = {};
+  if (!headers || typeof headers !== "object") return out;
+  for (const [rawKey, rawValue] of Object.entries(headers)) {
+    const key = String(rawKey).toLowerCase();
+    if (!SESSION_HEADER_KEYS.includes(key)) continue;
+    if (typeof rawValue !== "string") continue;
+    const value = rawValue.trim();
+    if (!value || value.length > SESSION_VALUE_MAX || !/^[\x20-\x7e]+$/.test(value)) continue;
+    out[key] = value;
+  }
+  return out;
+};
+
+const isCommandCodeUrl = (baseUrl) => {
+  const raw = String(baseUrl || "").trim();
+  if (!raw) return false;
+  try {
+    const url = new URL(raw);
+    const host = url.hostname.toLowerCase();
+    if (host === "commandcode.ai" || host.endsWith(".commandcode.ai")) return true;
+    // 自定义中转站常复用 /provider/v1 路径；也按 Command Code 端点处理
+    return /\/provider\/v1(?:\/|$)/i.test(url.pathname);
+  } catch (e) {
+    return false;
+  }
+};
+
+// 从请求体里取「同一段对话跨轮次不变」的前缀：system/instructions + 首条 user 消息。
+// 多轮请求里这些内容一直在，后续轮次追加消息不会改变生成结果 → 同一个 session ID。
+const conversationSeed = (body) => {
+  if (!body || typeof body !== "object") return "";
+  const parts = [];
+  for (const key of ["session_id", "sessionId", "conversation_id", "conversationId", "prompt_cache_key"]) {
+    if (typeof body[key] === "string" && body[key].trim()) parts.push(`${key}:${body[key].trim()}`);
+  }
+  for (const key of ["instructions", "system"]) {
+    const value = body[key];
+    if (typeof value === "string" && value) parts.push(`system:${value}`);
+    else if (Array.isArray(value)) {
+      const text = textFromContent(value);
+      if (text) parts.push(`system:${text}`);
+    }
+  }
+  const contentText = (msg) => {
+    if (typeof msg === "string") return msg;
+    if (!msg || typeof msg !== "object") return "";
+    if (typeof msg.content === "string") return msg.content;
+    if (Array.isArray(msg.content)) {
+      const text = textFromContent(msg.content);
+      if (text) return text;
+    }
+    if (typeof msg.text === "string") return msg.text;
+    if (typeof msg.input === "string") return msg.input;
+    return "";
+  };
+  if (typeof body.input === "string" && body.input) parts.push(`user:${body.input}`);
+  const messages = Array.isArray(body.messages) ? body.messages : Array.isArray(body.input) ? body.input : [];
+  let firstUser = "";
+  for (const msg of messages) {
+    if (!msg || typeof msg !== "object") continue;
+    const role = String(msg.role || "").toLowerCase();
+    const text = contentText(msg);
+    if (!text) continue;
+    if (role === "system" || role === "developer") {
+      if (!parts.some((p) => p.startsWith("system:"))) parts.push(`system:${text}`);
+    } else if (role === "user") {
+      firstUser = text;
+      break;
+    }
+  }
+  if (firstUser) parts.push(`user:${firstUser}`);
+  return parts.join("\n");
+};
+
+// 确定性 UUID（v5 版式，内容来自 sha256）：同一对话重启网关后仍然是同一个 ID，保住缓存命中。
+const deterministicSessionId = (seed) => {
+  const hash = crypto.createHash("sha256").update(String(seed)).digest();
+  hash[6] = (hash[6] & 0x0f) | 0x50;
+  hash[8] = (hash[8] & 0x3f) | 0x80;
+  const hex = hash.subarray(0, 16).toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};
+
+// 客户端没带、供应商也没配置时才兜底生成；只给 Command Code 端点，其他上游不塞无关头。
+const fallbackSessionHeaders = (baseUrl, providerHeaders, body) => {
+  if (Object.keys(sessionHeaderLookup(providerHeaders)).length) return {};
+  if (!isCommandCodeUrl(baseUrl)) return {};
+  const seed = conversationSeed(body);
+  return seed ? { "commandcode-session-id": deterministicSessionId(seed) } : {};
+};
+
 // 出站请求头：openai 系走 Authorization Bearer；anthropic 走 x-api-key + anthropic-version，
 // authHeader=true（默认）时 anthropic 也附加 Authorization Bearer（兼容中转站）；
-// 优先级：内建 < 客户端透传（betas/version/UA） < provider.headers
-const buildUpstreamHeaders = (provider, clientHeaders) => {
+// 合并顺序：网关默认 < provider.headers / model.extraHeaders < 客户端原始头：用户配置是「增加」，
+// 客户端已带的头永远不被供应商/模型自定义头覆盖（鉴权头是网关自己的，已被剔除后由供应商凭据替换）。
+const buildUpstreamHeaders = (provider, clientHeaders, body, model) => {
   const headers = { "content-type": "application/json" };
   const key = provider.apiKey || "";
   if (provider.api === "anthropic-messages") {
@@ -341,7 +494,23 @@ const buildUpstreamHeaders = (provider, clientHeaders) => {
   } else if (key && provider.authHeader !== false) {
     headers["authorization"] = `Bearer ${key}`;
   }
-  return { ...headers, ...pickClientHeaders(clientHeaders, provider), ...(provider.headers || {}) };
+  const providerHeaders = lowerHeaderMap({
+    ...(provider.headers || {}),
+    ...((model && model.extraHeaders) || {}),
+  });
+  const clientSession = sessionHeaderLookup(clientHeaders);
+  const hasClientSession = Object.keys(clientSession).length > 0;
+  if (hasClientSession) {
+    // 客户端带了真实会话 ID：先移除固定 session 头，否则 Command Code 会优先取 CommandCode-Session-Id，盖掉真实会话
+    for (const rawKey of Object.keys(providerHeaders)) {
+      if (SESSION_HEADER_KEYS.includes(rawKey)) delete providerHeaders[rawKey];
+    }
+  }
+  const out = { ...headers, ...providerHeaders, ...pickClientHeaders(clientHeaders, provider), ...clientSession };
+  if (!hasClientSession) {
+    Object.assign(out, fallbackSessionHeaders(provider.baseUrl, providerHeaders, body));
+  }
+  return out;
 };
 
 // ==================== 停止原因 / usage 归一 ====================
@@ -582,6 +751,10 @@ module.exports = {
   PROTOCOL_PATHS,
   buildUpstreamUrl,
   CLIENT_BETA_HEADERS,
+  SESSION_HEADER_KEYS,
+  sessionHeaderLookup,
+  isCommandCodeUrl,
+  fallbackSessionHeaders,
   pickClientHeaders,
   buildUpstreamHeaders,
   stopFromFinishReason,
