@@ -55,7 +55,7 @@ Some services keep their session in browser localStorage rather than a cookie: D
 
 ### API keys
 
-OpenCode Go and Command Code use only the key you paste. Their browser sessions and their CLI config files are never read.
+OpenCode Go, Command Code and OpenKodo use only the key you paste. Their browser sessions and their CLI config files are never read.
 
 ### Where requests go
 
@@ -67,6 +67,7 @@ Credentials are sent only to each service's official domain:
 | OpenCode Go | `opencode.ai` |
 | Command Code | `api.commandcode.ai` |
 | Wylon | `dashboard.wylon.cn` |
+| OpenKodo | `api.openkodo.ai` |
 
 Never to an AgentDeck server, and never to a model provider. Auto-linked providers record only the provider name and read the current key from Shared config on every refresh; the credential is not copied.
 

@@ -55,7 +55,7 @@ macOS 上解密需要系统钥匙串里的 Safe Storage 密钥，第一次会弹
 
 ### API Key
 
-OpenCode Go 与 Command Code 只使用你粘贴的 API Key，不读浏览器、也不读这两个 CLI 自己的配置文件。
+OpenCode Go、Command Code 与 OpenKodo 只使用你粘贴的 API Key，不读浏览器、也不读这些 CLI 自己的配置文件。
 
 ### 会发往哪里
 
@@ -67,6 +67,7 @@ OpenCode Go 与 Command Code 只使用你粘贴的 API Key，不读浏览器、�
 | OpenCode Go | `opencode.ai` |
 | Command Code | `api.commandcode.ai` |
 | Wylon | `dashboard.wylon.cn` |
+| OpenKodo | `api.openkodo.ai` |
 
 不会发送到 AgentDeck 的服务器，也不会提供给任何模型供应商。通用配置的自动关联只记录供应商名称，每次刷新实时读取那里的 Key，不复制凭证。
 

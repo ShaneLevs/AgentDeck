@@ -76,6 +76,7 @@ GitHub 贡献墙风格的方格，每格代表一天的用量，颜色越深用�
 | StepFun（阶跃星辰） | 浏览器 Cookie 里的 Oasis-Token（Coding Plan / Token Plan） |
 | Alibaba Cloud 百炼 Token Plan | 控制台 Cookie（团队 / 个人 × 国内 / 国际） |
 | Wylon（新云） | 控制台 localStorage 里的登录态 `neo-dashboard-auth-session`（可从本机浏览器读取，或粘贴整段 JSON / accessToken） |
+| OpenKodo | API Key（`ok_live_...`，可选从通用配置的 OpenKodo 供应商自动关联） |
 | 第三方 API | New API 账号 / Key，Sub2API，或自定义余额端点 |
 
 Cline、Kimi、Z.ai / GLM、GLM Team、MiniMax、Ollama Cloud、Volcengine、StepFun、Alibaba Cloud 百炼 Token Plan 与第三方 API 的额度读取参考了
@@ -97,7 +98,7 @@ Cline、Kimi、Z.ai / GLM、GLM Team、MiniMax、Ollama Cloud、Volcengine、Ste
 
 ### 自动关联通用供应商
 
-如果通用配置里已经有指向 OpenCode Go 或 Command Code 的供应商，订阅页会自动出现一条带「来自通用配置」标记的条目。
+如果通用配置里已经有指向 OpenCode Go、Command Code 或 OpenKodo 的供应商，订阅页会自动出现一条带「来自通用配置」标记的条目。
 
 - 这类条目不复制 Key，每次刷新实时读取通用配置里的 Key，在通用里换 Key 即时生效。
 - 在订阅页重新粘贴 Key 会接管这条订阅，之后不再跟随通用配置。

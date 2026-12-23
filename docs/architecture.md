@@ -871,6 +871,12 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
       - 新建留空 / 刷新时本机没存凭证：自动读一次并加密落库（页面只看到探测状态，不接触明文）；
       - 存储凭证刷新 401（被网页轮换或过期）：capturePlatformToken(fresh:true) 跳过 30s 缓存
         回读浏览器最新值再试一次，成功即回写新凭证；读不到或不通过才抛 unauthorized。
+    openkodo（参考 OpenKodo/OpenKodo-magpie-plugin，MIT）：API Key（`ok_live_...`），
+    GET https://api.openkodo.ai/api/plugin/usage → 5 小时（window_5h_used_pct）、7 天
+    （window_7d_used_pct）与套餐（plan_used_pct）三个百分比窗口，缺 *_pct 时按 micros 计算，
+    百分比向下截断两位小数；reset 优先 resets_*_at，旧服务缺字段时 oldest_* + 窗口时长；
+    另有 5 小时请求护栏（model_window 优先于 requests_5h / requests_limit_5h，仅 limit>0 显示）。
+    matchesBaseUrl 命中 api.openkodo.ai，通用配置里的 OpenKodo 供应商会自动关联成订阅。
     适配器返回值新增可选 renewedCredential（stepfun 换新 access/refresh 后也返回）：
     add / update / refresh 三条路径都先经 splitAdapterSnapshot 剥掉并回写加密凭证，
     绝不混进 item.snapshot。UI 端「从本机浏览器读取」用同一个 capturePlatformToken，

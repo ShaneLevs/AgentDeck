@@ -76,6 +76,7 @@ Session counts and token share per model. A single session can use several model
 | StepFun | Oasis-Token from the browser cookie (Coding Plan / Token Plan) |
 | Alibaba Cloud Bailian Token Plan | Console cookie (Team / Personal × mainland / international) |
 | Wylon | Console session stored in localStorage (`neo-dashboard-auth-session`; readable from your browser, or paste the whole JSON / accessToken) |
+| OpenKodo | API key (`ok_live_...`; can also auto-link from an OpenKodo provider in Shared config) |
 | Third-party APIs | New API account / key, Sub2API, or a custom balance endpoint |
 
 The Cline, Kimi, Z.ai / GLM, GLM Team, MiniMax, Ollama Cloud, Volcengine, StepFun, Alibaba Cloud Bailian Token Plan and third-party API quota readers reference [Javis603/token-monitor](https://github.com/Javis603/token-monitor) (MIT).
@@ -96,7 +97,7 @@ For **API key** services, paste the key; refreshes call the vendor's official us
 
 ### Auto-linked providers
 
-If Shared config already has a provider pointing at OpenCode Go or Command Code, a subscription appears with a "From Shared config" badge.
+If Shared config already has a provider pointing at OpenCode Go, Command Code or OpenKodo, a subscription appears with a "From Shared config" badge.
 
 - These entries do not copy the key. Each refresh reads it from Shared config, so changing it there takes effect immediately.
 - Pasting a key on the subscription page takes over the entry, and it stops following Shared config.

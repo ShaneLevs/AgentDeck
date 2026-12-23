@@ -64,6 +64,7 @@ const ADAPTERS = [
   require('./stepfun'),
   require('./alibaba'),
   require('./wylon'),
+  require('./openkodo'),
   require('./thirdparty'),
 ]
 
