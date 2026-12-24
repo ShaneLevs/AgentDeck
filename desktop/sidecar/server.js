@@ -73,6 +73,7 @@ const utoolsHandlers = {
   shellOpenExternal: (u) => shim.createUtoolsShim().shellOpenExternal(u),
   copyText: (t) => shim.createUtoolsShim().copyText(t),
   showOpenDialog: (opts) => shim.createUtoolsShim().showOpenDialog(opts),
+  showSaveDialog: (opts) => shim.createUtoolsShim().showSaveDialog(opts),
   // WebView 侧异常上报（桌面版没有常驻 devtools，这是唯一的排障入口）
   "diag.log": (kind, text) => {
     console.error(`[webview:${kind}] ${text}`);

@@ -268,6 +268,7 @@
       }
     },
     showOpenDialog: (opts) => safeCall("__utools.showOpenDialog", [opts], null),
+    showSaveDialog: (opts) => safeCall("__utools.showSaveDialog", [opts], null),
 
     // 首帧触发一次，之后保持静默：窗口重新聚焦不应该重置用户当前视图
     onPluginEnter: (cb) => {

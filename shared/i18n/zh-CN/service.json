@@ -17,6 +17,12 @@
       "mcpServerNotFound": "服务器 {name} 不存在",
       "selectMcpConfigTitle": "选择 MCP 配置文件",
       "mcpConfigFilterName": "MCP 配置 (*.json)",
+      "receiptSaveTitle": "保存 Token 小票",
+      "receiptSaveButton": "保存",
+      "receiptFilterPng": "PNG 图片 (*.png)",
+      "receiptFilterSvg": "SVG 图片 (*.svg)",
+      "receiptEmptyData": "小票内容为空，无法导出",
+      "receiptSaveFailed": "保存小票失败: {message}",
       "listSeparator": "、"
     },
     "modelCatalog": {

@@ -14,7 +14,6 @@ import { DownloadIcon, ReplayIcon, CloseIcon } from "tdesign-icons-vue-next";
 import { findModelPreset } from "../../../utils/modelPresets";
 import { loadModelCatalog } from "../../../utils/modelCatalogState";
 import {
-  buildGatewayReceiptSvg,
   buildReceiptPaperSvg,
   buildReceiptMachineSvg,
   RECEIPT_TOP_PRINTER,
@@ -776,7 +775,32 @@ const downloadBlob = (blob, filename) => {
   setTimeout(() => URL.revokeObjectURL(url), 8000);
 };
 
-const svgToBlob = async (svg, width, height, scale) => {
+// 优先走 preload 原生保存对话框（uTools / 桌面 sidecar 都会弹出系统保存位置选择）；
+// 浏览器预览等没有该服务的环境再回退到 a[download]。
+const saveReceiptFile = async (format, filename, data) => {
+  const svc = window.services;
+  if (svc && typeof svc.exportAutoRouteReceipt === "function") {
+    const res = await svc.exportAutoRouteReceipt({ format, filename, data });
+    if (res && res.canceled) return { canceled: true };
+    if (!res || !res.ok) {
+      throw new Error((res && res.error) || t("commonApp.autoRoute.receiptRenderFailed"));
+    }
+    return { ok: true, path: res.path || "" };
+  }
+  if (format === "png") {
+    const base64 = String(data || "").replace(/^data:image\/png;base64,/i, "");
+    const bin = atob(base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    downloadBlob(new Blob([bytes], { type: "image/png" }), filename);
+  } else {
+    downloadBlob(new Blob([String(data || "")], { type: "image/svg+xml;charset=utf-8" }), filename);
+  }
+  return { ok: true };
+};
+
+// 导出只有小票纸面：不包含打印机、木桌与彩纸，透明背景
+const svgToPngDataUrl = async (svg, width, height, scale) => {
   const img = new Image();
   await new Promise((resolve, reject) => {
     img.onload = resolve;
@@ -789,18 +813,16 @@ const svgToBlob = async (svg, width, height, scale) => {
   const ctx = canvas.getContext("2d");
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return await new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error(t("commonApp.autoRoute.receiptRenderFailed")))), "image/png");
-  });
+  return canvas.toDataURL("image/png");
 };
 
 const exportSvg = async () => {
   if (exportBusy.value) return;
   exportBusy.value = "svg";
   try {
-    const built = buildGatewayReceiptSvg(receiptModel.value, { animate: "loop" });
-    const blob = new Blob([built.svg], { type: "image/svg+xml;charset=utf-8" });
-    downloadBlob(blob, `AgentDeck-token-receipt-${rangeFileTag()}.svg`);
+    const built = buildReceiptPaperSvg(receiptModel.value);
+    const res = await saveReceiptFile("svg", `AgentDeck-token-receipt-${rangeFileTag()}.svg`, built.svg);
+    if (res && res.canceled) return;
     MessagePlugin.success(t("commonApp.autoRoute.receiptExported"));
   } catch (e) {
     MessagePlugin.error(t("commonApp.autoRoute.receiptExportFailed", { message: (e && e.message) || String(e) }));
@@ -813,9 +835,10 @@ const exportPng = async () => {
   if (exportBusy.value) return;
   exportBusy.value = "png";
   try {
-    const built = buildGatewayReceiptSvg(receiptModel.value, { animate: null });
-    const blob = await svgToBlob(built.svg, built.width, built.height, 2);
-    downloadBlob(blob, `AgentDeck-token-receipt-${rangeFileTag()}.png`);
+    const built = buildReceiptPaperSvg(receiptModel.value);
+    const dataUrl = await svgToPngDataUrl(built.svg, built.width, built.height, 2);
+    const res = await saveReceiptFile("png", `AgentDeck-token-receipt-${rangeFileTag()}.png`, dataUrl);
+    if (res && res.canceled) return;
     MessagePlugin.success(t("commonApp.autoRoute.receiptExported"));
   } catch (e) {
     MessagePlugin.error(t("commonApp.autoRoute.receiptExportFailed", { message: (e && e.message) || String(e) }));

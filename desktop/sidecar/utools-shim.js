@@ -16,7 +16,7 @@
 
 const os = require("node:os");
 const path = require("node:path");
-const { execFileSync, spawnSync } = require("node:child_process");
+const { execFile, execFileSync, spawnSync } = require("node:child_process");
 
 const localDb = require("./local-db");
 
@@ -183,6 +183,92 @@ function showOpenDialogWindows(options = {}) {
   }
 }
 
+// 保存文件对话框：桌面版异步返回 Promise<string|null>，避免同步阻塞 sidecar；
+// uTools 原生 API 是同步返回路径，preload 侧统一 await 两种形态。
+// 不用同步 osascript / spawnSync：弹窗期间 sidecar 仍要响应 /rpc-poll 与状态请求。
+function showSaveDialog(options = {}) {
+  const defaultPath = String(options.defaultPath || "");
+  const defaultName = defaultPath ? path.basename(defaultPath) : "AgentDeck-token-receipt";
+  const defaultDir = defaultPath ? path.dirname(defaultPath) : "";
+  const title = String(options.title || "Save file").replace(/[\r\n]/g, " ");
+  const filters = Array.isArray(options.filters) && options.filters.length ? options.filters : [];
+  if (IS_WIN) return showSaveDialogWindows({ title, defaultName, defaultDir, filters });
+  return new Promise((resolve) => {
+    const script = [
+      "on run argv",
+      "  set dlgTitle to item 1 of argv",
+      "  set defaultName to item 2 of argv",
+      "  try",
+      "    set f to choose file name with prompt dlgTitle default name defaultName",
+      "    return POSIX path of f",
+      "  on error",
+      '    return ""',
+      "  end try",
+      "end run",
+    ].join("\n");
+    execFile(
+      "osascript",
+      ["-e", script, title, defaultName],
+      { encoding: "utf8", timeout: 600000 },
+      (err, stdout) => {
+        if (err) {
+          resolve(null);
+          return;
+        }
+        const out = String(stdout || "").trim();
+        resolve(out || null);
+      }
+    );
+  });
+}
+
+function showSaveDialogWindows({ title, defaultName, defaultDir, filters }) {
+  const first = filters[0] || {};
+  const exts = Array.isArray(first.extensions) && first.extensions.length ? first.extensions : ["*"];
+  const filterLabel = String(first.name || "Files").replace(/\|/g, "/");
+  const filter = `${filterLabel} (${exts.map((ext) => `*.${ext}`).join("; ")})|${exts
+    .map((ext) => `*.${ext}`)
+    .join(";")}|*.*|*.*`;
+  const script = [
+    "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
+    "Add-Type -AssemblyName System.Windows.Forms",
+    "$d = New-Object System.Windows.Forms.SaveFileDialog",
+    "$d.Title = $env:AGENTDECK_SAVE_TITLE",
+    "$d.FileName = $env:AGENTDECK_SAVE_NAME",
+    "if ($env:AGENTDECK_SAVE_DIR) { $d.InitialDirectory = $env:AGENTDECK_SAVE_DIR }",
+    "$d.Filter = $env:AGENTDECK_SAVE_FILTER",
+    "$d.OverwritePrompt = $true",
+    "$d.RestoreDirectory = $true",
+    "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $d.FileName }",
+  ].join("; ");
+  return new Promise((resolve) => {
+    execFile(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-STA", "-Command", script],
+      {
+        encoding: "utf8",
+        timeout: 600000,
+        windowsHide: true,
+        env: {
+          ...process.env,
+          AGENTDECK_SAVE_TITLE: title,
+          AGENTDECK_SAVE_NAME: defaultName,
+          AGENTDECK_SAVE_DIR: defaultDir,
+          AGENTDECK_SAVE_FILTER: filter,
+        },
+      },
+      (err, stdout) => {
+        if (err) {
+          resolve(null);
+          return;
+        }
+        const out = String(stdout || "").trim();
+        resolve(out || null);
+      }
+    );
+  });
+}
+
 // ==================== 生命周期钩子 ====================
 
 const _enterCallbacks = [];
@@ -221,6 +307,7 @@ function createUtoolsShim() {
     shellOpenExternal,
     copyText,
     showOpenDialog,
+    showSaveDialog,
 
     onPluginEnter(cb) {
       if (typeof cb === "function") _enterCallbacks.push(cb);

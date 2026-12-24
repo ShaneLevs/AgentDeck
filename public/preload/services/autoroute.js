@@ -16,6 +16,8 @@
 // 生命周期：uTools 运行期间存活（preload 装载 + onPluginEnter 幂等自启动），uTools 退出即停止。
 
 const db = require('./db')
+const fs = require("fs");
+const path = require("path");
 const http = require("http");
 const https = require("https");
 const crypto = require("crypto");
@@ -532,6 +534,70 @@ const getAutoRouteStatsDetail = () => {
     if (!since) since = date;
   }
   return { since, days: out };
+};
+
+// 导出小票：由 preload / sidecar 弹原生保存对话框并落盘，跨 uTools 与桌面版都能选保存位置。
+// 只接受小票 png（dataURL / base64）或 svg 文本，文件名做基础清洗，不提供任意文件读写入口。
+const sanitizeReceiptFileName = (name, ext) => {
+  let base = String(name == null ? "" : name)
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
+    .trim();
+  if (!base) base = "AgentDeck-token-receipt";
+  if (!base.toLowerCase().endsWith(ext)) base += ext;
+  return base;
+};
+
+const exportAutoRouteReceipt = async (payload) => {
+  const format = payload && payload.format === "svg" ? "svg" : "png";
+  const ext = `.${format}`;
+  const filename = sanitizeReceiptFileName(payload && payload.filename, ext);
+  const data = payload && typeof payload.data === "string" ? payload.data : "";
+  if (!data) throw new Error(t("service.common.receiptEmptyData"));
+  let dir = "";
+  try {
+    dir = window.utools.getPath("downloads") || "";
+  } catch (e) {
+    dir = "";
+  }
+  if (!dir) {
+    try {
+      dir = window.utools.getPath("home") || "";
+    } catch (e) {
+      dir = "";
+    }
+  }
+  const defaultPath = dir ? path.join(dir, filename) : filename;
+  // uTools 的 showSaveDialog 同步返回路径；桌面 sidecar shim 返回 Promise，统一 await。
+  const picked = await Promise.resolve(
+    window.utools.showSaveDialog({
+      title: t("service.common.receiptSaveTitle"),
+      defaultPath,
+      buttonLabel: t("service.common.receiptSaveButton"),
+      filters: [
+        {
+          name: t(format === "svg" ? "service.common.receiptFilterSvg" : "service.common.receiptFilterPng"),
+          extensions: [format],
+        },
+      ],
+      properties: ["showOverwriteConfirmation"],
+    }),
+  );
+  if (!picked) return { ok: false, canceled: true };
+  let target = String(picked).trim();
+  if (!target) return { ok: false, canceled: true };
+  if (path.extname(target).toLowerCase() !== ext) target += ext;
+  try {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    if (format === "png") {
+      const base64 = data.replace(/^data:image\/png;base64,/i, "");
+      fs.writeFileSync(target, Buffer.from(base64, "base64"));
+    } else {
+      fs.writeFileSync(target, data, { encoding: "utf8" });
+    }
+  } catch (e) {
+    throw new Error(t("service.common.receiptSaveFailed", { message: (e && e.message) || String(e) }));
+  }
+  return { ok: true, path: target };
 };
 
 // usage 语义归一：canonical / scanUsageFromText 输出的 inputTokens 一律是「未缓存输入」
@@ -1665,6 +1731,7 @@ module.exports = {
   setAutoRouteMappingActive: setMappingActive,
   getAutoRouteStatus,
   getAutoRouteStatsDetail,
+  exportAutoRouteReceipt,
   renameAutoRouteProviderRefs,
   renameAutoRouteModelRefs,
   TAKEOVER_APP_IDS,
