@@ -354,6 +354,9 @@ const normalizeCounts = (raw) => ({
   successes: statNum(raw && raw.successes),
   promptTokens: statNum(raw && raw.promptTokens),
   cachedTokens: statNum(raw && raw.cachedTokens),
+  // 新增字段（旧档没有时归一为 0）：缓存写入单列，用于小票按 cacheWrite 单价精确计价。
+  // promptTokens 仍保持「未缓存输入 + 缓存读 + 缓存写」口径不变。
+  cacheWriteTokens: statNum(raw && raw.cacheWriteTokens),
   outputTokens: statNum(raw && raw.outputTokens),
 });
 const normalizeSourceStat = (raw) => {
@@ -430,29 +433,32 @@ const flushHistory = () => {
   }
 };
 
-const addCounts = (target, success, promptTokens, cachedTokens, outputTokens) => {
+const addCounts = (target, success, promptTokens, cachedTokens, outputTokens, cacheWriteTokens = 0) => {
   target.requests++;
   if (success) target.successes++;
   target.promptTokens += promptTokens;
   target.cachedTokens += cachedTokens;
+  target.cacheWriteTokens += cacheWriteTokens;
   target.outputTokens += outputTokens;
 };
 
-const recordHistoryStats = (time, success, promptTokens, cachedTokens, outputTokens, source = "", model = "") => {
+const recordHistoryStats = (
+  time, success, promptTokens, cachedTokens, outputTokens, source = "", model = "", cacheWriteTokens = 0
+) => {
   const state = loadHistory();
   const date = localDateKey(time);
   const day = state.days[date] || setOwn(state.days, date, normalizeDay(null));
-  addCounts(day, success, promptTokens, cachedTokens, outputTokens);
+  addCounts(day, success, promptTokens, cachedTokens, outputTokens, cacheWriteTokens);
 
   // 分层明细：日期 → 来源（client）→ 模型（映射模式优先记映射名，与日志统计口径一致）
   const sourceKey = typeof source === "string" ? source : "";
   let sourceStat = ownGet(day.sources, sourceKey);
   if (!sourceStat) sourceStat = setOwn(day.sources, sourceKey, normalizeSourceStat(null));
-  addCounts(sourceStat, success, promptTokens, cachedTokens, outputTokens);
+  addCounts(sourceStat, success, promptTokens, cachedTokens, outputTokens, cacheWriteTokens);
   const modelKey = typeof model === "string" ? model : "";
   let modelStat = ownGet(sourceStat.models, modelKey);
   if (!modelStat) modelStat = setOwn(sourceStat.models, modelKey, normalizeCounts(null));
-  addCounts(modelStat, success, promptTokens, cachedTokens, outputTokens);
+  addCounts(modelStat, success, promptTokens, cachedTokens, outputTokens, cacheWriteTokens);
 
   historyDirty = true;
   // 请求完成就落库：调用频率低（一次 API 调用一行），避免退出/崩溃时丢最后几条；
@@ -496,6 +502,7 @@ const cloneCounts = (s) => ({
   successes: s.successes,
   promptTokens: s.promptTokens,
   cachedTokens: s.cachedTokens,
+  cacheWriteTokens: s.cacheWriteTokens,
   outputTokens: s.outputTokens,
 });
 const cloneDayDetail = (day) => {
@@ -535,7 +542,8 @@ const recordStats = (entry) => {
   if (!entry || !entry.target || typeof entry.status !== "number") return;
   const u = entry.usage;
   const cached = (u && u.cacheReadTokens) || 0;
-  const prompt = u ? (u.inputTokens || 0) + cached + (u.cacheWriteTokens || 0) : 0;
+  const cacheWrite = (u && u.cacheWriteTokens) || 0;
+  const prompt = u ? (u.inputTokens || 0) + cached + cacheWrite : 0;
   const output = (u && u.outputTokens) || 0;
   const success = entry.status < 400;
 
@@ -555,6 +563,7 @@ const recordStats = (entry) => {
     output,
     entry.client || "",
     entry.alias || entry.model || "",
+    cacheWrite,
   );
 };
 

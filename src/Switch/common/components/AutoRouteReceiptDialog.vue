@@ -1,0 +1,1411 @@
+<script setup>
+// 网关 Token 小票：
+// 1. 点击「导出小票」先弹紧凑设置窗：日期区间（快捷今日 / 近 7 天 / 近 30 天 / 本月 / 全部 + 自定义区间）、
+//    金额单位（USD / CNY）、模型筛选与每个模型的单价（可手动填写/修改，USD / 百万 tokens）。
+// 2. 点「生成小票」后关闭设置窗，在窗口顶层全屏展示出票动效：背景高斯模糊透明、
+//    顶部打印机固定、纸面从出纸口向下逐行揭开；动画结束后上下滚动只滚动小票纸面。
+// 3. 右下角固定导出 PNG / SVG 与关闭按钮。
+// 数据来自网关按天聚合的 history（经 getAutoRouteStatsDetail 读取）；金额按本地 models.dev
+// 模型目录（含映射别名反查）或手动覆盖价的 API 标价估算；人民币按 Frankfurter 公开汇率接口折算。
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from "vue";
+import { useI18n } from "vue-i18n";
+import { Dialog, Button, Input, Checkbox, CheckboxGroup, DateRangePicker, RadioGroup, RadioButton, MessagePlugin } from "tdesign-vue-next";
+import { DownloadIcon, ReplayIcon, CloseIcon } from "tdesign-icons-vue-next";
+import { findModelPreset } from "../../../utils/modelPresets";
+import { loadModelCatalog } from "../../../utils/modelCatalogState";
+import {
+  buildGatewayReceiptSvg,
+  buildReceiptPaperSvg,
+  buildReceiptMachineSvg,
+  RECEIPT_TOP_PRINTER,
+} from "./gatewayReceiptSvg";
+
+const { t, locale } = useI18n();
+
+const props = defineProps({
+  visible: { type: Boolean, default: false },
+});
+const emit = defineEmits(["update:visible"]);
+const dialogVisible = computed({
+  get: () => props.visible,
+  set: (v) => emit("update:visible", v),
+});
+
+// ==================== 日期工具 ====================
+const pad2 = (n) => String(n).padStart(2, "0");
+const dateKeyOf = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const parseDateKey = (key) => new Date(`${key}T00:00:00`);
+const shiftDateKey = (key, delta) => {
+  const d = parseDateKey(key);
+  d.setDate(d.getDate() + delta);
+  return dateKeyOf(d);
+};
+const todayKey = () => dateKeyOf(new Date());
+const toDateKey = (v) => {
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? "" : dateKeyOf(v);
+  const s = String(v == null ? "" : v).trim();
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : "";
+};
+
+// ==================== 数据与状态 ====================
+const detail = ref({ since: "", days: {} });
+const loading = ref(false);
+const loadError = ref("");
+const rangePreset = ref("today");
+const dateRange = ref([todayKey(), todayKey()]);
+const presenting = ref(false);
+const generating = ref(false);
+const playNonce = ref(0);
+const exportBusy = ref("");
+const nowTick = ref(Date.now());
+const configCache = ref({});
+const providersCache = ref([]);
+const scrollRef = ref(null);
+
+const loadDetail = () => {
+  loading.value = true;
+  try {
+    const res =
+      window.services && typeof window.services.getAutoRouteStatsDetail === "function"
+        ? window.services.getAutoRouteStatsDetail()
+        : { since: "", days: {} };
+    detail.value = {
+      since: (res && res.since) || "",
+      days: res && res.days && typeof res.days === "object" ? res.days : {},
+    };
+    loadError.value = "";
+  } catch (e) {
+    loadError.value = t("commonApp.autoRoute.receiptLoadFailed", { message: (e && e.message) || String(e) });
+  } finally {
+    loading.value = false;
+  }
+  nowTick.value = Date.now();
+};
+
+const loadPriceContext = () => {
+  try {
+    configCache.value = window.services.readAutoRouteConfig() || {};
+  } catch (e) {
+    configCache.value = {};
+  }
+  try {
+    const res = window.services.readCommonProviders();
+    providersCache.value = (res && res.providers) || [];
+  } catch (e) {
+    providersCache.value = [];
+  }
+};
+
+// ==================== 日期快捷筛选（对齐统计弹窗的按钮样式） ====================
+const quickRangeOptions = computed(() => [
+  { label: t("commonApp.autoRoute.receiptPresetToday"), value: "today" },
+  { label: t("commonApp.autoRoute.receiptPreset7d"), value: "7d" },
+  { label: t("commonApp.autoRoute.receiptPreset30d"), value: "30d" },
+  { label: t("commonApp.autoRoute.receiptPresetMonth"), value: "month" },
+  { label: t("commonApp.autoRoute.receiptPresetAll"), value: "all" },
+]);
+
+const presetRange = (preset) => {
+  const now = new Date();
+  const today = dateKeyOf(now);
+  const days = { today: 1, "7d": 7, "30d": 30 }[preset];
+  if (days) return [shiftDateKey(today, -(days - 1)), today];
+  if (preset === "month") {
+    return [dateKeyOf(new Date(now.getFullYear(), now.getMonth(), 1)), today];
+  }
+  if (preset === "all") {
+    const since = detail.value.since;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(since) && since <= today) return [since, today];
+    const keys = Object.keys(detail.value.days || {})
+      .filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k))
+      .sort();
+    return [keys[0] || today, today];
+  }
+  return null;
+};
+
+const onPresetChange = (value) => {
+  rangePreset.value = value;
+  const range = presetRange(value);
+  if (range) dateRange.value = range;
+  nowTick.value = Date.now();
+};
+
+const onRangePickerChange = (value) => {
+  const next = Array.isArray(value) && value.length === 2 ? [toDateKey(value[0]), toDateKey(value[1])] : null;
+  const current = presetRange(rangePreset.value);
+  if (!current || !next || current[0] !== next[0] || current[1] !== next[1]) {
+    rangePreset.value = "custom";
+  }
+};
+
+const rangeKeys = computed(() => {
+  const arr = dateRange.value;
+  if (!Array.isArray(arr) || arr.length !== 2) return null;
+  const a = toDateKey(arr[0]);
+  const b = toDateKey(arr[1]);
+  if (!a || !b) return null;
+  return a <= b ? [a, b] : [b, a];
+});
+
+// ==================== 金额单位与汇率（Frankfurter 公开免费接口，无需密钥，支持 CORS） ====================
+const CURRENCY_KEY = "agentdeck_receipt_currency";
+const RATE_KEY = "agentdeck_receipt_usd_cny_rate";
+const RATE_TTL_MS = 12 * 3600 * 1000;
+const RATE_ENDPOINT = "https://api.frankfurter.dev/v1/latest?base=USD&symbols=CNY";
+
+const readStoredCurrency = () => {
+  try {
+    return window.localStorage.getItem(CURRENCY_KEY) === "CNY" ? "CNY" : "USD";
+  } catch (e) {
+    return "USD";
+  }
+};
+const readStoredRate = () => {
+  try {
+    const raw = window.localStorage.getItem(RATE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const rate = Number(parsed && parsed.rate);
+    if (!(rate > 0)) return null;
+    return { rate, date: parsed.date || "", fetchedAt: Number(parsed.fetchedAt) || 0 };
+  } catch (e) {
+    return null;
+  }
+};
+
+const currency = ref(readStoredCurrency());
+const cachedRate = ref(readStoredRate());
+const rateLoading = ref(false);
+const rateError = ref("");
+let ratePromise = null;
+
+const storeRate = (next) => {
+  cachedRate.value = next;
+  try {
+    window.localStorage.setItem(RATE_KEY, JSON.stringify(next));
+  } catch (e) {
+    /* ignore */
+  }
+};
+
+const fetchRate = async () => {
+  rateLoading.value = true;
+  let ok = false;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 10000);
+    try {
+      const res = await fetch(RATE_ENDPOINT, { signal: ctrl.signal, cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const rate = Number(data && data.rates && data.rates.CNY);
+      if (!(rate > 0)) throw new Error("CNY rate missing");
+      storeRate({ rate, date: (data && data.date) || "", fetchedAt: Date.now() });
+      rateError.value = "";
+      ok = true;
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (e) {
+    const message = (e && e.message) || String(e);
+    const hasCached = cachedRate.value && cachedRate.value.rate > 0;
+    rateError.value = hasCached
+      ? t("commonApp.autoRoute.receiptRateCachedWarn", { message })
+      : t("commonApp.autoRoute.receiptRateFailed", { message });
+  } finally {
+    rateLoading.value = false;
+  }
+  return ok;
+};
+
+const ensureRate = async (force = false) => {
+  const cur = cachedRate.value;
+  if (!force && cur && cur.rate > 0 && Date.now() - (cur.fetchedAt || 0) < RATE_TTL_MS) return true;
+  if (ratePromise) return ratePromise;
+  ratePromise = fetchRate();
+  try {
+    return await ratePromise;
+  } finally {
+    ratePromise = null;
+  }
+};
+
+watch(currency, (value) => {
+  try {
+    window.localStorage.setItem(CURRENCY_KEY, value);
+  } catch (e) {
+    /* ignore */
+  }
+  if (value === "CNY") {
+    ensureRate(false);
+  } else {
+    rateError.value = "";
+  }
+});
+
+const rateText = computed(() => {
+  const rate = Number(cachedRate.value && cachedRate.value.rate);
+  if (!(rate > 0)) return "";
+  return rate.toLocaleString("en-US", { maximumFractionDigits: 4 });
+});
+const rateDateText = computed(() => (cachedRate.value && cachedRate.value.date) || "—");
+
+// ==================== 价格解析（models.dev 本地目录 + 映射别名 + 主数据模型） ====================
+const costFromPreset = (key) => {
+  if (!key) return null;
+  let res = null;
+  try {
+    res = findModelPreset(key);
+  } catch (e) {
+    res = null;
+  }
+  if (!res || res.ambiguous || !res.preset || !res.preset.cost) return null;
+  const c = res.preset.cost;
+  const input = Number(c.input) || 0;
+  const output = Number(c.output) || 0;
+  return {
+    input,
+    output,
+    cacheRead: c.cacheRead != null ? Number(c.cacheRead) || 0 : input,
+    cacheWrite: c.cacheWrite != null ? Number(c.cacheWrite) || 0 : input,
+    name: res.preset.name || key,
+  };
+};
+
+const costFromCommonModel = (model) => {
+  const c = model && model.cost;
+  if (!c) return null;
+  const input = Number(c.input) || 0;
+  const output = Number(c.output) || 0;
+  const cacheRead = Number(c.cacheRead) || 0;
+  const cacheWrite = Number(c.cacheWrite) || 0;
+  // 主数据模型缺价时会被归一成全 0，没法区分「免费」和「未配置价格」：只认非零价格
+  if (!input && !output && !cacheRead && !cacheWrite) return null;
+  return {
+    input,
+    output,
+    cacheRead: cacheRead || input,
+    cacheWrite: cacheWrite || input,
+    name: model.name || model.id || "",
+  };
+};
+
+const resolvePricing = (key) => {
+  if (!key) return null;
+  const direct = costFromPreset(key);
+  if (direct) return { cost: direct, displayName: direct.name || key };
+
+  // 映射名：按配置里该映射的目标模型估价（取第一个能查到价的目标）
+  const mapping = (configCache.value.mappings || []).find((m) => m && m.alias === key);
+  if (mapping) {
+    for (const target of mapping.models || []) {
+      if (!target) continue;
+      const byPreset = costFromPreset(target.modelId);
+      if (byPreset) return { cost: byPreset, displayName: key };
+      const provider = (providersCache.value || []).find((p) => p.name === target.provider);
+      const model = ((provider && provider.models) || []).find((m) => m.id === target.modelId);
+      const byCommon = costFromCommonModel(model);
+      if (byCommon) return { cost: byCommon, displayName: key };
+    }
+  }
+
+  // 直连模式下统计里就是模型 ID：主数据里同 ID 模型自带价格兜底
+  for (const provider of providersCache.value || []) {
+    const model = ((provider && provider.models) || []).find((m) => m.id === key);
+    const byCommon = costFromCommonModel(model);
+    if (byCommon) return { cost: byCommon, displayName: key };
+  }
+  return null;
+};
+
+// ==================== 区间聚合 ====================
+const rangeDays = computed(() => {
+  const keys = rangeKeys.value;
+  if (!keys) return [];
+  const out = [];
+  for (const [date, day] of Object.entries(detail.value.days || {})) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !day) continue;
+    if (date < keys[0] || date > keys[1]) continue;
+    out.push([date, day]);
+  }
+  out.sort((a, b) => a[0].localeCompare(b[0]));
+  return out;
+});
+
+const num = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
+
+// ==================== 模型筛选与手动价格 ====================
+const PRICE_FIELD_KEYS = ["input", "output", "cacheRead", "cacheWrite"];
+const PRICE_OVERRIDES_KEY = "agentdeck_receipt_price_overrides";
+
+const parsePriceValue = (raw) => {
+  const s = raw == null ? "" : String(raw).trim();
+  if (!s) return null;
+  const value = Number(s);
+  return Number.isFinite(value) && value >= 0 ? value : null;
+};
+
+const readStoredPriceOverrides = () => {
+  try {
+    const raw = window.localStorage.getItem(PRICE_OVERRIDES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return {};
+    const out = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (!value || typeof value !== "object") continue;
+      const fields = {};
+      for (const field of PRICE_FIELD_KEYS) {
+        if (!Object.prototype.hasOwnProperty.call(value, field)) continue;
+        const text = value[field] == null ? "" : String(value[field]).trim();
+        if (text && parsePriceValue(text) != null) fields[field] = text;
+      }
+      if (Object.keys(fields).length) out[String(key)] = fields;
+    }
+    return out;
+  } catch (e) {
+    return {};
+  }
+};
+
+// 手动价格只按「模型」保存在本机，和 models.dev 目录一样都是 USD / 百万 tokens；目录已有价格也可覆盖
+const priceOverrides = ref(readStoredPriceOverrides());
+const persistPriceOverrides = (next) => {
+  priceOverrides.value = next;
+  try {
+    window.localStorage.setItem(PRICE_OVERRIDES_KEY, JSON.stringify(next));
+  } catch (e) {
+    /* ignore */
+  }
+};
+
+const setPriceField = (uiKey, field, raw) => {
+  const text = raw == null ? "" : String(raw).trim();
+  if (text && parsePriceValue(text) == null) return;
+  const next = { ...priceOverrides.value };
+  const current = { ...(next[uiKey] || {}) };
+  if (!text) delete current[field];
+  else current[field] = text;
+  if (Object.keys(current).length === 0) delete next[uiKey];
+  else next[uiKey] = current;
+  persistPriceOverrides(next);
+};
+
+const resetModelPrice = (uiKey) => {
+  if (!priceOverrides.value[uiKey]) return;
+  const next = { ...priceOverrides.value };
+  delete next[uiKey];
+  persistPriceOverrides(next);
+};
+
+const effectiveCostFor = (uiKey, catalogPricing) => {
+  const ov = priceOverrides.value[uiKey];
+  if (!ov || !Object.keys(ov).length) return catalogPricing || null;
+  const readField = (field, fallback) => {
+    if (!Object.prototype.hasOwnProperty.call(ov, field)) return fallback;
+    const parsed = parsePriceValue(ov[field]);
+    return parsed != null ? parsed : fallback;
+  };
+  if (catalogPricing) {
+    return {
+      input: readField("input", catalogPricing.input),
+      output: readField("output", catalogPricing.output),
+      cacheRead: readField("cacheRead", catalogPricing.cacheRead),
+      cacheWrite: readField("cacheWrite", catalogPricing.cacheWrite),
+    };
+  }
+  const entered = PRICE_FIELD_KEYS.some((field) => parsePriceValue(ov[field]) != null);
+  if (!entered) return null;
+  const input = readField("input", 0);
+  const output = readField("output", 0);
+  return {
+    input,
+    output,
+    cacheRead: readField("cacheRead", input),
+    cacheWrite: readField("cacheWrite", input),
+  };
+};
+
+const rawModels = computed(() => {
+  const buckets = new Map();
+  const addTo = (key, src) => {
+    if (!src) return;
+    let b = buckets.get(key);
+    if (!b) {
+      b = { requests: 0, promptTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0 };
+      buckets.set(key, b);
+    }
+    b.requests += num(src.requests);
+    b.promptTokens += num(src.promptTokens);
+    b.cachedTokens += num(src.cachedTokens);
+    b.cacheWriteTokens += num(src.cacheWriteTokens);
+    b.outputTokens += num(src.outputTokens);
+  };
+
+  for (const [, day] of rangeDays.value) {
+    const req = num(day.requests);
+    let bReq = 0;
+    let bPrompt = 0;
+    let bCached = 0;
+    let bCacheWrite = 0;
+    let bOutput = 0;
+    for (const source of Object.values(day.sources || {})) {
+      if (!source) continue;
+      for (const [modelKey, modelStat] of Object.entries(source.models || {})) {
+        if (!modelStat) continue;
+        addTo(modelKey || "", modelStat);
+        bReq += num(modelStat.requests);
+        bPrompt += num(modelStat.promptTokens);
+        bCached += num(modelStat.cachedTokens);
+        bCacheWrite += num(modelStat.cacheWriteTokens);
+        bOutput += num(modelStat.outputTokens);
+      }
+    }
+    // 早期版本只存了每日总量、没有来源/模型明细：差额归到「未知模型」，避免丢数
+    if (req > bReq) {
+      addTo("", {
+        requests: req - bReq,
+        promptTokens: Math.max(0, num(day.promptTokens) - bPrompt),
+        cachedTokens: Math.max(0, num(day.cachedTokens) - bCached),
+        cacheWriteTokens: Math.max(0, num(day.cacheWriteTokens) - bCacheWrite),
+        outputTokens: Math.max(0, num(day.outputTokens) - bOutput),
+      });
+    }
+  }
+
+  const unknownLabel = t("commonApp.autoRoute.statsUnknownModel");
+  const models = [];
+  for (const [rawKey, b] of buckets.entries()) {
+    const pricing = resolvePricing(rawKey);
+    const catalogPricing = pricing && pricing.cost ? pricing.cost : null;
+    const prompt = b.promptTokens;
+    const cached = Math.min(b.cachedTokens, prompt);
+    const cacheWrite = Math.min(b.cacheWriteTokens, Math.max(0, prompt - cached));
+    const input = Math.max(0, prompt - cached - cacheWrite);
+    const output = b.outputTokens;
+    models.push({
+      uiKey: rawKey || "__unknown_model__",
+      modelKey: rawKey,
+      label: !rawKey ? unknownLabel : pricing && pricing.displayName ? pricing.displayName : rawKey,
+      requests: b.requests,
+      input,
+      output,
+      cacheRead: cached,
+      cacheWrite,
+      tokens: prompt + output,
+      catalogPricing,
+    });
+  }
+  models.sort((a, b) => b.tokens - a.tokens || b.requests - a.requests || a.label.localeCompare(b.label));
+  return models;
+});
+
+const modelRows = computed(() =>
+  rawModels.value.map((m) => {
+    const ov = priceOverrides.value[m.uiKey] || null;
+    const effectiveCost = effectiveCostFor(m.uiKey, m.catalogPricing);
+    const price = {};
+    for (const field of PRICE_FIELD_KEYS) {
+      if (ov && Object.prototype.hasOwnProperty.call(ov, field)) price[field] = ov[field];
+      else if (m.catalogPricing && m.catalogPricing[field] != null) price[field] = String(m.catalogPricing[field]);
+      else price[field] = "";
+    }
+    return { ...m, price, priced: !!effectiveCost, effectiveCost, overridden: !!ov };
+  }),
+);
+
+const selectedModelKeys = ref([]);
+const knownModelKeys = new Set();
+const syncModelSelection = () => {
+  const keys = rawModels.value.map((m) => m.uiKey);
+  const keySet = new Set(keys);
+  const prev = selectedModelKeys.value.filter((k) => keySet.has(k));
+  for (const key of keys) {
+    if (!knownModelKeys.has(key)) prev.push(key);
+  }
+  knownModelKeys.clear();
+  for (const key of keys) knownModelKeys.add(key);
+  const next = keys.filter((k) => prev.includes(k));
+  if (next.length !== selectedModelKeys.value.length || next.some((k, i) => k !== selectedModelKeys.value[i])) {
+    selectedModelKeys.value = next;
+  }
+};
+watch(rawModels, syncModelSelection, { immediate: true });
+
+const selectedKeySet = computed(() => new Set(selectedModelKeys.value));
+const resetModelSelection = () => {
+  knownModelKeys.clear();
+  selectedModelKeys.value = [];
+  syncModelSelection();
+};
+const selectAllModels = () => {
+  selectedModelKeys.value = rawModels.value.map((m) => m.uiKey);
+};
+const selectNoModels = () => {
+  selectedModelKeys.value = [];
+};
+
+const receiptData = computed(() => {
+  const selected = selectedKeySet.value;
+  const models = [];
+  let totalRequests = 0;
+  for (const m of modelRows.value) {
+    if (!selected.has(m.uiKey)) continue;
+    totalRequests += m.requests;
+    const cost = m.effectiveCost;
+    let costRows = null;
+    let totalCost = 0;
+    if (cost) {
+      costRows = {
+        input: (m.input * cost.input) / 1e6,
+        output: (m.output * cost.output) / 1e6,
+        cacheRead: (m.cacheRead * cost.cacheRead) / 1e6,
+        cacheWrite: (m.cacheWrite * cost.cacheWrite) / 1e6,
+      };
+      totalCost = costRows.input + costRows.output + costRows.cacheRead + costRows.cacheWrite;
+    }
+    models.push({
+      key: m.uiKey,
+      label: m.label,
+      requests: m.requests,
+      input: m.input,
+      output: m.output,
+      cacheRead: m.cacheRead,
+      cacheWrite: m.cacheWrite,
+      tokens: m.tokens,
+      priced: !!cost,
+      costRows,
+      totalCost,
+    });
+  }
+  models.sort((a, b) => {
+    if (a.priced && b.priced) return b.totalCost - a.totalCost || b.tokens - a.tokens || a.label.localeCompare(b.label);
+    if (a.priced !== b.priced) return a.priced ? -1 : 1;
+    return b.tokens - a.tokens || a.label.localeCompare(b.label);
+  });
+  const totalTokens = models.reduce((s, m) => s + m.tokens, 0);
+  const pricedModels = models.filter((m) => m.priced);
+  const totalCost = pricedModels.reduce((s, m) => s + m.totalCost, 0);
+  return {
+    models,
+    totalTokens,
+    totalCost,
+    pricedAny: pricedModels.length > 0,
+    hasModels: models.length > 0,
+    hasUnpriced: models.some((m) => !m.priced),
+    totalRequests,
+    hasRangeModels: rawModels.value.length > 0,
+    noneSelected: rawModels.value.length > 0 && models.length === 0,
+  };
+});
+
+const priceFields = computed(() => [
+  { key: "input", label: t("commonApp.autoRoute.logInput"), placeholder: "—" },
+  { key: "output", label: t("commonApp.autoRoute.logOutput"), placeholder: "—" },
+  { key: "cacheRead", label: t("commonApp.autoRoute.cacheRead"), placeholder: t("commonApp.autoRoute.receiptPriceSameInput") },
+  { key: "cacheWrite", label: t("commonApp.autoRoute.cacheWrite"), placeholder: t("commonApp.autoRoute.receiptPriceSameInput") },
+]);
+
+// ==================== 格式与小票数据 ====================
+const fmtInt = (v) => Math.round(Number(v) || 0).toLocaleString("en-US");
+const fmtMoney = (usd) => {
+  const value = Number(usd) || 0;
+  if (currency.value === "CNY") {
+    const rate = Number(cachedRate.value && cachedRate.value.rate) || 0;
+    if (!(rate > 0)) return "—";
+    const cny = value * rate;
+    if (cny > 0 && cny < 0.01) {
+      return "¥" + cny.toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 4 });
+    }
+    return "¥" + cny.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  if (value > 0 && value < 0.01) {
+    return "$" + value.toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 4 });
+  }
+  return "$" + value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+};
+const fmtClock = (ts) => {
+  const d = new Date(ts);
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+
+const receiptLabels = computed(() => {
+  const isCny = currency.value === "CNY";
+  return {
+    heading: t("commonApp.autoRoute.receiptHeading"),
+    subtitle: t("commonApp.autoRoute.receiptSubtitle"),
+    no: t("commonApp.autoRoute.receiptNo"),
+    printed: t("commonApp.autoRoute.receiptPrinted"),
+    item: t("commonApp.autoRoute.receiptItem"),
+    tokens: t("commonApp.autoRoute.receiptTokens"),
+    amount: t("commonApp.autoRoute.receiptAmount", { currency: currency.value }),
+    subtotal: t("commonApp.autoRoute.receiptSubtotal"),
+    none: receiptData.value.noneSelected
+      ? t("commonApp.autoRoute.receiptNoneSelected")
+      : t("commonApp.autoRoute.receiptNone"),
+    total: t("commonApp.autoRoute.receiptTotal"),
+    apiAt: t("commonApp.autoRoute.receiptApiAt"),
+    note: isCny
+      ? t("commonApp.autoRoute.receiptNoteCny", { rate: rateText.value || "—" })
+      : t("commonApp.autoRoute.receiptNote"),
+    noteUnpriced: t("commonApp.autoRoute.receiptNoteUnpriced"),
+    unpriced: t("commonApp.autoRoute.receiptUnpriced"),
+    thanks: t("commonApp.autoRoute.receiptThanks"),
+  };
+});
+
+const receiptModel = computed(() => {
+  const labels = receiptLabels.value;
+  const data = receiptData.value;
+  const sections = data.models.map((m) => {
+    const rows = [];
+    const pushRow = (labelKey, tokens, amount) => {
+      if (!tokens) return;
+      rows.push({
+        label: t(`commonApp.autoRoute.${labelKey}`),
+        tokensText: fmtInt(tokens),
+        amountText: m.priced ? fmtMoney(amount) : labels.unpriced,
+        amountDim: !m.priced,
+      });
+    };
+    pushRow("logInput", m.input, m.costRows ? m.costRows.input : 0);
+    pushRow("logOutput", m.output, m.costRows ? m.costRows.output : 0);
+    pushRow("cacheRead", m.cacheRead, m.costRows ? m.costRows.cacheRead : 0);
+    pushRow("cacheWrite", m.cacheWrite, m.costRows ? m.costRows.cacheWrite : 0);
+    if (!rows.length) {
+      rows.push({
+        label: t("commonApp.autoRoute.logInput"),
+        tokensText: fmtInt(0),
+        amountText: m.priced ? fmtMoney(0) : labels.unpriced,
+        amountDim: !m.priced,
+      });
+    }
+    return {
+      label: m.label,
+      metaText: t("commonApp.autoRoute.receiptTimes", { count: fmtInt(m.requests) }),
+      rows,
+      subtotalTokensText: fmtInt(m.tokens),
+      subtotalAmountText: m.priced ? fmtMoney(m.totalCost) : labels.unpriced,
+      subtotalUnpriced: !m.priced,
+    };
+  });
+
+  const keys = rangeKeys.value || [todayKey(), todayKey()];
+  const weekdayOf = (key) => {
+    try {
+      return parseDateKey(key).toLocaleDateString(locale.value, { weekday: "long" });
+    } catch (e) {
+      return "";
+    }
+  };
+  const dateText = keys[0] === keys[1] ? `${keys[0]}  ${weekdayOf(keys[0])}` : `${keys[0]} ~ ${keys[1]}`;
+  const endKey = keys[1];
+  const receiptNo = `#${endKey.replace(/-/g, "")}-${String(data.totalRequests).padStart(4, "0")}`;
+  const barcodeText = `${endKey.replace(/-/g, "")}${String(Math.round(data.totalTokens)).padStart(10, "0")}`;
+
+  return {
+    dateText,
+    receiptNo,
+    printedText: fmtClock(nowTick.value),
+    sections,
+    totalTokensText: fmtInt(data.totalTokens),
+    totalAmountText: data.pricedAny ? fmtMoney(data.totalCost) : labels.unpriced,
+    hasModels: data.hasModels,
+    hasUnpriced: data.hasUnpriced,
+    barcodeText,
+    labels,
+  };
+});
+
+// ==================== 全屏出票图层 ====================
+const paperSvg = computed(() => {
+  void playNonce.value;
+  void nowTick.value;
+  return buildReceiptPaperSvg(receiptModel.value);
+});
+const machineSvg = computed(() => {
+  void playNonce.value;
+  return buildReceiptMachineSvg({ animate: true });
+});
+
+const overlayStyle = computed(() => {
+  const width = `min(${RECEIPT_TOP_PRINTER.width}px, calc(100vw - 16px))`;
+  return {
+    "--ar-col-w": width,
+    "--ar-printer-offset": `calc(${width} * ${(RECEIPT_TOP_PRINTER.slotTop - 8) / RECEIPT_TOP_PRINTER.width})`,
+    "--ar-paper-w": `calc(${width} * ${RECEIPT_TOP_PRINTER.sheetWidth / RECEIPT_TOP_PRINTER.width})`,
+  };
+});
+
+const replay = () => {
+  nowTick.value = Date.now();
+  playNonce.value += 1;
+  nextTick(() => {
+    if (scrollRef.value) scrollRef.value.scrollTop = 0;
+  });
+};
+
+const closeOverlay = () => {
+  presenting.value = false;
+};
+
+const onOverlayKeydown = (e) => {
+  if (e.key === "Escape" && presenting.value) {
+    e.preventDefault();
+    closeOverlay();
+  }
+};
+
+// ==================== 导出 ====================
+const rangeFileTag = () => {
+  const keys = rangeKeys.value || [todayKey(), todayKey()];
+  return keys[0] === keys[1] ? keys[0] : `${keys[0]}_${keys[1]}`;
+};
+
+const downloadBlob = (blob, filename) => {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 8000);
+};
+
+const svgToBlob = async (svg, width, height, scale) => {
+  const img = new Image();
+  await new Promise((resolve, reject) => {
+    img.onload = resolve;
+    img.onerror = () => reject(new Error(t("commonApp.autoRoute.receiptRenderFailed")));
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  });
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return await new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error(t("commonApp.autoRoute.receiptRenderFailed")))), "image/png");
+  });
+};
+
+const exportSvg = async () => {
+  if (exportBusy.value) return;
+  exportBusy.value = "svg";
+  try {
+    const built = buildGatewayReceiptSvg(receiptModel.value, { animate: "loop" });
+    const blob = new Blob([built.svg], { type: "image/svg+xml;charset=utf-8" });
+    downloadBlob(blob, `AgentDeck-token-receipt-${rangeFileTag()}.svg`);
+    MessagePlugin.success(t("commonApp.autoRoute.receiptExported"));
+  } catch (e) {
+    MessagePlugin.error(t("commonApp.autoRoute.receiptExportFailed", { message: (e && e.message) || String(e) }));
+  } finally {
+    exportBusy.value = "";
+  }
+};
+
+const exportPng = async () => {
+  if (exportBusy.value) return;
+  exportBusy.value = "png";
+  try {
+    const built = buildGatewayReceiptSvg(receiptModel.value, { animate: null });
+    const blob = await svgToBlob(built.svg, built.width, built.height, 2);
+    downloadBlob(blob, `AgentDeck-token-receipt-${rangeFileTag()}.png`);
+    MessagePlugin.success(t("commonApp.autoRoute.receiptExported"));
+  } catch (e) {
+    MessagePlugin.error(t("commonApp.autoRoute.receiptExportFailed", { message: (e && e.message) || String(e) }));
+  } finally {
+    exportBusy.value = "";
+  }
+};
+
+// ==================== 生成小票（关闭设置窗 → 全屏出票） ====================
+const generateReceipt = async () => {
+  if (generating.value) return;
+  generating.value = true;
+  try {
+    loadDetail();
+    loadPriceContext();
+    try {
+      loadModelCatalog();
+    } catch (e) {
+      /* 拿不到本地目录时只列 token、不显示金额 */
+    }
+    if (loadError.value) return;
+    if (!rangeKeys.value) {
+      dateRange.value = presetRange(rangePreset.value) || [todayKey(), todayKey()];
+    }
+    syncModelSelection();
+    if (currency.value === "CNY") {
+      await ensureRate(false);
+      const rate = Number(cachedRate.value && cachedRate.value.rate);
+      if (!(rate > 0)) {
+        if (!rateError.value) {
+          rateError.value = t("commonApp.autoRoute.receiptRateFailed", { message: "Unavailable" });
+        }
+        return;
+      }
+    }
+    nowTick.value = Date.now();
+    playNonce.value += 1;
+    presenting.value = true;
+    dialogVisible.value = false;
+    nextTick(() => {
+      if (scrollRef.value) scrollRef.value.scrollTop = 0;
+    });
+  } catch (e) {
+    loadError.value = t("commonApp.autoRoute.receiptLoadFailed", { message: (e && e.message) || String(e) });
+  } finally {
+    generating.value = false;
+  }
+};
+
+// ==================== 生命周期 ====================
+let prevBodyOverflow = "";
+
+watch(presenting, (open) => {
+  if (typeof document === "undefined") return;
+  if (open) {
+    prevBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onOverlayKeydown);
+    nextTick(() => {
+      if (scrollRef.value) scrollRef.value.scrollTop = 0;
+    });
+  } else {
+    document.body.style.overflow = prevBodyOverflow || "";
+    window.removeEventListener("keydown", onOverlayKeydown);
+  }
+});
+
+watch(
+  () => props.visible,
+  (visible) => {
+    if (!visible) return;
+    loadDetail();
+    loadPriceContext();
+    try {
+      loadModelCatalog();
+    } catch (e) {
+      /* ignore */
+    }
+    if (!Array.isArray(dateRange.value) || dateRange.value.length !== 2) {
+      dateRange.value = presetRange(rangePreset.value) || [todayKey(), todayKey()];
+    } else if (rangePreset.value !== "custom") {
+      const current = presetRange(rangePreset.value);
+      if (current) dateRange.value = current;
+    }
+    resetModelSelection();
+    if (currency.value === "CNY") ensureRate(false);
+  },
+);
+
+watch(rangeKeys, () => {
+  nowTick.value = Date.now();
+});
+
+onMounted(() => {
+  loadPriceContext();
+  try {
+    loadModelCatalog();
+  } catch (e) {
+    /* ignore */
+  }
+  if (currency.value === "CNY") ensureRate(false);
+});
+
+onUnmounted(() => {
+  window.removeEventListener("keydown", onOverlayKeydown);
+  if (typeof document !== "undefined") document.body.style.overflow = prevBodyOverflow || "";
+});
+
+const sinceHint = computed(() => detail.value.since || "");
+</script>
+
+<template>
+  <Dialog
+    v-model:visible="dialogVisible"
+    :header="t('commonApp.autoRoute.receiptTitle')"
+    width="720px"
+    dialog-class-name="ar-receipt-dialog"
+  >
+    <div class="ar-receipt-setup">
+      <div class="ar-receipt-range-row">
+        <RadioGroup v-model="rangePreset" variant="default-filled" size="small" @change="onPresetChange">
+          <RadioButton v-for="opt in quickRangeOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</RadioButton>
+        </RadioGroup>
+        <DateRangePicker
+          v-model="dateRange"
+          mode="date"
+          value-type="YYYY-MM-DD"
+          allow-input
+          :clearable="false"
+          size="small"
+          :enable-time-picker="false"
+          class="ar-receipt-picker"
+          :placeholder="t('commonApp.autoRoute.receiptRangePlaceholder')"
+          @change="onRangePickerChange"
+        />
+      </div>
+      <div v-if="sinceHint || (!loadError && !receiptData.hasRangeModels) || (!loadError && receiptData.noneSelected)" class="ar-receipt-hint-row">
+        <span v-if="!loadError && !receiptData.hasRangeModels">{{ t("commonApp.autoRoute.receiptEmptyHint") }}</span>
+        <span v-else-if="!loadError && receiptData.noneSelected">{{ t("commonApp.autoRoute.receiptNoneSelected") }}</span>
+        <span v-if="sinceHint" class="ar-receipt-since">{{ t("commonApp.autoRoute.statSince", { date: sinceHint }) }}</span>
+      </div>
+
+      <div class="ar-receipt-inline-row">
+        <span class="ar-receipt-field-label">{{ t("commonApp.autoRoute.receiptCurrencyLabel") }}</span>
+        <RadioGroup v-model="currency" variant="default-filled" size="small">
+          <RadioButton value="USD">{{ t("commonApp.autoRoute.receiptCurrencyUsd") }}</RadioButton>
+          <RadioButton value="CNY">{{ t("commonApp.autoRoute.receiptCurrencyCny") }}</RadioButton>
+        </RadioGroup>
+        <div v-if="currency === 'CNY'" class="ar-receipt-rate-inline">
+          <span v-if="rateLoading">{{ t("commonApp.autoRoute.receiptRateLoading") }}</span>
+          <template v-else-if="rateText">
+            <span>{{ t("commonApp.autoRoute.receiptRateInfo", { rate: rateText, date: rateDateText }) }}</span>
+            <span v-if="rateError" class="ar-receipt-rate-warn">{{ rateError }}</span>
+          </template>
+          <span v-else-if="rateError" class="ar-receipt-rate-warn">{{ rateError }}</span>
+        </div>
+        <div v-else class="ar-receipt-rate-inline">
+          <span>{{ t("commonApp.autoRoute.receiptCurrencyUsdHint") }}</span>
+        </div>
+      </div>
+
+      <div class="ar-receipt-models">
+        <div class="ar-receipt-models-head">
+          <span class="ar-receipt-field-label">{{ t("commonApp.autoRoute.receiptModelsLabel") }}</span>
+          <span class="ar-receipt-models-count">
+            {{ t("commonApp.autoRoute.receiptModelsSelected", { selected: selectedModelKeys.length, total: rawModels.length }) }}
+          </span>
+          <div class="ar-receipt-models-actions">
+            <Button size="small" variant="text" :disabled="!rawModels.length" @click="selectAllModels">
+              {{ t("commonApp.autoRoute.receiptSelectAll") }}
+            </Button>
+            <Button size="small" variant="text" :disabled="!rawModels.length" @click="selectNoModels">
+              {{ t("commonApp.autoRoute.receiptSelectNone") }}
+            </Button>
+          </div>
+        </div>
+        <div class="ar-receipt-model-grid ar-receipt-model-grid-head">
+          <span>{{ t("commonApp.autoRoute.receiptItem") }}</span>
+          <span v-for="field in priceFields" :key="field.key">{{ field.label }}</span>
+          <span></span>
+        </div>
+        <CheckboxGroup v-model="selectedModelKeys" class="ar-receipt-model-list">
+          <div v-for="m in modelRows" :key="m.uiKey" class="ar-receipt-model-grid ar-receipt-model-row">
+            <Checkbox :value="m.uiKey" class="ar-receipt-model-check">
+              <span class="ar-receipt-model-name" :title="m.label">{{ m.label }}</span>
+            </Checkbox>
+            <Input
+              v-for="field in priceFields"
+              :key="field.key"
+              size="small"
+              type="number"
+              min="0"
+              step="0.01"
+              :model-value="m.price[field.key]"
+              :placeholder="field.placeholder"
+              :aria-label="`${m.label} ${field.label}`"
+              class="ar-receipt-price-input"
+              @update:model-value="(val) => setPriceField(m.uiKey, field.key, val)"
+            />
+            <button
+              v-if="m.overridden"
+              type="button"
+              class="ar-receipt-price-reset"
+              :title="t('commonApp.autoRoute.receiptPriceReset')"
+              :aria-label="t('commonApp.autoRoute.receiptPriceReset')"
+              @click="resetModelPrice(m.uiKey)"
+            >
+              ↺
+            </button>
+            <span v-else></span>
+          </div>
+        </CheckboxGroup>
+        <div v-if="rawModels.length" class="ar-receipt-price-note">{{ t("commonApp.autoRoute.receiptPriceHint") }}</div>
+      </div>
+
+      <div v-if="loadError" class="ar-receipt-error">{{ loadError }}</div>
+    </div>
+
+    <template #footer>
+      <div class="ar-receipt-setup-footer">
+        <Button variant="outline" @click="dialogVisible = false">{{ t("commonApp.autoRoute.receiptCancel") }}</Button>
+        <Button theme="primary" :loading="generating" @click="generateReceipt">
+          {{ t("commonApp.autoRoute.receiptGenerate") }}
+        </Button>
+      </div>
+    </template>
+  </Dialog>
+
+  <Teleport to="body">
+    <div v-if="presenting" class="ar-receipt-overlay" :style="overlayStyle" role="dialog" aria-modal="true">
+      <div ref="scrollRef" class="ar-receipt-scroll">
+        <div class="ar-receipt-column">
+          <div :key="playNonce" class="ar-receipt-paper-reveal">
+            <div class="ar-receipt-paper-art" v-html="paperSvg.svg"></div>
+          </div>
+        </div>
+      </div>
+
+      <div :key="'m' + playNonce" class="ar-receipt-printer" v-html="machineSvg.svg"></div>
+
+      <div class="ar-receipt-fab">
+        <Button size="small" variant="text" class="ar-receipt-fab-text" @click="replay">
+          <template #icon><ReplayIcon /></template>
+          {{ t("commonApp.autoRoute.receiptReplay") }}
+        </Button>
+        <Button size="small" variant="outline" :loading="exportBusy === 'svg'" :disabled="!!exportBusy" @click="exportSvg">
+          {{ t("commonApp.autoRoute.receiptExportSvg") }}
+        </Button>
+        <Button size="small" theme="primary" :loading="exportBusy === 'png'" :disabled="!!exportBusy" @click="exportPng">
+          <template #icon><DownloadIcon /></template>
+          {{ t("commonApp.autoRoute.receiptExportPng") }}
+        </Button>
+        <Button size="small" variant="outline" @click="closeOverlay">
+          <template #icon><CloseIcon /></template>
+          {{ t("commonApp.autoRoute.receiptClose") }}
+        </Button>
+      </div>
+    </div>
+  </Teleport>
+</template>
+
+<style scoped>
+:global(.ar-receipt-dialog.t-dialog--default) {
+  max-width: calc(100vw - 32px);
+}
+:global(.ar-receipt-dialog .t-dialog__body) {
+  padding-top: 8px;
+}
+
+.ar-receipt-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--td-text-color-primary);
+}
+.ar-receipt-range-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ar-receipt-picker {
+  width: 224px;
+  margin-left: auto;
+}
+.ar-receipt-hint-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--td-text-color-placeholder);
+}
+.ar-receipt-since {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+}
+.ar-receipt-field-label {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--td-text-color-secondary);
+}
+.ar-receipt-inline-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-height: 24px;
+}
+.ar-receipt-rate-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--td-text-color-placeholder);
+}
+.ar-receipt-rate-warn {
+  color: var(--td-warning-color-7);
+}
+:root[theme-mode="dark"] .ar-receipt-rate-warn {
+  color: var(--td-warning-color-5);
+}
+.ar-receipt-models {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: var(--td-radius-default);
+  border: 1px solid var(--td-component-stroke);
+  background: var(--td-bg-color-container);
+}
+.ar-receipt-models-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+.ar-receipt-models-count {
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+  font-variant-numeric: tabular-nums;
+}
+.ar-receipt-models-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+.ar-receipt-models-actions :deep(.t-button) {
+  padding: 0 6px;
+  height: 24px;
+  min-height: 24px;
+  font-size: 12px;
+}
+.ar-receipt-model-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(4, 72px) 20px;
+  align-items: center;
+  gap: 6px;
+}
+.ar-receipt-model-grid-head {
+  padding: 0 6px 2px;
+  font-size: 11px;
+  color: var(--td-text-color-placeholder);
+}
+.ar-receipt-model-grid-head > span:not(:first-child) {
+  text-align: right;
+}
+.ar-receipt-model-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-height: 216px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  border-radius: var(--td-radius-default);
+  border: 1px solid var(--td-component-stroke);
+  background: var(--td-bg-color-container);
+  scrollbar-width: thin;
+}
+.ar-receipt-model-row {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--td-component-stroke);
+}
+.ar-receipt-model-row:last-child {
+  border-bottom: none;
+}
+.ar-receipt-model-row:hover {
+  background: var(--td-bg-color-container-hover);
+}
+.ar-receipt-model-check {
+  min-width: 0;
+  margin: 0;
+}
+:deep(.ar-receipt-model-check .t-checkbox__label) {
+  min-width: 0;
+  padding-left: 6px;
+}
+.ar-receipt-model-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 22px;
+}
+:deep(.ar-receipt-price-input .t-input) {
+  padding: 0 6px;
+  height: 24px;
+  min-height: 24px;
+}
+:deep(.ar-receipt-price-input .t-input__inner) {
+  padding: 0;
+  height: 22px;
+  line-height: 22px;
+  font-size: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+:deep(.ar-receipt-price-input input[type="number"]) {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+:deep(.ar-receipt-price-input input[type="number"]::-webkit-outer-spin-button),
+:deep(.ar-receipt-price-input input[type="number"]::-webkit-inner-spin-button) {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.ar-receipt-price-reset {
+  width: 20px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--td-text-color-placeholder);
+  font-size: 13px;
+  line-height: 22px;
+  cursor: pointer;
+}
+.ar-receipt-price-reset:hover {
+  color: var(--td-text-color-primary);
+  background: var(--td-bg-color-container-hover);
+}
+.ar-receipt-price-note {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--td-text-color-placeholder);
+}
+.ar-receipt-error {
+  padding: 8px 10px;
+  border-radius: var(--td-radius-default);
+  background: var(--td-error-color-1);
+  color: var(--td-error-color-7);
+  font-size: 12px;
+}
+:root[theme-mode="dark"] .ar-receipt-error {
+  background: var(--td-error-color-2);
+  color: var(--td-error-color-5);
+}
+.ar-receipt-setup-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ==================== 全屏出票层 ==================== */
+.ar-receipt-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  background: rgba(12, 12, 18, 0.34);
+  -webkit-backdrop-filter: blur(18px) saturate(115%);
+  backdrop-filter: blur(18px) saturate(115%);
+  color: #f4efe2;
+}
+:root[theme-mode="dark"] .ar-receipt-overlay {
+  background: rgba(0, 0, 0, 0.46);
+}
+
+.ar-receipt-scroll {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+}
+.ar-receipt-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.ar-receipt-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.ar-receipt-scroll::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.26);
+}
+.ar-receipt-column {
+  width: var(--ar-col-w);
+  margin: 0 auto;
+  box-sizing: border-box;
+  padding-top: var(--ar-printer-offset);
+  padding-bottom: 104px;
+}
+.ar-receipt-paper-reveal {
+  width: var(--ar-paper-w);
+  margin: 0 auto;
+  animation: ar-receipt-feed 2.2s steps(52, end) both;
+  will-change: clip-path;
+}
+.ar-receipt-paper-art {
+  line-height: 0;
+}
+.ar-receipt-paper-art :deep(svg) {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+@keyframes ar-receipt-feed {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+.ar-receipt-printer {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: var(--ar-col-w);
+  z-index: 6;
+  pointer-events: none;
+  line-height: 0;
+}
+.ar-receipt-printer :deep(svg) {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.ar-receipt-fab {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  max-width: calc(100vw - 32px);
+  padding: 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(22, 24, 30, 0.55);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+.ar-receipt-fab-text {
+  color: #f4efe2;
+}
+.ar-receipt-fab-text:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+@media (max-width: 640px) {
+  .ar-receipt-fab {
+    right: 12px;
+    bottom: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ar-receipt-paper-reveal {
+    animation: none;
+  }
+}
+</style>

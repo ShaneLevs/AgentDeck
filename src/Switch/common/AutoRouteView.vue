@@ -14,6 +14,7 @@ import ModelCascader from "../../components/ModelCascader.vue";
 import BrandMark from "../../components/BrandMark.vue";
 import AgentIcon from "../../components/AgentIcon.vue";
 import AutoRouteStatsDialog from "./components/AutoRouteStatsDialog.vue";
+import AutoRouteReceiptDialog from "./components/AutoRouteReceiptDialog.vue";
 import "./styles/AutoRouteView.css";
 
 const { t } = useI18n();
@@ -971,6 +972,7 @@ const formatNumber = (n) => {
 const statsScope = ref("today");
 const statsScopeTouched = ref(false);
 const statsDialog = ref(false);
+const receiptDialog = ref(false);
 const onStatsScopeChange = () => {
   statsScopeTouched.value = true;
 };
@@ -1375,6 +1377,9 @@ onUnmounted(() => {
           <Button size="small" variant="outline" @click="statsDialog = true">
             {{ t('commonApp.autoRoute.moreStats') }}
           </Button>
+          <Button size="small" variant="outline" @click="receiptDialog = true">
+            {{ t('commonApp.autoRoute.exportReceipt') }}
+          </Button>
         </div>
       </div>
       <div class="autoroute-stats">
@@ -1505,5 +1510,6 @@ onUnmounted(() => {
     </Dialog>
 
     <AutoRouteStatsDialog v-model:visible="statsDialog" />
+    <AutoRouteReceiptDialog v-model:visible="receiptDialog" />
   </div>
 </template>
