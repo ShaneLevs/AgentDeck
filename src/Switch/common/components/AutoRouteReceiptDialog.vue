@@ -1000,7 +1000,7 @@ const sinceHint = computed(() => detail.value.since || "");
         <CheckboxGroup v-model="selectedModelKeys" class="ar-receipt-model-list">
           <div v-for="m in modelRows" :key="m.uiKey" class="ar-receipt-model-grid ar-receipt-model-row">
             <Checkbox :value="m.uiKey" class="ar-receipt-model-check">
-              <span class="ar-receipt-model-name" :title="m.label">{{ m.label }}</span>
+              <span class="ar-receipt-model-text" :title="m.label">{{ m.label }}</span>
             </Checkbox>
             <Input
               v-for="field in priceFields"
@@ -1221,7 +1221,7 @@ const sinceHint = computed(() => detail.value.since || "");
   min-width: 0;
   padding-left: 6px;
 }
-.ar-receipt-model-name {
+.ar-receipt-model-text {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
