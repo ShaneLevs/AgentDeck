@@ -70,8 +70,8 @@ const connectorIcons = { 'Claude Code': 'icons/icon-claude.svg', Codex: 'icons/i
             <source :srcset="shot('hero-shared-config', 'webp')" type="image/webp" />
             <img
               :src="shot('hero-shared-config')"
-              width="2032"
-              height="1632"
+              width="2200"
+              height="1800"
               alt="AgentDeck 桌面版通用配置：左侧应用列表、顶部页签和供应商模型列表"
               fetchpriority="high"
               decoding="async"
@@ -170,8 +170,8 @@ const connectorIcons = { 'Claude Code': 'icons/icon-claude.svg', Codex: 'icons/i
                   <source :srcset="shot('utools-shared-config', 'webp')" type="image/webp" />
                   <img
                     :src="shot('utools-shared-config')"
-                    width="1632"
-                    height="1232"
+                    width="1800"
+                    height="1400"
                     alt="uTools 中打开的 AgentDeck 通用配置面板"
                     loading="lazy"
                     decoding="async"
