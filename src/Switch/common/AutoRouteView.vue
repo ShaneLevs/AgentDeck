@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, onUnmounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { MessagePlugin, Button, Switch, Tag, Tooltip, Dialog, CheckboxGroup, Checkbox, Input, RadioGroup, RadioButton, Select, Alert } from "tdesign-vue-next";
-import { CopyIcon, SendIcon, AddIcon, DeleteIcon, ChevronDownIcon, DragMoveIcon, InfoCircleIcon, RefreshIcon } from "tdesign-icons-vue-next";
+import { CopyIcon, SendIcon, AddIcon, DeleteIcon, ChevronDownIcon, DragMoveIcon, InfoCircleIcon, RefreshIcon, PrintIcon } from "tdesign-icons-vue-next";
 import { useAutoRouteStatus } from "../../composables/useAutoRouteStatus";
 import { useAgentVisibility } from "../../composables/useAgentVisibility";
 import { usePageRefresh } from "../../composables/usePageRefresh";
@@ -15,6 +15,7 @@ import BrandMark from "../../components/BrandMark.vue";
 import AgentIcon from "../../components/AgentIcon.vue";
 import AutoRouteStatsDialog from "./components/AutoRouteStatsDialog.vue";
 import AutoRouteReceiptDialog from "./components/AutoRouteReceiptDialog.vue";
+import SpecularButton from "../../components/SpecularButton.vue";
 import "./styles/AutoRouteView.css";
 
 const { t } = useI18n();
@@ -1377,9 +1378,27 @@ onUnmounted(() => {
           <Button size="small" variant="outline" @click="statsDialog = true">
             {{ t('commonApp.autoRoute.moreStats') }}
           </Button>
-          <Button size="small" variant="outline" @click="receiptDialog = true">
-            {{ t('commonApp.autoRoute.exportReceipt') }}
-          </Button>
+          <SpecularButton
+            size="xs"
+            class="autoroute-receipt-trigger"
+            :radius="6"
+            tint="#1f2228"
+            :tint-opacity="0.94"
+            :blur="6"
+            text-color="#f8f8f5"
+            line-color="#ffffff"
+            base-color="#a8adb6"
+            :intensity="1.15"
+            :idle-intensity="0.45"
+            :shine-size="8"
+            :shine-fade="28"
+            :thickness="1.1"
+            :proximity="220"
+            @click="receiptDialog = true"
+          >
+            <PrintIcon class="autoroute-receipt-trigger-icon" />
+            <span>{{ t('commonApp.autoRoute.exportReceipt') }}</span>
+          </SpecularButton>
         </div>
       </div>
       <div class="autoroute-stats">
