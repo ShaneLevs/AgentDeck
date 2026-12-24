@@ -10,6 +10,10 @@ const PAPER = "#f8f2df";
 const FONT =
   "ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', 'PingFang SC', 'Microsoft YaHei', monospace";
 
+// GitHub 官方 Octocat 轮廓（16×16），小票底部按灰色小图标缩放绘制
+const GITHUB_MARK_PATH =
+  "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z";
+
 let uid = 0;
 
 const esc = (s) =>
@@ -90,6 +94,76 @@ const pixelCoin = (cx, cy, cell) => {
   out += `<rect x="${n(cx - 6)}" y="${n(topY)}" width="12" height="4" fill="${PAPER}"/>`;
   out += `<rect x="${n(cx - 2)}" y="${n(topY)}" width="4" height="13" fill="${PAPER}"/>`;
   return out;
+};
+
+// 像素化品牌 Logo：头顶柚子的水豚（由 public/logo.svg 轮廓量化为 28×32 像素网格）
+const LOGO_COLORS = {
+  L: "#B7865B", // 浅棕毛色
+  D: "#7E593B", // 深棕耳朵/斑块
+  O: "#F0A63A", // 柚子
+  G: "#455332", // 叶子
+  K: "#362B1E", // 眼睛
+  W: "#6198AA", // 底部水纹
+};
+const LOGO_ROWS = [
+  "TTTTTTTTTTTTTGGTTTTTTTTTTTTT",
+  "TTTTTTTTTTTTGGGTTTTTTTTTTTTT",
+  "TTTTTTTTTTOOOOTTTTTTTTTTTTTT",
+  "TTTTTTTTTOOOOOTTTTTTTTTTTTTT",
+  "TTTTTTTTTOOOOOTTTTTTTTTTTTTT",
+  "TTTTTTTTTOOOOOTDDTTTTTTTTTTT",
+  "TTTTTLLLLLLLLLLDDDTTTTTTTTTT",
+  "TTDDDLLLLLLLLLLLDDTTTTTTTTTT",
+  "TDDDDDLLLLLLLLLLLTTTTTTTTTTT",
+  "TDDDDDLLLLKKLLLLLLTTTTTTTTTT",
+  "TDDDDDLLLLLLLLLLLLLTTTTTTTTT",
+  "TDDDDDLLLLLLLLLLLLLTTTTTTTTT",
+  "TDDDDDLLLLLLLLLLLLLLTTTTTTTT",
+  "TDDDDDLLLLLLLLLLLLLLTTTTTTTT",
+  "TTDDDLLLLLLLLLLLLLLLLLTTTTTT",
+  "TTTTTLLLLLLLLLLLLLLLLLLTTTTT",
+  "TTTTTTLLLLLLLLLLLLLLLLLLTTTT",
+  "TTTTTTLLLLLLLLLLLLLLLLLLLTTT",
+  "TTTTTTLLLLLLLLLLLLLLLLLLLLTT",
+  "TTTTTLLLLLLLLLLLLLDDLLLLLLTT",
+  "TTTTTLLLLLLLLLLLDDDDDDLLLLTT",
+  "TTTTTLLLLLLLLLLDDDDDDDDLLLTT",
+  "TTTTTDDLLDDDLLDDDDDDDDDLLLTT",
+  "TTTTDDDLDDDDLLDDDDDDDDDLLLTT",
+  "TTTTDDDLDDDDLLDDDDDDDDDLLLTT",
+  "TTTTDDDLDDDDLLDDDDDDDDDLLTTT",
+  "WWWTTTTTTTTTTTTTTTTTTTTTTWWW",
+  "TWWWWWWWWWWWWWWWWWWWWWWWWWWT",
+  "TTTTWWWWWWWWWWWWWWWWWWWWTTTT",
+  "TTTWTTTTTTTTTTTTTTTTTTTTWTTT",
+  "TTTWWWWWWWWWWWWWWWWWWWWWWTTT",
+  "TTTTTTWWWWWWWWWWWWWWWWTTTTTT",
+];
+const pixelLogo = (cx, top, cell) => {
+  const cols = LOGO_ROWS[0].length;
+  const x0 = cx - (cols * cell) / 2;
+  let shadow = "";
+  let color = "";
+  LOGO_ROWS.forEach((row, ry) => {
+    let rx = 0;
+    while (rx < cols) {
+      const ch = row[rx];
+      const fill = LOGO_COLORS[ch];
+      if (!fill) {
+        rx += 1;
+        continue;
+      }
+      let end = rx + 1;
+      while (end < cols && row[end] === ch) end += 1;
+      const x = x0 + rx * cell;
+      const y = top + ry * cell;
+      const w = (end - rx) * cell;
+      color += `<rect x="${n(x)}" y="${n(y)}" width="${w}" height="${cell}" fill="${fill}"/>`;
+      shadow += `<rect x="${n(x)}" y="${n(y)}" width="${w}" height="${cell}"/>`;
+      rx = end;
+    }
+  });
+  return `<g transform="translate(3 4)" fill="#000" opacity=".14">${shadow}</g>${color}`;
 };
 
 // 小票正文宽度单位：ASCII=1，全角/CJK=2；按词或单字换行，避免英文说明溢出纸面
@@ -180,14 +254,14 @@ const buildPaper = (data) => {
     }
   };
 
-  // 抬头：像素金币、店名、日期区间
-  y += 30;
-  body.push(pixelCoin(cx, y, 2));
-  y += 46;
-  text(cx, L.heading, { anchor: "middle", size: 24, bold: true, ls: 3 });
+  // 抬头：像素品牌 Logo（不再显示「TOKEN 小票」标题）、副标题、日期区间
+  // 纸面顶部会被顶部打印机的机身遮住 22px，Logo 从第 26px 开始才不会被切到
+  const logoTop = 26;
+  body.push(pixelLogo(cx, logoTop, 2));
+  y = logoTop + LOGO_ROWS.length * 2;
   y += 21;
   text(cx, L.subtitle, { anchor: "middle", size: 11, ls: 3 });
-  y += 26;
+  y += 25;
   text(cx, data.dateText, { anchor: "middle", size: 12 });
   y += LH + 2;
   text(xL, `${L.no} ${data.receiptNo}`, { size: 10.5 });
@@ -246,18 +320,6 @@ const buildPaper = (data) => {
   rule();
   y += LH - 4;
 
-  // 说明文字（按纸宽自动折行）
-  for (const line of wrapText(L.note, 55)) {
-    text(cx, line, { anchor: "middle", size: 10.5, dim: true });
-    y += 14;
-  }
-  if (data.hasUnpriced) {
-    for (const line of wrapText(L.noteUnpriced, 55)) {
-      text(cx, line, { anchor: "middle", size: 10.5, dim: true });
-      y += 14;
-    }
-  }
-
   // 像素条码：只做样子，扫不出东西
   const code = String(data.barcodeText || "0").replace(/[^0-9A-Za-z]/g, "") || "0";
   const seq = [];
@@ -284,7 +346,38 @@ const buildPaper = (data) => {
   text(cx, code, { anchor: "middle", size: 10.5, ls: 3 });
   y += 26;
   text(cx, L.thanks, { anchor: "middle", size: 11.5, ls: 1.5, bold: true });
-  y += 28;
+
+  // 说明文字放在「感谢使用」下面（按纸宽自动折行）
+  y += 15;
+  for (const line of wrapText(L.note, 55)) {
+    text(cx, line, { anchor: "middle", size: 10.5, dim: true });
+    y += 13;
+  }
+  if (data.hasUnpriced) {
+    for (const line of wrapText(L.noteUnpriced, 55)) {
+      text(cx, line, { anchor: "middle", size: 10.5, dim: true });
+      y += 13;
+    }
+  }
+  y += 6;
+
+  // 最底部：GitHub 图标 + 项目地址（灰色小字）
+  const ghLabel = "ShaneLevs/AgentDeck";
+  const ghFontSize = 10.5;
+  const ghLetterSpacing = 0.4;
+  const ghIconSize = 11;
+  const ghIconGap = 5;
+  const ghTextW = ghLabel.length * ghFontSize * 0.6 + Math.max(0, ghLabel.length - 1) * ghLetterSpacing;
+  const ghGroupW = ghIconSize + ghIconGap + ghTextW;
+  const ghLeft = cx - ghGroupW / 2;
+  const ghTop = y - ghFontSize * 0.88;
+  body.push(
+    `<g fill="${DIM}" opacity=".95">` +
+      `<path transform="translate(${n(ghLeft)} ${n(ghTop)}) scale(${n(ghIconSize / 16)})" d="${GITHUB_MARK_PATH}"/>` +
+      `<text x="${n(ghLeft + ghIconSize + ghIconGap)}" y="${n(y)}" font-size="${ghFontSize}" letter-spacing="${ghLetterSpacing}">${esc(ghLabel)}</text>` +
+      `</g>`,
+  );
+  y += 24;
 
   return { W, H: y + TH, body: body.join("") };
 };

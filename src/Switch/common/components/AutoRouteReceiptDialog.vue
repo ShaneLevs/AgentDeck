@@ -54,6 +54,7 @@ const loadError = ref("");
 const rangePreset = ref("today");
 const dateRange = ref([todayKey(), todayKey()]);
 const presenting = ref(false);
+const printed = ref(false);
 const generating = ref(false);
 const playNonce = ref(0);
 const exportBusy = ref("");
@@ -250,6 +251,40 @@ const rateText = computed(() => {
   return rate.toLocaleString("en-US", { maximumFractionDigits: 4 });
 });
 const rateDateText = computed(() => (cachedRate.value && cachedRate.value.date) || "—");
+
+// ==================== 小票副标题（可自定义，最多 20 个字，存本机） ====================
+const SUBTITLE_KEY = "agentdeck_receipt_subtitle";
+const SUBTITLE_MAX_CHARS = 20;
+
+const readStoredSubtitle = () => {
+  try {
+    const raw = window.localStorage.getItem(SUBTITLE_KEY);
+    return raw == null ? null : String(raw);
+  } catch (e) {
+    return null;
+  }
+};
+const truncateSubtitle = (value) => Array.from(String(value == null ? "" : value)).slice(0, SUBTITLE_MAX_CHARS).join("");
+
+const customSubtitle = ref(readStoredSubtitle());
+const defaultSubtitle = computed(() => t("commonApp.autoRoute.receiptSubtitle"));
+const subtitleDisplay = computed(() => {
+  const custom = customSubtitle.value == null ? "" : String(customSubtitle.value).trim();
+  return custom || defaultSubtitle.value;
+});
+const subtitleModel = computed({
+  get: () => (customSubtitle.value == null ? defaultSubtitle.value : customSubtitle.value),
+  set: (value) => {
+    const next = truncateSubtitle(value);
+    customSubtitle.value = next;
+    try {
+      window.localStorage.setItem(SUBTITLE_KEY, next);
+    } catch (e) {
+      /* ignore */
+    }
+  },
+});
+const subtitleCount = computed(() => Array.from(subtitleModel.value || "").length);
 
 // ==================== 价格解析（models.dev 本地目录 + 映射别名 + 主数据模型） ====================
 const costFromPreset = (key) => {
@@ -487,7 +522,9 @@ const rawModels = computed(() => {
     models.push({
       uiKey: rawKey || "__unknown_model__",
       modelKey: rawKey,
-      label: !rawKey ? unknownLabel : pricing && pricing.displayName ? pricing.displayName : rawKey,
+      // 模型名只认网关统计里的原始键：映射模式是用户设置的 alias，直连模式是模型 ID；
+      // 不再用 models.dev 预设名覆盖（否则用户设置的「Deepseek - Flash」会被改成带 V4.1 的预设名）
+      label: !rawKey ? unknownLabel : rawKey,
       requests: b.requests,
       input,
       output,
@@ -633,8 +670,7 @@ const fmtClock = (ts) => {
 const receiptLabels = computed(() => {
   const isCny = currency.value === "CNY";
   return {
-    heading: t("commonApp.autoRoute.receiptHeading"),
-    subtitle: t("commonApp.autoRoute.receiptSubtitle"),
+    subtitle: subtitleDisplay.value,
     no: t("commonApp.autoRoute.receiptNo"),
     printed: t("commonApp.autoRoute.receiptPrinted"),
     item: t("commonApp.autoRoute.receiptItem"),
@@ -735,18 +771,39 @@ const overlayStyle = computed(() => {
     "--ar-col-w": width,
     "--ar-printer-offset": `calc(${width} * ${(RECEIPT_TOP_PRINTER.slotTop - 8) / RECEIPT_TOP_PRINTER.width})`,
     "--ar-paper-w": `calc(${width} * ${RECEIPT_TOP_PRINTER.sheetWidth / RECEIPT_TOP_PRINTER.width})`,
+    // 整张纸初始藏在机身后面，底边（含纸面投影）刚好停在机身下沿；随后整张向下滑出
+    "--ar-paper-slide-offset": `calc(${width} * ${38 / RECEIPT_TOP_PRINTER.width})`,
   };
 });
+
+const PRINT_ANIM_MS = 2900;
+let printTimer = null;
+const stopPrintTimer = () => {
+  if (printTimer) {
+    clearTimeout(printTimer);
+    printTimer = null;
+  }
+};
+const startPrintSequence = () => {
+  printed.value = false;
+  stopPrintTimer();
+  printTimer = setTimeout(() => {
+    printTimer = null;
+    printed.value = true;
+  }, PRINT_ANIM_MS);
+};
 
 const replay = () => {
   nowTick.value = Date.now();
   playNonce.value += 1;
+  startPrintSequence();
   nextTick(() => {
     if (scrollRef.value) scrollRef.value.scrollTop = 0;
   });
 };
 
 const closeOverlay = () => {
+  stopPrintTimer();
   presenting.value = false;
 };
 
@@ -878,6 +935,7 @@ const generateReceipt = async () => {
     playNonce.value += 1;
     presenting.value = true;
     dialogVisible.value = false;
+    startPrintSequence();
     nextTick(() => {
       if (scrollRef.value) scrollRef.value.scrollTop = 0;
     });
@@ -901,6 +959,7 @@ watch(presenting, (open) => {
       if (scrollRef.value) scrollRef.value.scrollTop = 0;
     });
   } else {
+    stopPrintTimer();
     document.body.style.overflow = prevBodyOverflow || "";
     window.removeEventListener("keydown", onOverlayKeydown);
   }
@@ -943,6 +1002,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  stopPrintTimer();
   window.removeEventListener("keydown", onOverlayKeydown);
   if (typeof document !== "undefined") document.body.style.overflow = prevBodyOverflow || "";
 });
@@ -998,6 +1058,18 @@ const sinceHint = computed(() => detail.value.since || "");
         <div v-else class="ar-receipt-rate-inline">
           <span>{{ t("commonApp.autoRoute.receiptCurrencyUsdHint") }}</span>
         </div>
+      </div>
+
+      <div class="ar-receipt-inline-row">
+        <span class="ar-receipt-field-label">{{ t("commonApp.autoRoute.receiptSubtitleLabel") }}</span>
+        <Input
+          v-model="subtitleModel"
+          size="small"
+          :maxlength="SUBTITLE_MAX_CHARS"
+          class="ar-receipt-subtitle-input"
+          :placeholder="t('commonApp.autoRoute.receiptSubtitle')"
+        />
+        <span class="ar-receipt-subtitle-count">{{ subtitleCount }}/{{ SUBTITLE_MAX_CHARS }}</span>
       </div>
 
       <div class="ar-receipt-models">
@@ -1070,14 +1142,14 @@ const sinceHint = computed(() => detail.value.since || "");
   <Teleport to="body">
     <div v-if="presenting" class="ar-receipt-overlay" :style="overlayStyle" role="dialog" aria-modal="true">
       <div ref="scrollRef" class="ar-receipt-scroll">
-        <div class="ar-receipt-column">
-          <div :key="playNonce" class="ar-receipt-paper-reveal">
+        <div :key="playNonce" :class="['ar-receipt-column', { 'is-printed': printed }]">
+          <div class="ar-receipt-paper-reveal">
             <div class="ar-receipt-paper-art" v-html="paperSvg.svg"></div>
           </div>
         </div>
       </div>
 
-      <div :key="'m' + playNonce" class="ar-receipt-printer" v-html="machineSvg.svg"></div>
+      <div :key="'m' + playNonce" :class="['ar-receipt-printer', { 'is-printed': printed }]" v-html="machineSvg.svg"></div>
 
       <div class="ar-receipt-fab">
         <Button size="small" variant="text" class="ar-receipt-fab-text" @click="replay">
@@ -1167,6 +1239,24 @@ const sinceHint = computed(() => detail.value.since || "");
 }
 :root[theme-mode="dark"] .ar-receipt-rate-warn {
   color: var(--td-warning-color-5);
+}
+.ar-receipt-subtitle-input {
+  width: 240px;
+}
+:deep(.ar-receipt-subtitle-input .t-input) {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 8px;
+}
+:deep(.ar-receipt-subtitle-input .t-input__inner) {
+  font-size: 12px;
+  height: 22px;
+  line-height: 22px;
+}
+.ar-receipt-subtitle-count {
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+  font-variant-numeric: tabular-nums;
 }
 .ar-receipt-models {
   display: flex;
@@ -1352,12 +1442,16 @@ const sinceHint = computed(() => detail.value.since || "");
   box-sizing: border-box;
   padding-top: var(--ar-printer-offset);
   padding-bottom: 104px;
+  transition: padding-top 0.45s ease;
+}
+.ar-receipt-column.is-printed {
+  padding-top: 12px;
 }
 .ar-receipt-paper-reveal {
   width: var(--ar-paper-w);
   margin: 0 auto;
   animation: ar-receipt-feed 2.2s steps(52, end) both;
-  will-change: clip-path;
+  will-change: transform;
 }
 .ar-receipt-paper-art {
   line-height: 0;
@@ -1369,10 +1463,10 @@ const sinceHint = computed(() => detail.value.since || "");
 }
 @keyframes ar-receipt-feed {
   from {
-    clip-path: inset(0 0 100% 0);
+    transform: translateY(calc(-100% + var(--ar-paper-slide-offset)));
   }
   to {
-    clip-path: inset(0 0 0 0);
+    transform: translateY(0);
   }
 }
 
@@ -1385,6 +1479,11 @@ const sinceHint = computed(() => detail.value.since || "");
   z-index: 6;
   pointer-events: none;
   line-height: 0;
+  transition: opacity 0.45s ease, transform 0.45s ease;
+}
+.ar-receipt-printer.is-printed {
+  opacity: 0;
+  transform: translateX(-50%) translateY(-18px);
 }
 .ar-receipt-printer :deep(svg) {
   display: block;
@@ -1429,6 +1528,10 @@ const sinceHint = computed(() => detail.value.since || "");
 @media (prefers-reduced-motion: reduce) {
   .ar-receipt-paper-reveal {
     animation: none;
+  }
+  .ar-receipt-printer,
+  .ar-receipt-column {
+    transition: none;
   }
 }
 </style>
