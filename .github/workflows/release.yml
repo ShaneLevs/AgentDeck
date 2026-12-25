@@ -231,9 +231,13 @@ jobs:
           gh release download "$TAG" --dir updater
 
       - name: Generate latest.json
+        shell: bash
         env:
-          RELEASE_NOTES: ${{ github.event.release.body || github.event.inputs.tag }}
-        run: node scripts/generate-updater-manifest.mjs --dir updater
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
+        run: |
+          notes="$(gh release view "$TAG" --json body --jq .body)"
+          RELEASE_NOTES="$notes" node scripts/generate-updater-manifest.mjs --dir updater
 
       - name: Upload latest.json
         shell: bash
