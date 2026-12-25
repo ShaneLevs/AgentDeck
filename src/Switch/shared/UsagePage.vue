@@ -8,12 +8,13 @@ import { useI18n } from "vue-i18n";
 import { Card, Statistic, Empty, Button, DateRangePicker, Space, Tooltip, RadioGroup, RadioButton, MessagePlugin } from "tdesign-vue-next";
 import {
   RefreshIcon, ArrowDownIcon, ArrowUpIcon, SumIcon,
-  ChevronUpIcon, ChevronDownIcon, PrintIcon,
+  ChevronUpIcon, ChevronDownIcon,
 } from "tdesign-icons-vue-next";
 import ContributionGrid from "./ContributionGrid.vue";
 import UsageTokenChart from "./UsageTokenChart.vue";
 import BrandMark from "../../components/BrandMark.vue";
 import TokenReceiptDialog from "../../components/TokenReceiptDialog.vue";
+import ReceiptExportButton from "../../components/ReceiptExportButton.vue";
 import { buildCommonReceiptData } from "../../utils/receiptData";
 import { modelBrandFromName } from "../../utils/modelBrands";
 import { usePageRefresh } from "../../composables/usePageRefresh";
@@ -297,15 +298,10 @@ defineExpose({ loadData });
     <div class="usage-header">
       <span class="usage-tip">{{ tip || t('usage.defaultTip') }}</span>
       <div class="usage-actions">
-        <Button
+        <ReceiptExportButton
           v-if="showReceipt"
-          size="small"
-          variant="outline"
           @click="receiptDialog = true"
-        >
-          <template #icon><PrintIcon /></template>
-          {{ t('commonApp.autoRoute.exportReceipt') }}
-        </Button>
+        />
         <DateRangePicker
           v-model="dateRange"
           mode="date"

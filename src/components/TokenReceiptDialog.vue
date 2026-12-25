@@ -9,7 +9,7 @@
 // 模型目录（含映射别名反查）或手动覆盖价的 API 标价估算；人民币按 Frankfurter 公开汇率接口折算。
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from "vue";
 import { useI18n } from "vue-i18n";
-import { Dialog, Button, Input, Checkbox, CheckboxGroup, DateRangePicker, RadioGroup, RadioButton, MessagePlugin } from "tdesign-vue-next";
+import { Dialog, Button, Input, Checkbox, CheckboxGroup, DateRangePicker, RadioGroup, RadioButton, MessagePlugin, Select } from "tdesign-vue-next";
 import { DownloadIcon, ReplayIcon, CloseIcon } from "tdesign-icons-vue-next";
 import { findModelPreset } from "../utils/modelPresets";
 import { loadModelCatalog } from "../utils/modelCatalogState";
@@ -17,6 +17,7 @@ import {
   buildReceiptPaperSvg,
   buildReceiptMachineSvg,
   RECEIPT_TOP_PRINTER,
+  RECEIPT_THEME_IDS,
 } from "../utils/receiptSvg";
 import { agentLabel } from "../composables/agentMeta";
 import {
@@ -24,6 +25,7 @@ import {
   agentSvgIcon,
   modelBrandIcon,
   clearReceiptIconCache,
+  prepareReceiptIcons,
 } from "../utils/receiptIcons";
 
 const { t, locale } = useI18n();
@@ -663,6 +665,15 @@ const selectNoModels = () => {
   selectedModelKeys.value = [];
 };
 
+// 价格输入框是 number 类型，滚轮悬停时浏览器会改数值而不是滚动列表：改为手动滚列表
+const onModelListWheel = (e) => {
+  const target = e.target;
+  if (!target || target.tagName !== "INPUT") return;
+  e.preventDefault();
+  const scroller = e.currentTarget;
+  if (scroller) scroller.scrollTop += e.deltaY;
+};
+
 const costOfStats = (stat, cost) => {
   if (!cost) return { costRows: null, totalCost: 0 };
   const costRows = {
@@ -909,15 +920,39 @@ const receiptModel = computed(() => {
   };
 });
 
+// ==================== 小票主题（本机记住上次选择） ====================
+const RECEIPT_THEME_KEY = "agentdeck_receipt_theme";
+const readStoredReceiptTheme = () => {
+  try {
+    const raw = window.localStorage.getItem(RECEIPT_THEME_KEY);
+    return RECEIPT_THEME_IDS.includes(raw) ? raw : "classic";
+  } catch (e) {
+    return "classic";
+  }
+};
+const receiptTheme = ref(readStoredReceiptTheme());
+watch(receiptTheme, (value) => {
+  try {
+    window.localStorage.setItem(RECEIPT_THEME_KEY, value);
+  } catch (e) {
+    /* ignore */
+  }
+});
+const receiptThemeOptions = computed(() => [
+  { label: t("commonApp.autoRoute.receiptThemeClassic"), value: "classic" },
+  { label: t("commonApp.autoRoute.receiptThemeWhite"), value: "white" },
+  { label: t("commonApp.autoRoute.receiptThemeBlue"), value: "blue" },
+]);
+
 // ==================== 全屏出票图层 ====================
 const paperSvg = computed(() => {
   void playNonce.value;
   void nowTick.value;
-  return buildReceiptPaperSvg(receiptModel.value);
+  return buildReceiptPaperSvg(receiptModel.value, { theme: receiptTheme.value });
 });
 const machineSvg = computed(() => {
   void playNonce.value;
-  return buildReceiptMachineSvg({ animate: true });
+  return buildReceiptMachineSvg({ animate: true, theme: receiptTheme.value });
 });
 
 const overlayStyle = computed(() => {
@@ -930,6 +965,123 @@ const overlayStyle = computed(() => {
     "--ar-paper-slide-offset": `calc(${width} * ${38 / RECEIPT_TOP_PRINTER.width})`,
   };
 });
+
+// ==================== 出票层浮动滚动条（不占宽度，滚动时显示） ====================
+const SCROLL_EDGE_GAP = 8;
+const SCROLL_MIN_THUMB = 36;
+const SCROLL_IDLE_MS = 900;
+const scrollCanScroll = ref(false);
+const scrollActive = ref(false);
+const scrollDragging = ref(false);
+const scrollThumbTop = ref(SCROLL_EDGE_GAP);
+const scrollThumbHeight = ref(SCROLL_MIN_THUMB);
+const scrollMetrics = { scrollRange: 0, trackRange: 0 };
+let scrollHideTimer = 0;
+let scrollRaf = 0;
+let scrollHovering = false;
+let scrollDragStartY = 0;
+let scrollDragStartTop = 0;
+
+const clampNumber = (value, min, max) => Math.min(max, Math.max(min, value));
+const clearScrollHideTimer = () => {
+  if (!scrollHideTimer) return;
+  clearTimeout(scrollHideTimer);
+  scrollHideTimer = 0;
+};
+const scheduleScrollHide = () => {
+  clearScrollHideTimer();
+  if (!scrollCanScroll.value || scrollDragging.value || scrollHovering) return;
+  scrollHideTimer = setTimeout(() => {
+    scrollHideTimer = 0;
+    if (!scrollDragging.value && !scrollHovering) scrollActive.value = false;
+  }, SCROLL_IDLE_MS);
+};
+const paintReceiptScroll = () => {
+  const el = scrollRef.value;
+  if (!el || scrollMetrics.trackRange <= 0) return;
+  const progress = scrollMetrics.scrollRange > 0 ? el.scrollTop / scrollMetrics.scrollRange : 0;
+  scrollThumbTop.value = SCROLL_EDGE_GAP + Math.round(scrollMetrics.trackRange * clampNumber(progress, 0, 1));
+};
+const measureReceiptScroll = () => {
+  const el = scrollRef.value;
+  if (!el || !presenting.value) {
+    scrollCanScroll.value = false;
+    scrollActive.value = false;
+    return;
+  }
+  const scrollHeight = el.scrollHeight;
+  const clientHeight = el.clientHeight;
+  const canScroll = scrollHeight > clientHeight + 1;
+  scrollCanScroll.value = canScroll;
+  if (!canScroll) {
+    clearScrollHideTimer();
+    scrollActive.value = false;
+    scrollMetrics.scrollRange = 0;
+    scrollMetrics.trackRange = 0;
+    return;
+  }
+  const trackHeight = Math.max(0, window.innerHeight - SCROLL_EDGE_GAP * 2);
+  const thumbHeight = Math.min(
+    trackHeight,
+    Math.max(SCROLL_MIN_THUMB, Math.round((trackHeight * clientHeight) / scrollHeight)),
+  );
+  scrollMetrics.scrollRange = scrollHeight - clientHeight;
+  scrollMetrics.trackRange = Math.max(0, trackHeight - thumbHeight);
+  scrollThumbHeight.value = thumbHeight;
+  paintReceiptScroll();
+};
+const revealReceiptScroll = () => {
+  if (!scrollCanScroll.value) return;
+  scrollActive.value = true;
+  scheduleScrollHide();
+};
+const onReceiptScroll = () => {
+  clearScrollHideTimer();
+  scrollActive.value = true;
+  if (scrollRaf) return;
+  scrollRaf = requestAnimationFrame(() => {
+    scrollRaf = 0;
+    measureReceiptScroll();
+    if (scrollCanScroll.value) scheduleScrollHide();
+    else scrollActive.value = false;
+  });
+};
+const onScrollThumbPointerDown = (e) => {
+  if (!scrollCanScroll.value) return;
+  scrollDragging.value = true;
+  scrollDragStartY = e.clientY;
+  scrollDragStartTop = scrollThumbTop.value;
+  e.currentTarget.setPointerCapture?.(e.pointerId);
+  e.preventDefault();
+  revealReceiptScroll();
+};
+const onScrollThumbPointerMove = (e) => {
+  if (!scrollDragging.value || scrollMetrics.trackRange <= 0) return;
+  const el = scrollRef.value;
+  if (!el) return;
+  const top = clampNumber(
+    scrollDragStartTop + (e.clientY - scrollDragStartY),
+    SCROLL_EDGE_GAP,
+    SCROLL_EDGE_GAP + scrollMetrics.trackRange,
+  );
+  scrollThumbTop.value = top;
+  const progress = (top - SCROLL_EDGE_GAP) / scrollMetrics.trackRange;
+  el.scrollTop = progress * scrollMetrics.scrollRange;
+};
+const onScrollThumbPointerUp = (e) => {
+  if (!scrollDragging.value) return;
+  scrollDragging.value = false;
+  e.currentTarget.releasePointerCapture?.(e.pointerId);
+  scheduleScrollHide();
+};
+const onScrollThumbPointerEnter = () => {
+  scrollHovering = true;
+  revealReceiptScroll();
+};
+const onScrollThumbPointerLeave = () => {
+  scrollHovering = false;
+  scheduleScrollHide();
+};
 
 const PRINT_ANIM_MS = 2900;
 let printTimer = null;
@@ -954,6 +1106,7 @@ const replay = () => {
   startPrintSequence();
   nextTick(() => {
     if (scrollRef.value) scrollRef.value.scrollTop = 0;
+    measureReceiptScroll();
   });
 };
 
@@ -1032,7 +1185,7 @@ const exportSvg = async () => {
   if (exportBusy.value) return;
   exportBusy.value = "svg";
   try {
-    const built = buildReceiptPaperSvg(receiptModel.value);
+    const built = buildReceiptPaperSvg(receiptModel.value, { theme: receiptTheme.value });
     const res = await saveReceiptFile("svg", `AgentDeck-token-receipt-${rangeFileTag()}.svg`, built.svg);
     if (res && res.canceled) return;
     MessagePlugin.success(t("commonApp.autoRoute.receiptExported"));
@@ -1047,7 +1200,7 @@ const exportPng = async () => {
   if (exportBusy.value) return;
   exportBusy.value = "png";
   try {
-    const built = buildReceiptPaperSvg(receiptModel.value);
+    const built = buildReceiptPaperSvg(receiptModel.value, { theme: receiptTheme.value });
     const dataUrl = await svgToPngDataUrl(built.svg, built.width, built.height, 2);
     const res = await saveReceiptFile("png", `AgentDeck-token-receipt-${rangeFileTag()}.png`, dataUrl);
     if (res && res.canceled) return;
@@ -1076,6 +1229,11 @@ const generateReceipt = async () => {
       dateRange.value = presetRange(rangePreset.value) || [todayKey(), todayKey()];
     }
     syncModelSelection();
+    // 先把当前区间要用的 Agent / 模型图标实时栅格化成黑白像素网格
+    await prepareReceiptIcons({
+      agentIds: [...new Set(groupedRaw.value.map((g) => groupAgentId(g.key)).filter(Boolean))],
+      modelKeys: [...new Set(rawModels.value.map((m) => m.modelKey))],
+    });
     if (currency.value === "CNY") {
       await ensureRate(false);
       const rate = Number(cachedRate.value && cachedRate.value.rate);
@@ -1093,6 +1251,7 @@ const generateReceipt = async () => {
     startPrintSequence();
     nextTick(() => {
       if (scrollRef.value) scrollRef.value.scrollTop = 0;
+      measureReceiptScroll();
     });
   } catch (e) {
     loadError.value = t("commonApp.autoRoute.receiptLoadFailed", { message: (e && e.message) || String(e) });
@@ -1110,13 +1269,24 @@ watch(presenting, (open) => {
     prevBodyOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     window.addEventListener("keydown", onOverlayKeydown);
+    window.addEventListener("resize", measureReceiptScroll);
     nextTick(() => {
       if (scrollRef.value) scrollRef.value.scrollTop = 0;
+      measureReceiptScroll();
     });
   } else {
     stopPrintTimer();
+    clearScrollHideTimer();
+    if (scrollRaf) {
+      cancelAnimationFrame(scrollRaf);
+      scrollRaf = 0;
+    }
+    scrollCanScroll.value = false;
+    scrollActive.value = false;
+    scrollDragging.value = false;
     document.body.style.overflow = prevBodyOverflow || "";
     window.removeEventListener("keydown", onOverlayKeydown);
+    window.removeEventListener("resize", measureReceiptScroll);
   }
 });
 
@@ -1158,7 +1328,13 @@ onMounted(() => {
 
 onUnmounted(() => {
   stopPrintTimer();
+  clearScrollHideTimer();
+  if (scrollRaf) {
+    cancelAnimationFrame(scrollRaf);
+    scrollRaf = 0;
+  }
   window.removeEventListener("keydown", onOverlayKeydown);
+  window.removeEventListener("resize", measureReceiptScroll);
   if (typeof document !== "undefined") document.body.style.overflow = prevBodyOverflow || "";
 });
 
@@ -1253,38 +1429,40 @@ const sinceHint = computed(() => detail.value.since || "");
           <span v-for="field in priceFields" :key="field.key">{{ field.label }}</span>
           <span></span>
         </div>
-        <CheckboxGroup v-model="selectedModelKeys" class="ar-receipt-model-list">
-          <div v-for="m in modelRows" :key="m.uiKey" class="ar-receipt-model-grid ar-receipt-model-row">
-            <Checkbox :value="m.uiKey" class="ar-receipt-model-check">
-              <span class="ar-receipt-model-text" :title="m.label">{{ m.label }}</span>
-            </Checkbox>
-            <Input
-              v-for="field in priceFields"
-              :key="field.key"
-              size="small"
-              type="number"
-              min="0"
-              step="0.01"
-              :model-value="m.price[field.key]"
-              :placeholder="field.placeholder"
-              :aria-label="`${m.label} ${field.label}`"
-              :disabled="priceInputsDisabled"
-              class="ar-receipt-price-input"
-              @update:model-value="(val) => setPriceField(m.uiKey, field.key, val)"
-            />
-            <button
-              v-if="m.overridden"
-              type="button"
-              class="ar-receipt-price-reset"
-              :title="t('commonApp.autoRoute.receiptPriceReset')"
-              :aria-label="t('commonApp.autoRoute.receiptPriceReset')"
-              @click="resetModelPrice(m.uiKey)"
-            >
-              ↺
-            </button>
-            <span v-else></span>
-          </div>
-        </CheckboxGroup>
+        <div class="ar-receipt-model-list-wrap" @wheel="onModelListWheel">
+          <CheckboxGroup v-model="selectedModelKeys" class="ar-receipt-model-list">
+            <div v-for="m in modelRows" :key="m.uiKey" class="ar-receipt-model-grid ar-receipt-model-row">
+              <Checkbox :value="m.uiKey" class="ar-receipt-model-check">
+                <span class="ar-receipt-model-text" :title="m.label">{{ m.label }}</span>
+              </Checkbox>
+              <Input
+                v-for="field in priceFields"
+                :key="field.key"
+                size="small"
+                type="number"
+                min="0"
+                step="0.01"
+                :model-value="m.price[field.key]"
+                :placeholder="field.placeholder"
+                :aria-label="`${m.label} ${field.label}`"
+                :disabled="priceInputsDisabled"
+                class="ar-receipt-price-input"
+                @update:model-value="(val) => setPriceField(m.uiKey, field.key, val)"
+              />
+              <button
+                v-if="m.overridden"
+                type="button"
+                class="ar-receipt-price-reset"
+                :title="t('commonApp.autoRoute.receiptPriceReset')"
+                :aria-label="t('commonApp.autoRoute.receiptPriceReset')"
+                @click="resetModelPrice(m.uiKey)"
+              >
+                ↺
+              </button>
+              <span v-else></span>
+            </div>
+          </CheckboxGroup>
+        </div>
         <div v-if="rawModels.length" class="ar-receipt-price-note">
           {{ t("commonApp.autoRoute.receiptPriceHint", { currency: currency }) }}
         </div>
@@ -1305,7 +1483,7 @@ const sinceHint = computed(() => detail.value.since || "");
 
   <Teleport to="body">
     <div v-if="presenting" class="ar-receipt-overlay" :style="overlayStyle" role="dialog" aria-modal="true">
-      <div ref="scrollRef" class="ar-receipt-scroll">
+      <div ref="scrollRef" class="ar-receipt-scroll" @scroll.passive="onReceiptScroll">
         <div :key="playNonce" :class="['ar-receipt-column', { 'is-printed': printed }]">
           <div class="ar-receipt-paper-reveal">
             <div class="ar-receipt-paper-art" v-html="paperSvg.svg"></div>
@@ -1315,7 +1493,34 @@ const sinceHint = computed(() => detail.value.since || "");
 
       <div :key="'m' + playNonce" :class="['ar-receipt-printer', { 'is-printed': printed }]" v-html="machineSvg.svg"></div>
 
+      <div
+        v-show="scrollCanScroll"
+        class="ar-receipt-scrollbar"
+        :class="{ 'is-active': scrollActive }"
+        aria-hidden="true"
+      >
+        <div
+          class="ar-receipt-scrollbar__thumb"
+          :class="{ 'is-dragging': scrollDragging }"
+          :style="{ top: `${scrollThumbTop}px`, height: `${scrollThumbHeight}px` }"
+          @pointerdown="onScrollThumbPointerDown"
+          @pointermove="onScrollThumbPointerMove"
+          @pointerup="onScrollThumbPointerUp"
+          @pointercancel="onScrollThumbPointerUp"
+          @pointerenter="onScrollThumbPointerEnter"
+          @pointerleave="onScrollThumbPointerLeave"
+        />
+      </div>
+
       <div class="ar-receipt-fab">
+        <Select
+          v-model="receiptTheme"
+          size="small"
+          class="ar-receipt-theme-select"
+          :options="receiptThemeOptions"
+          :popup-props="{ zIndex: 13000, attach: 'body' }"
+          :aria-label="t('commonApp.autoRoute.receiptThemeLabel')"
+        />
         <Button size="small" variant="text" class="ar-receipt-fab-text" @click="replay">
           <template #icon><ReplayIcon /></template>
           {{ t("commonApp.autoRoute.receiptReplay") }}
@@ -1471,19 +1676,29 @@ const sinceHint = computed(() => detail.value.since || "");
 .ar-receipt-model-grid-head > span:not(:first-child) {
   text-align: right;
 }
-.ar-receipt-model-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
+.ar-receipt-model-list-wrap {
   max-height: 216px;
   overflow-y: auto;
   overflow-x: hidden;
   border-radius: var(--td-radius-default);
   border: 1px solid var(--td-component-stroke);
   background: var(--td-bg-color-container);
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
 }
+.ar-receipt-model-list {
+  display: block;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  gap: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
 .ar-receipt-model-row {
+  flex: 0 0 auto;
   padding: 4px 6px;
   border-bottom: 1px solid var(--td-component-stroke);
 }
@@ -1590,18 +1805,45 @@ const sinceHint = computed(() => detail.value.since || "");
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 .ar-receipt-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.ar-receipt-scrollbar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 10px;
+  z-index: 7;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+.ar-receipt-scrollbar.is-active {
+  opacity: 1;
+}
+.ar-receipt-scrollbar__thumb {
+  position: absolute;
+  right: 3px;
+  width: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.3);
+  pointer-events: none;
+  transition: width 0.15s ease, right 0.15s ease, background-color 0.15s ease;
+}
+.ar-receipt-scrollbar.is-active .ar-receipt-scrollbar__thumb {
+  pointer-events: auto;
+}
+.ar-receipt-scrollbar__thumb:hover,
+.ar-receipt-scrollbar__thumb.is-dragging {
+  right: 2px;
   width: 8px;
-}
-.ar-receipt-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-.ar-receipt-scroll::-webkit-scrollbar-thumb {
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.26);
+  background: rgba(255, 255, 255, 0.5);
 }
 .ar-receipt-column {
   width: var(--ar-col-w);
@@ -1676,6 +1918,9 @@ const sinceHint = computed(() => detail.value.since || "");
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+.ar-receipt-theme-select {
+  width: 112px;
 }
 .ar-receipt-fab-text {
   color: #f4efe2;

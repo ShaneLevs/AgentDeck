@@ -4,9 +4,108 @@
 // 纯函数：输入组装好的小票数据与翻译文案，输出可预览 / 可导出的 SVG 字符串。
 // animate: "once"（弹窗预览，演一遍）| "loop"（导出动画 SVG，循环）| null（导出 PNG，定格最终画面）
 
-const INK = "#23201a";
-const DIM = "#7b7365";
-const PAPER = "#f8f2df";
+// 小票主题：纸面墨色与打印机配色成套切换
+const PRINTER_LEDS = {
+  work: "#42bff2",
+  workGlow: "#38b6ea",
+  done: "#5fe37a",
+  doneGlow: "#4adf6d",
+};
+const PRINTER_DARK = {
+  body: "#242830",
+  bodyTop: "#3d434e",
+  bodyRight: "#171a20",
+  bodyLeft: "#30353e",
+  rivet: "#59606c",
+  ink: "#8f97a3",
+  subInk: "#69717c",
+  label: "#9aa1ab",
+  slot: "#060709",
+  slotLip: "#4a505b",
+  btnOuter: "#14171c",
+  btnInner: "#343a44",
+  btnTop: "#4d5561",
+  btnText: "#b5bcc7",
+  dot: "#14171c",
+  scuffLight: "#4a5260",
+  scuffDark: "#12151a",
+  dust: "#7a8290",
+  ...PRINTER_LEDS,
+};
+const RECEIPT_THEMES = {
+  // 当前默认：暖色热敏纸 + 黑色打印机
+  classic: {
+    ink: "#23201a",
+    dim: "#7b7365",
+    paper: "#f8f2df",
+    grain: "#d5c8aa",
+    edge: "#dcc79c",
+    stain: "#b89a66",
+    printer: PRINTER_DARK,
+  },
+  // 纯白纸面 + 白色打印机
+  white: {
+    ink: "#1f1f22",
+    dim: "#8b8b92",
+    paper: "#ffffff",
+    grain: "#ececef",
+    edge: "#ebe5d7",
+    stain: "#cfc5b2",
+    printer: {
+      body: "#eef0f2",
+      bodyTop: "#ffffff",
+      bodyRight: "#c7cbd0",
+      bodyLeft: "#dde0e4",
+      rivet: "#a9aeb6",
+      ink: "#3a3e44",
+      subInk: "#7b8189",
+      label: "#7f858d",
+      slot: "#15171a",
+      slotLip: "#b8bdc3",
+      btnOuter: "#d2d6da",
+      btnInner: "#f6f7f8",
+      btnTop: "#ffffff",
+      btnText: "#5e646c",
+      dot: "#c0c5ca",
+      scuffLight: "#ffffff",
+      scuffDark: "#b9bec4",
+      dust: "#a4aab2",
+      ...PRINTER_LEDS,
+    },
+  },
+  // 雾蓝纸面 + 深蓝打印机
+  blue: {
+    ink: "#1a2c47",
+    dim: "#5d7594",
+    paper: "#e7eff9",
+    grain: "#c4d5e8",
+    edge: "#bcd0e5",
+    stain: "#92aac5",
+    printer: {
+      body: "#1c2f4d",
+      bodyTop: "#2b446a",
+      bodyRight: "#101d30",
+      bodyLeft: "#243a5c",
+      rivet: "#58728f",
+      ink: "#aac4e0",
+      subInk: "#7e9ab8",
+      label: "#89a5c3",
+      slot: "#08111c",
+      slotLip: "#4e6e91",
+      btnOuter: "#0e1828",
+      btnInner: "#294366",
+      btnTop: "#3c5b84",
+      btnText: "#c9dcf1",
+      dot: "#142338",
+      scuffLight: "#36557d",
+      scuffDark: "#0b1523",
+      dust: "#5b7695",
+      ...PRINTER_LEDS,
+    },
+  },
+};
+export const RECEIPT_THEME_IDS = Object.keys(RECEIPT_THEMES);
+export const getReceiptTheme = (id) => RECEIPT_THEMES[id] || RECEIPT_THEMES.classic;
 const FONT =
   "ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', 'PingFang SC', 'Microsoft YaHei', monospace";
 
@@ -30,6 +129,105 @@ const makeRng = (seed) => {
     s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
     return s / 4294967296;
   };
+};
+
+// ---------- 热敏纸做旧质感 ----------
+// 边缘泛黄、茶渍霉点、纸纤维颗粒（压在正文下层，不遮挡文字阅读）
+const paperAgingTexture = (W, H, theme) => {
+  const rng = makeRng(113);
+  const { grain, edge, stain } = theme;
+  let out = "";
+  out += `<rect x="0" y="0" width="${W}" height="3" fill="${edge}" opacity=".38"/>`;
+  out += `<rect x="0" y="${H - 5}" width="${W}" height="5" fill="${edge}" opacity=".32"/>`;
+  out += `<rect x="0" y="0" width="3" height="${H}" fill="${edge}" opacity=".24"/>`;
+  out += `<rect x="${W - 3}" y="0" width="3" height="${H}" fill="${edge}" opacity=".24"/>`;
+  // 上下锯齿边与左右纸边的像素老化斑块
+  for (let x = 4; x < W - 4; x += 12) {
+    const ht = 1 + Math.floor(rng() * 3);
+    out += `<rect x="${x}" y="${Math.floor(rng() * 2)}" width="${6 + Math.floor(rng() * 4)}" height="${ht}" fill="${edge}" opacity=".35"/>`;
+    const hb = 1 + Math.floor(rng() * 4);
+    out += `<rect x="${x + Math.floor(rng() * 5)}" y="${H - hb - 1}" width="${5 + Math.floor(rng() * 5)}" height="${hb}" fill="${edge}" opacity=".3"/>`;
+  }
+  for (let y = 6; y < H - 6; y += 14) {
+    const w = 1 + Math.floor(rng() * 2);
+    out += `<rect x="1" y="${y}" width="${w}" height="${4 + Math.floor(rng() * 4)}" fill="${edge}" opacity=".28"/>`;
+    out += `<rect x="${W - w - 1}" y="${y + 3}" width="${w}" height="${4 + Math.floor(rng() * 4)}" fill="${edge}" opacity=".24"/>`;
+  }
+  // 茶渍 / 霉点：小块硬边色斑
+  for (let i = 0; i < 22; i += 1) {
+    const gx = 2 + Math.floor(rng() * (W - 6));
+    const gy = 2 + Math.floor(rng() * (H - 6));
+    const s = 1 + Math.floor(rng() * 3);
+    out += `<rect x="${gx}" y="${gy}" width="${s + Math.floor(rng() * 2)}" height="${s}" fill="${stain}" opacity="${n(0.1 + rng() * 0.16)}"/>`;
+    if (rng() > 0.55) out += `<rect x="${gx + 2}" y="${gy + 2}" width="1" height="1" fill="${stain}" opacity=".22"/>`;
+  }
+  // 纸纤维颗粒
+  for (let i = 0; i < 46; i += 1) {
+    const gx = Math.floor(rng() * W);
+    const gy = Math.floor(rng() * H);
+    out += `<rect x="${gx}" y="${gy}" width="${rng() > 0.75 ? 2 : 1}" height="${rng() > 0.85 ? 2 : 1}" fill="${grain}" opacity="${n(0.25 + rng() * 0.35)}"/>`;
+  }
+  return out;
+};
+
+// 热敏打印不均：压在正文上层，用纸色的横向淡带和轻微折痕/划痕模拟老化褪色
+const paperPrintWear = (W, H, theme) => {
+  const rng = makeRng(137);
+  const { paper, stain } = theme;
+  let out = `<g fill="${paper}">`;
+  for (let i = 0; i < 6; i += 1) {
+    const y = 40 + Math.floor(rng() * Math.max(40, H - 100));
+    const tw = 48 + Math.floor(rng() * 140);
+    const tx = Math.floor(rng() * Math.max(1, W - tw - 8)) + 4;
+    out += `<rect x="${tx}" y="${y}" width="${tw}" height="${1 + Math.floor(rng() * 2)}" opacity="${n(0.1 + rng() * 0.1)}"/>`;
+  }
+  out += `</g>`;
+  // 纵向走纸划痕
+  for (let i = 0; i < 3; i += 1) {
+    const x = 20 + Math.floor(rng() * (W - 40));
+    const y = 80 + Math.floor(rng() * Math.max(20, H - 180));
+    const h = 14 + Math.floor(rng() * 34);
+    out += `<rect x="${x}" y="${y}" width="1" height="${h}" fill="${stain}" opacity=".16"/>`;
+  }
+  return out;
+};
+
+// 打印机机身做旧：掉漆、划痕、灰尘与四角磨损（仅落在机身范围内，像素硬边）
+const printerAging = (bx, by, bw, bh, theme) => {
+  const P = theme.printer;
+  const rng = makeRng(211);
+  let out = "";
+  // 顶边掉漆
+  for (let i = 0; i < 10; i += 1) {
+    const x = bx + 2 + Math.floor(rng() * (bw - 14));
+    const y = by + Math.floor(rng() * 4);
+    const w = 3 + Math.floor(rng() * 8);
+    const h = 1 + Math.floor(rng() * 2);
+    out += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${rng() > 0.5 ? P.scuffLight : P.scuffDark}" opacity="${n(0.22 + rng() * 0.16)}"/>`;
+  }
+  // 面板划痕与磨损
+  for (let i = 0; i < 22; i += 1) {
+    const x = bx + 4 + Math.floor(rng() * (bw - 16));
+    const y = by + 8 + Math.floor(rng() * Math.max(8, bh - 18));
+    const w = 2 + Math.floor(rng() * 9);
+    const h = rng() < 0.35 ? 3 : 2;
+    out += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${rng() > 0.45 ? P.scuffLight : P.scuffDark}" opacity="${n(0.12 + rng() * 0.16)}"/>`;
+  }
+  // 灰尘颗粒
+  for (let i = 0; i < 26; i += 1) {
+    const x = bx + 4 + Math.floor(rng() * (bw - 8));
+    const y = by + 6 + Math.floor(rng() * Math.max(8, bh - 12));
+    out += `<rect x="${x}" y="${y}" width="1" height="${rng() > 0.8 ? 2 : 1}" fill="${P.dust}" opacity="${n(0.22 + rng() * 0.22)}"/>`;
+  }
+  // 四角磨损缺口
+  out +=
+    `<rect x="${bx + 1}" y="${by + 1}" width="5" height="1" fill="${P.scuffDark}" opacity=".42"/>` +
+    `<rect x="${bx + 1}" y="${by + 1}" width="1" height="5" fill="${P.scuffDark}" opacity=".42"/>` +
+    `<rect x="${bx + bw - 6}" y="${by + 1}" width="5" height="1" fill="${P.scuffDark}" opacity=".38"/>` +
+    `<rect x="${bx + bw - 2}" y="${by + 1}" width="1" height="5" fill="${P.scuffDark}" opacity=".38"/>` +
+    `<rect x="${bx + 2}" y="${by + bh - 2}" width="4" height="1" fill="${P.scuffLight}" opacity=".4"/>` +
+    `<rect x="${bx + bw - 5}" y="${by + bh - 2}" width="4" height="1" fill="${P.scuffLight}" opacity=".4"/>`;
+  return out;
 };
 
 // 顶边像素锯齿、底边平直（接在打印机出纸口里）
@@ -57,10 +255,10 @@ const pixelPaperPathTopDown = (W, H) => {
 const pixelFramePath = (w, h, c = 8) =>
   `M${c} 0H${w - c}V${c}H${w}V${h - c}H${w - c}V${h}H${c}V${h - c}H0V${c}H${c}Z`;
 
-const pixelRule = (xL, xR, yy) => {
+const pixelRule = (xL, xR, yy, ink) => {
   let out = "";
   for (let x = xL; x <= xR - 4; x += 8) {
-    out += `<rect x="${x}" y="${n(yy)}" width="4" height="2" fill="${INK}" opacity=".82"/>`;
+    out += `<rect x="${x}" y="${n(yy)}" width="4" height="2" fill="${ink}" opacity=".82"/>`;
   }
   return out;
 };
@@ -80,19 +278,19 @@ const COIN_ROWS = [
   "..########..",
   "....####....",
 ];
-const pixelCoin = (cx, cy, cell) => {
+const pixelCoin = (cx, cy, cell, ink, paper) => {
   const x0 = cx - 6 * cell;
   const y0 = cy - 6 * cell;
   let out = "";
   COIN_ROWS.forEach((row, ry) => {
     for (let rx = 0; rx < row.length; rx += 1) {
       if (row[rx] !== "#") continue;
-      out += `<rect x="${n(x0 + rx * cell)}" y="${n(y0 + ry * cell)}" width="${cell}" height="${cell}" fill="${INK}"/>`;
+      out += `<rect x="${n(x0 + rx * cell)}" y="${n(y0 + ry * cell)}" width="${cell}" height="${cell}" fill="${ink}"/>`;
     }
   });
   const topY = cy - 6;
-  out += `<rect x="${n(cx - 6)}" y="${n(topY)}" width="12" height="4" fill="${PAPER}"/>`;
-  out += `<rect x="${n(cx - 2)}" y="${n(topY)}" width="4" height="13" fill="${PAPER}"/>`;
+  out += `<rect x="${n(cx - 6)}" y="${n(topY)}" width="12" height="4" fill="${paper}"/>`;
+  out += `<rect x="${n(cx - 2)}" y="${n(topY)}" width="4" height="13" fill="${paper}"/>`;
   return out;
 };
 
@@ -222,11 +420,35 @@ const scopeSvgIds = (body, prefix) => {
   return out;
 };
 
-const iconMarkup = (icon, x, top, size, prefix) => {
-  if (!icon || !icon.body) return "";
+// 黑白像素图标：用 icon.pixel 的 0/1 网格按小票墨色画成方块，替代原始彩色矢量图标
+const pixelIconMarkup = (pixel, x, top, size, ink) => {
+  const grid = pixel && pixel.grid;
+  const cells = pixel && pixel.cells;
+  if (!grid || !cells) return "";
+  const cellSize = size / grid;
+  let out = `<g transform="translate(${n(x)} ${n(top)})" shape-rendering="crispEdges" fill="${ink}">`;
+  for (let row = 0; row < grid; row += 1) {
+    let start = -1;
+    for (let col = 0; col <= grid; col += 1) {
+      const filled = col < grid && cells[row * grid + col];
+      if (filled && start < 0) start = col;
+      if (!filled && start >= 0) {
+        out += `<rect x="${n(start * cellSize)}" y="${n(row * cellSize)}" width="${n((col - start) * cellSize)}" height="${n(cellSize)}"/>`;
+        start = -1;
+      }
+    }
+  }
+  out += `</g>`;
+  return out;
+};
+
+const iconMarkup = (icon, x, top, size, prefix, ink) => {
+  if (!icon) return "";
+  if (icon.pixel) return pixelIconMarkup(icon.pixel, x, top, size, ink);
+  if (!icon.body) return "";
   const body = scopeSvgIds(icon.body, prefix);
   const attrs = icon.monochrome
-    ? ` color="${INK}" fill="${INK}" stroke="${INK}"`
+    ? ` color="${ink}" fill="${ink}" stroke="${ink}"`
     : icon.rootAttrs
       ? ` ${icon.rootAttrs}`
       : "";
@@ -237,7 +459,10 @@ const iconMarkup = (icon, x, top, size, prefix) => {
 };
 
 // 小票正文：坐标以纸左上角为原点，返回 SVG 片段与纸高
-const buildPaper = (data) => {
+const buildPaper = (data, theme) => {
+  const INK = theme.ink;
+  const DIM = theme.dim;
+  const PAPER = theme.paper;
   const W = 420;
   const P = 26;
   const LH = 18;
@@ -266,7 +491,7 @@ const buildPaper = (data) => {
       // 合计分隔：一条粗实线（像素风），不要画成两排虚线叠在一起
       body.push(`<rect x="${xL}" y="${n(y - 2)}" width="${xR - xL}" height="4" fill="${INK}" opacity=".85"/>`);
     } else {
-      body.push(pixelRule(xL, xR, y));
+      body.push(pixelRule(xL, xR, y, INK));
     }
     y += 8;
   };
@@ -322,7 +547,7 @@ const buildPaper = (data) => {
       let secLabelX = xL;
       if (sec.icon) {
         const secIconSize = 15;
-        body.push(iconMarkup(sec.icon, xL, y - secIconSize + 2, secIconSize, nextIconPrefix()));
+        body.push(iconMarkup(sec.icon, xL, y - secIconSize + 2, secIconSize, nextIconPrefix(), INK));
         secLabelX = xL + secIconSize + 5;
       }
       text(secLabelX, sec.label, { bold: true, size: 13.5, ls: 1 });
@@ -332,7 +557,7 @@ const buildPaper = (data) => {
         let rowLabelX = xItem;
         if (line.icon) {
           const rowIconSize = 12;
-          body.push(iconMarkup(line.icon, xItem, y - rowIconSize + 2, rowIconSize, nextIconPrefix()));
+          body.push(iconMarkup(line.icon, xItem, y - rowIconSize + 2, rowIconSize, nextIconPrefix(), INK));
           rowLabelX = xItem + rowIconSize + 4;
         }
         text(rowLabelX, line.label, { size: 12 });
@@ -420,12 +645,14 @@ const motionCss = (mode) => {
     `.gr-print{animation:gr-print ${run};animation-timing-function:steps(48,end)}` +
     `.gr-pop{animation:gr-pop ${run};transform-box:fill-box;transform-origin:center}` +
     `.gr-bit{animation:gr-bit ${run};transform-box:fill-box;transform-origin:center}` +
-    `.gr-led{animation:gr-led ${run};animation-timing-function:steps(1,end)}` +
+    `.gr-led-work{animation:gr-work ${run};animation-timing-function:steps(1,end)}` +
+    `.gr-led-done{animation:gr-done ${run};animation-timing-function:steps(1,end)}` +
     `@keyframes gr-print{0%{transform:translateY(var(--h))}16%,100%{transform:none}}` +
     `@keyframes gr-pop{0%,8%{opacity:0;transform:scale(1.8)}12%,100%{opacity:1;transform:none}}` +
     `@keyframes gr-bit{0%,15%{opacity:0;transform:none}17%{opacity:1}34%{opacity:1}44%,100%{opacity:0;transform:translate(var(--x),var(--y)) rotate(var(--r))}}` +
-    `@keyframes gr-led{0%,16%{opacity:1}17%,100%{opacity:.35}}` +
-    `@media (prefers-reduced-motion:reduce){.gr-print,.gr-pop{animation:none}.gr-bit{animation:none;opacity:0}.gr-led{animation:none}}` +
+    `@keyframes gr-work{0%,2%{opacity:1}4%,6%{opacity:.18}8%,10%{opacity:1}12%,14%{opacity:.18}16%,100%{opacity:.18}}` +
+    `@keyframes gr-done{0%,16%{opacity:.18}17%,100%{opacity:1}}` +
+    `@media (prefers-reduced-motion:reduce){.gr-print,.gr-pop{animation:none}.gr-bit{animation:none;opacity:0}.gr-led-work{animation:none;opacity:.18}.gr-led-done{animation:none;opacity:1}}` +
     `</style>`
   );
 };
@@ -464,7 +691,12 @@ const confettiTopDown = (cx, cy) => {
 
 export function buildGatewayReceiptSvg(data, opts = {}) {
   const id = `gr${++uid}`;
-  const paper = buildPaper(data);
+  const theme = getReceiptTheme(opts.theme);
+  const INK = theme.ink;
+  const DIM = theme.dim;
+  const PAPER = theme.paper;
+  const PRINTER = theme.printer;
+  const paper = buildPaper(data, theme);
   const W = paper.W;
   const pH = paper.H;
   const animate = opts.animate || null;
@@ -508,11 +740,8 @@ export function buildGatewayReceiptSvg(data, opts = {}) {
 
   // ---------- 纸面与出纸动效 ----------
   const paperD = pixelPaperPath(W, H);
-  const prng = makeRng(7);
-  let grain = "";
-  for (let i = 0; i < 110; i += 1) {
-    grain += `<rect x="${Math.floor(prng() * W)}" y="${Math.floor(prng() * H)}" width="2" height="2" fill="#d5c8aa" opacity=".45"/>`;
-  }
+  const paperBase = paperAgingTexture(W, H, theme);
+  const paperTop = paperPrintWear(W, H, theme);
   const paperGroup = animate ? `<g class="gr-print" style="--h:${H}px">` : `<g>`;
   const sheet =
     `<defs><clipPath id="${id}pc"><path d="${paperD}"/></clipPath></defs>` +
@@ -520,51 +749,51 @@ export function buildGatewayReceiptSvg(data, opts = {}) {
     `<g transform="translate(${px + 3} ${top + 4})"><path d="${paperD}" fill="#000" opacity=".22"/></g>` +
     `<g transform="translate(${px} ${top})">` +
     `<path d="${paperD}" fill="${PAPER}"/>` +
-    `<g clip-path="url(#${id}pc)">${grain}<g font-family="${FONT}" fill="${INK}">${paper.body}</g></g>` +
+    `<g clip-path="url(#${id}pc)">${paperBase}<g font-family="${FONT}" fill="${INK}">${paper.body}</g>${paperTop}</g>` +
     `</g>`;
 
   // ---------- 像素热敏打印机 ----------
   const ledY = py + 34;
   const lx = bx + bw - 112;
-  const led = (yy, color, cls, glow) => {
-    let out = "";
-    if (glow) out += `<rect x="${lx - 2}" y="${yy - 2}" width="12" height="12" fill="${glow}" opacity=".28"/>`;
-    out += `<rect class="${cls}" x="${lx}" y="${yy}" width="8" height="8" fill="${color}"/>`;
-    out += `<rect x="${lx}" y="${yy}" width="8" height="2" fill="#fff" opacity=".3"/>`;
-    return out;
-  };
+  const led = (yy, color, glow, cls, opacity) =>
+    `<g class="${cls}" opacity="${opacity}">` +
+    `<rect x="${lx - 2}" y="${yy - 2}" width="12" height="12" fill="${glow}" opacity=".32"/>` +
+    `<rect x="${lx}" y="${yy}" width="8" height="8" fill="${color}"/>` +
+    `<rect x="${lx}" y="${yy}" width="8" height="2" fill="#fff" opacity=".45"/>` +
+    `</g>`;
   const label = (x, yy, t) =>
-    `<text x="${n(x)}" y="${n(yy)}" font-family="${FONT}" font-size="8" letter-spacing="1" fill="#9aa1ab">${esc(t)}</text>`;
+    `<text x="${n(x)}" y="${n(yy)}" font-family="${FONT}" font-size="8" letter-spacing="1" fill="${PRINTER.label}">${esc(t)}</text>`;
 
   const machine =
     // 机身硬阴影
     `<rect x="${bx + 8}" y="${my + 10}" width="${bw}" height="${mh}" fill="#000" opacity=".42"/>` +
-    // 机身本体 + 顶部高光带 + 左侧高光
-    `<rect x="${bx}" y="${my}" width="${bw}" height="${mh}" fill="#242830"/>` +
-    `<rect x="${bx}" y="${my}" width="${bw}" height="6" fill="#3d434e"/>` +
-    `<rect x="${bx + bw - 4}" y="${my + 6}" width="4" height="${mh - 6}" fill="#171a20"/>` +
-    `<rect x="${bx}" y="${my}" width="4" height="${mh}" fill="#30353e"/>` +
+    // 暖白机身 + 顶部高光带 + 右侧深边 + 左侧高光
+    `<rect x="${bx}" y="${my}" width="${bw}" height="${mh}" fill="${PRINTER.body}"/>` +
+    `<rect x="${bx}" y="${my}" width="${bw}" height="6" fill="${PRINTER.bodyTop}"/>` +
+    `<rect x="${bx + bw - 4}" y="${my + 6}" width="4" height="${mh - 6}" fill="${PRINTER.bodyRight}"/>` +
+    `<rect x="${bx}" y="${my}" width="4" height="${mh}" fill="${PRINTER.bodyLeft}"/>` +
     // 像素铆钉
-    [bx + 10, bx + bw - 20].map((xx) => `<rect x="${xx}" y="${my + 12}" width="4" height="4" fill="#59606c"/>`).join("") +
+    [bx + 10, bx + bw - 20].map((xx) => `<rect x="${xx}" y="${my + 12}" width="4" height="4" fill="${PRINTER.rivet}"/>`).join("") +
+    // 机身做旧：掉漆 / 划痕 / 灰尘
+    printerAging(bx, my, bw, mh, theme) +
     // 出纸口：深槽 + 下沿高光 + 向下过渡阴影
-    `<rect x="${px - 16}" y="${py - 2}" width="${W + 32}" height="18" fill="#060709"/>` +
-    `<rect x="${px - 16}" y="${py + 16}" width="${W + 32}" height="3" fill="#4a505b" opacity=".75"/>` +
+    `<rect x="${px - 16}" y="${py - 2}" width="${W + 32}" height="18" fill="${PRINTER.slot}"/>` +
+    `<rect x="${px - 16}" y="${py + 16}" width="${W + 32}" height="3" fill="${PRINTER.slotLip}" opacity=".75"/>` +
     `<rect x="${px - 16}" y="${py + 19}" width="${W + 32}" height="10" fill="#000" opacity=".14"/>` +
     `<rect x="${px - 16}" y="${py + 29}" width="${W + 32}" height="8" fill="#000" opacity=".08"/>` +
     // 型号与副标题
-    `<text x="${bx + 22}" y="${my + 38}" font-family="${FONT}" font-size="16" font-weight="700" letter-spacing="3" fill="#8f97a3">TR-80</text>` +
-    `<text x="${bx + 22}" y="${my + 52}" font-family="${FONT}" font-size="7.5" letter-spacing="1.6" fill="#69717c">THERMAL RECEIPT PRINTER</text>` +
-    // LED 指示灯
-    led(ledY, "#7dff68", "gr-led", "#63ff4e") + label(lx + 14, ledY + 8, "POWER") +
-    led(ledY + 20, "#3b1a1a", "", "") + label(lx + 14, ledY + 28, "ERROR") +
-    led(ledY + 40, "#4c3d1a", "", "") + label(lx + 14, ledY + 48, "PAPER") +
+    `<text x="${bx + 22}" y="${my + 38}" font-family="${FONT}" font-size="13" font-weight="700" letter-spacing="1.2" fill="${PRINTER.ink}">AgentDeck Printer</text>` +
+    `<text x="${bx + 22}" y="${my + 52}" font-family="${FONT}" font-size="7.5" letter-spacing="1.6" fill="${PRINTER.subInk}">THERMAL RECEIPT PRINTER</text>` +
+    // LED 指示灯：工作中（打印时蓝灯闪烁）与已完成（完成后绿灯常亮）
+    led(ledY, PRINTER.work, PRINTER.workGlow, "gr-led-work", "0.18") + label(lx + 14, ledY + 8, "WORK") +
+    led(ledY + 22, PRINTER.done, PRINTER.doneGlow, "gr-led-done", "1") + label(lx + 14, ledY + 30, "DONE") +
     // 像素 FEED 按钮
-    `<rect x="${lx - 8}" y="${ledY + 60}" width="90" height="24" fill="#14171c"/>` +
-    `<rect x="${lx - 6}" y="${ledY + 62}" width="86" height="20" fill="#343a44"/>` +
-    `<rect x="${lx - 6}" y="${ledY + 62}" width="86" height="3" fill="#4d5561" opacity=".8"/>` +
-    `<text x="${lx + 37}" y="${ledY + 76}" text-anchor="middle" font-family="${FONT}" font-size="8" letter-spacing="2" fill="#b5bcc7">FEED</text>` +
+    `<rect x="${lx - 8}" y="${ledY + 60}" width="90" height="24" fill="${PRINTER.btnOuter}"/>` +
+    `<rect x="${lx - 6}" y="${ledY + 62}" width="86" height="20" fill="${PRINTER.btnInner}"/>` +
+    `<rect x="${lx - 6}" y="${ledY + 62}" width="86" height="3" fill="${PRINTER.btnTop}" opacity=".8"/>` +
+    `<text x="${lx + 37}" y="${ledY + 76}" text-anchor="middle" font-family="${FONT}" font-size="8" letter-spacing="2" fill="${PRINTER.btnText}">FEED</text>` +
     // 机身底部装饰点阵
-    `<g fill="#14171c" opacity=".7">` +
+    `<g fill="${PRINTER.dot}" opacity=".8">` +
     Array.from({ length: 22 }, (_, i) => `<rect x="${bx + 10 + i * 8}" y="${h - 12}" width="4" height="2"/>`).join("") +
     `</g>`;
 
@@ -584,9 +813,12 @@ export function buildGatewayReceiptSvg(data, opts = {}) {
 }
 
 // 全屏出票用：单独的纸面 SVG（透明背景，顶部平直、底部锯齿），由外层做逐行揭开动画与滚动
-export function buildReceiptPaperSvg(data) {
+export function buildReceiptPaperSvg(data, opts = {}) {
   const id = `gp${++uid}`;
-  const paper = buildPaper(data);
+  const theme = getReceiptTheme(opts.theme);
+  const INK = theme.ink;
+  const PAPER = theme.paper;
+  const paper = buildPaper(data, theme);
   const W = paper.W;
   const pH = paper.H;
   const PL = 16;
@@ -596,11 +828,8 @@ export function buildReceiptPaperSvg(data) {
   const w = W + PL + PR; // 452
   const h = pH + PT + PB;
   const paperD = pixelPaperPathTopDown(W, pH);
-  const prng = makeRng(7);
-  let grain = "";
-  for (let i = 0; i < 110; i += 1) {
-    grain += `<rect x="${Math.floor(prng() * W)}" y="${Math.floor(prng() * pH)}" width="2" height="2" fill="#d5c8aa" opacity=".45"/>`;
-  }
+  const paperBase = paperAgingTexture(W, pH, theme);
+  const paperTop = paperPrintWear(W, pH, theme);
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" shape-rendering="geometricPrecision">` +
     `<defs><clipPath id="${id}pc"><path d="${paperD}"/></clipPath></defs>` +
@@ -608,7 +837,7 @@ export function buildReceiptPaperSvg(data) {
     `<g transform="translate(${PL + 3} ${PT + 4})"><path d="${paperD}" fill="#000" opacity=".22"/></g>` +
     `<g transform="translate(${PL} ${PT})">` +
     `<path d="${paperD}" fill="${PAPER}"/>` +
-    `<g clip-path="url(#${id}pc)">${grain}<g font-family="${FONT}" fill="${INK}">${paper.body}</g></g>` +
+    `<g clip-path="url(#${id}pc)">${paperBase}<g font-family="${FONT}" fill="${INK}">${paper.body}</g>${paperTop}</g>` +
     `</g>` +
     `</svg>`;
   return { svg, width: w, height: h };
@@ -621,15 +850,19 @@ const overlayMotionCss = () =>
   `<style>` +
   `.gr-pop{animation:gr-pop-ov 3s 1 both;transform-box:fill-box;transform-origin:center}` +
   `.gr-bit{animation:gr-bit-ov 3s 1 both;transform-box:fill-box;transform-origin:center}` +
-  `.gr-led{animation:gr-led-ov 3s 1 both;animation-timing-function:steps(1,end)}` +
+  `.gr-led-work{animation:gr-work-ov 3s 1 both;animation-timing-function:steps(1,end)}` +
+  `.gr-led-done{animation:gr-done-ov 3s 1 both;animation-timing-function:steps(1,end)}` +
   `@keyframes gr-pop-ov{0%,62%{opacity:0;transform:scale(1.8)}66%,100%{opacity:1;transform:none}}` +
   `@keyframes gr-bit-ov{0%,64%{opacity:0;transform:none}66%{opacity:1}83%{opacity:1}98%,100%{opacity:0;transform:translate(var(--x),var(--y)) rotate(var(--r))}}` +
-  `@keyframes gr-led-ov{0%,60%{opacity:1}61%,100%{opacity:.35}}` +
-  `@media (prefers-reduced-motion:reduce){.gr-pop{animation:none}.gr-bit{animation:none;opacity:0}.gr-led{animation:none}}` +
+  `@keyframes gr-work-ov{0%,3%{opacity:1}6%,9%{opacity:.18}12%,15%{opacity:1}18%,21%{opacity:.18}24%,27%{opacity:1}30%,33%{opacity:.18}36%,39%{opacity:1}42%,45%{opacity:.18}48%,51%{opacity:1}54%,57%{opacity:.18}60%,63%{opacity:1}66%,69%{opacity:.18}72%,75%{opacity:1}78%,81%{opacity:.18}84%,100%{opacity:.18}}` +
+  `@keyframes gr-done-ov{0%,84%{opacity:.18}85%,100%{opacity:1}}` +
+  `@media (prefers-reduced-motion:reduce){.gr-pop{animation:none}.gr-bit{animation:none;opacity:0}.gr-led-work{animation:none;opacity:.18}.gr-led-done{animation:none;opacity:1}}` +
   `</style>`;
 
 export function buildReceiptMachineSvg(opts = {}) {
   const animate = !!opts.animate;
+  const theme = getReceiptTheme(opts.theme);
+  const PRINTER = theme.printer;
   const w = RECEIPT_TOP_PRINTER.width;
   const h = animate ? RECEIPT_TOP_PRINTER.height : 156;
   const bx = 30;
@@ -641,43 +874,43 @@ export function buildReceiptMachineSvg(opts = {}) {
   const slotH = 20;
   const lx = bx + bw - 112;
   const ledY = 18;
-  const led = (yy, color, cls, glow) => {
-    let out = "";
-    if (glow) out += `<rect x="${lx - 2}" y="${yy - 2}" width="12" height="12" fill="${glow}" opacity=".28"/>`;
-    out += `<rect class="${cls}" x="${lx}" y="${yy}" width="8" height="8" fill="${color}"/>`;
-    out += `<rect x="${lx}" y="${yy}" width="8" height="2" fill="#fff" opacity=".3"/>`;
-    return out;
-  };
+  const led = (yy, color, glow, cls, opacity) =>
+    `<g class="${cls}" opacity="${opacity}">` +
+    `<rect x="${lx - 2}" y="${yy - 2}" width="12" height="12" fill="${glow}" opacity=".32"/>` +
+    `<rect x="${lx}" y="${yy}" width="8" height="8" fill="${color}"/>` +
+    `<rect x="${lx}" y="${yy}" width="8" height="2" fill="#fff" opacity=".45"/>` +
+    `</g>`;
   const label = (x, yy, text) =>
-    `<text x="${n(x)}" y="${n(yy)}" font-family="${FONT}" font-size="8" letter-spacing="1" fill="#9aa1ab">${esc(text)}</text>`;
+    `<text x="${n(x)}" y="${n(yy)}" font-family="${FONT}" font-size="8" letter-spacing="1" fill="${PRINTER.label}">${esc(text)}</text>`;
 
   const machine =
     `<rect x="${bx + 8}" y="10" width="${bw}" height="${mh}" fill="#000" opacity=".4"/>` +
-    `<rect x="${bx}" y="0" width="${bw}" height="${mh}" fill="#242830"/>` +
-    `<rect x="${bx}" y="0" width="${bw}" height="6" fill="#3d434e"/>` +
-    `<rect x="${bx + bw - 4}" y="6" width="4" height="${mh - 6}" fill="#171a20"/>` +
-    `<rect x="${bx}" y="0" width="4" height="${mh}" fill="#30353e"/>` +
-    [bx + 10, bx + bw - 20].map((xx) => `<rect x="${xx}" y="12" width="4" height="4" fill="#59606c"/>`).join("") +
+    `<rect x="${bx}" y="0" width="${bw}" height="${mh}" fill="${PRINTER.body}"/>` +
+    `<rect x="${bx}" y="0" width="${bw}" height="6" fill="${PRINTER.bodyTop}"/>` +
+    `<rect x="${bx + bw - 4}" y="6" width="4" height="${mh - 6}" fill="${PRINTER.bodyRight}"/>` +
+    `<rect x="${bx}" y="0" width="4" height="${mh}" fill="${PRINTER.bodyLeft}"/>` +
+    [bx + 10, bx + bw - 20].map((xx) => `<rect x="${xx}" y="12" width="4" height="4" fill="${PRINTER.rivet}"/>`).join("") +
+    // 机身做旧：掉漆 / 划痕 / 灰尘
+    printerAging(bx, 0, bw, mh, theme) +
     // 机身上盖的像素散热槽
-    Array.from({ length: 14 }, (_, i) => `<rect x="${bx + 150 + i * 10}" y="14" width="6" height="3" fill="#15181d"/>`).join("") +
+    Array.from({ length: 14 }, (_, i) => `<rect x="${bx + 150 + i * 10}" y="14" width="6" height="3" fill="${PRINTER.bodyRight}"/>`).join("") +
     // 顶部型号
-    `<text x="${bx + 22}" y="34" font-family="${FONT}" font-size="16" font-weight="700" letter-spacing="3" fill="#8f97a3">TR-80</text>` +
-    `<text x="${bx + 22}" y="48" font-family="${FONT}" font-size="7.5" letter-spacing="1.6" fill="#69717c">THERMAL RECEIPT PRINTER</text>` +
-    // LED 指示灯
-    led(ledY, "#7dff68", "gr-led", "#63ff4e") + label(lx + 14, ledY + 8, "POWER") +
-    led(ledY + 20, "#3b1a1a", "", "") + label(lx + 14, ledY + 28, "ERROR") +
-    led(ledY + 40, "#4c3d1a", "", "") + label(lx + 14, ledY + 48, "PAPER") +
+    `<text x="${bx + 22}" y="34" font-family="${FONT}" font-size="13" font-weight="700" letter-spacing="1.2" fill="${PRINTER.ink}">AgentDeck Printer</text>` +
+    `<text x="${bx + 22}" y="48" font-family="${FONT}" font-size="7.5" letter-spacing="1.6" fill="${PRINTER.subInk}">THERMAL RECEIPT PRINTER</text>` +
+    // LED 指示灯：工作中（打印时蓝灯闪烁）与已完成（完成后绿灯常亮）
+    led(ledY, PRINTER.work, PRINTER.workGlow, "gr-led-work", "0.18") + label(lx + 14, ledY + 8, "WORK") +
+    led(ledY + 22, PRINTER.done, PRINTER.doneGlow, "gr-led-done", "1") + label(lx + 14, ledY + 30, "DONE") +
     // 像素 FEED 按钮
-    `<rect x="${lx - 8}" y="78" width="90" height="24" fill="#14171c"/>` +
-    `<rect x="${lx - 6}" y="80" width="86" height="20" fill="#343a44"/>` +
-    `<rect x="${lx - 6}" y="80" width="86" height="3" fill="#4d5561" opacity=".8"/>` +
-    `<text x="${lx + 37}" y="94" text-anchor="middle" font-family="${FONT}" font-size="8" letter-spacing="2" fill="#b5bcc7">FEED</text>` +
+    `<rect x="${lx - 8}" y="78" width="90" height="24" fill="${PRINTER.btnOuter}"/>` +
+    `<rect x="${lx - 6}" y="80" width="86" height="20" fill="${PRINTER.btnInner}"/>` +
+    `<rect x="${lx - 6}" y="80" width="86" height="3" fill="${PRINTER.btnTop}" opacity=".8"/>` +
+    `<text x="${lx + 37}" y="94" text-anchor="middle" font-family="${FONT}" font-size="8" letter-spacing="2" fill="${PRINTER.btnText}">FEED</text>` +
     // 出纸口：深槽 + 下沿高光（底边即机身下沿，纸从后面滑出）
-    `<rect x="${slotX}" y="${slotY}" width="${slotW}" height="${slotH}" fill="#060709"/>` +
+    `<rect x="${slotX}" y="${slotY}" width="${slotW}" height="${slotH}" fill="${PRINTER.slot}"/>` +
     `<rect x="${slotX}" y="${slotY}" width="${slotW}" height="2" fill="#000"/>` +
-    `<rect x="${slotX}" y="${slotY + slotH}" width="${slotW}" height="2" fill="#4a505b" opacity=".75"/>` +
+    `<rect x="${slotX}" y="${slotY + slotH}" width="${slotW}" height="2" fill="${PRINTER.slotLip}" opacity=".75"/>` +
     // 机身底部装饰点阵
-    `<g fill="#14171c" opacity=".7">` +
+    `<g fill="${PRINTER.dot}" opacity=".8">` +
     Array.from({ length: 22 }, (_, i) => `<rect x="${bx + 10 + i * 8}" y="${mh - 8}" width="4" height="2"/>`).join("") +
     `</g>`;
 
