@@ -1,0 +1,60 @@
+name: Sign Updater
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to sign
+        required: true
+        default: v3.2.0
+
+permissions:
+  contents: write
+
+jobs:
+  sign-macos-updater:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download updater bundle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          mkdir -p updater
+          gh release download "$TAG" --pattern 'AgentDeck.app.tar.gz' --dir updater --clobber
+
+      - name: Sign updater bundle
+        env:
+          TAG: ${{ inputs.tag }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          version="${TAG#v}"
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" ]; then
+            npx --yes @tauri-apps/cli@2 signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" --app-version "$version" updater/AgentDeck.app.tar.gz
+          else
+            npx --yes @tauri-apps/cli@2 signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" --app-version "$version" updater/AgentDeck.app.tar.gz
+          fi
+
+      - name: Upload signature
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" updater/AgentDeck.app.tar.gz.sig --clobber
+
+      - name: Generate and upload latest.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          gh release download "$TAG" --dir updater --clobber
+          RELEASE_NOTES="$(gh release view "$TAG" --json body --jq .body)" node scripts/generate-updater-manifest.mjs --dir updater
+          gh release upload "$TAG" updater/latest.json --clobber
