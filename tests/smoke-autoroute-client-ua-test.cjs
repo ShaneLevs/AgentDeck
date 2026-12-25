@@ -147,6 +147,8 @@ const waitClient = async () => {
     ['GoodJob/v1.2.0', 'GoodJob'],
     // 已接入 Agent：折叠成统一展示名
     ['claude-cli/1.0.0 (external, cli)', 'Claude Code'],
+    ['pi', 'Pi Agent'],
+    ['pi/0.12.3', 'Pi Agent'],
     ['codex_cli_rs/0.50.0', 'Codex'],
     // 没有 UA：不展示来源
     ['', ''],

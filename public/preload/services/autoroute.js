@@ -83,6 +83,7 @@ const gatewayAuthorized = (req, config) => {
 // 供「最近请求」第二行排查「这条是谁发的」。只做前缀识别，认不出就保留 UA 首段。
 const CLIENT_UA_LABELS = [
   ["claude-cli", "Claude Code"],
+  ["pi", "Pi Agent"],
   ["codex_cli", "Codex"],
   ["codex-cli", "Codex"],
   ["opencode", "OpenCode"],
