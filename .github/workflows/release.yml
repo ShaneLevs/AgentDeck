@@ -1,11 +1,16 @@
 name: Release
 
 # 发布 GitHub Release 时自动构建 macOS dmg + Windows exe，并挂到该 Release 的 Assets。
-# 手动触发（workflow_dispatch）只构建并上传为 Actions artifact，不会碰任何 Release。
+# 手动触发（workflow_dispatch）：填写 tag 时重新构建并上传到该 Release；留空则只构建 Actions artifact。
 on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 要重新构建并上传的 Release tag（如 v3.2.0）；留空只产出 Actions artifact
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -17,8 +22,9 @@ concurrency:
 jobs:
   macos-dmg:
     name: macOS dmg
-    # macos-latest 是 arm64 runner，产物名形如 AgentDeck_<version>_aarch64.dmg
-    runs-on: macos-latest
+    # 使用 Intel runner 交叉编译 arm64，避开 macOS arm64 托管 runner 的排队瓶颈；
+    # 产物名仍为 AgentDeck_<version>_aarch64.dmg
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -29,18 +35,21 @@ jobs:
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
 
       - name: Verify release tag matches package version
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || github.event.inputs.tag != ''
         shell: bash
         run: |
           version=$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")
-          if [ "v$version" != "${{ github.event.release.tag_name }}" ]; then
-            echo "::error::Release tag ${{ github.event.release.tag_name }} does not match package.json version $version"
+          tag="${{ github.event.release.tag_name || github.event.inputs.tag }}"
+          if [ "v$version" != "$tag" ]; then
+            echo "::error::Release tag $tag does not match package.json version $version"
             exit 1
           fi
 
@@ -78,37 +87,37 @@ jobs:
         run: |
           if [ "$UPDATER_ENABLED" = "true" ]; then
             # app 目标才会生成 macOS 的 .app.tar.gz 更新包；只打 dmg 会被 bundler 跳过
-            npx tauri build --bundles app,dmg --config '{"bundle":{"createUpdaterArtifacts":true}}'
+            npx tauri build --target aarch64-apple-darwin --bundles app,dmg --config '{"bundle":{"createUpdaterArtifacts":true}}'
           else
-            npx tauri build --bundles dmg
+            npx tauri build --target aarch64-apple-darwin --bundles dmg
           fi
 
       - name: Upload dmg to release
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || github.event.inputs.tag != ''
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" src-tauri/target/release/bundle/dmg/*.dmg --clobber
+          TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
+        run: gh release upload "$TAG" src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg --clobber
 
       - name: Upload updater bundle to release
-        if: github.event_name == 'release' && steps.updater.outputs.enabled == 'true'
+        if: (github.event_name == 'release' || github.event.inputs.tag != '') && steps.updater.outputs.enabled == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
         run: |
           gh release upload "$TAG" \
-            src-tauri/target/release/bundle/macos/*.app.tar.gz \
-            src-tauri/target/release/bundle/macos/*.app.tar.gz.sig \
+            src-tauri/target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz \
+            src-tauri/target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz.sig \
             --clobber
 
       - name: Upload dmg artifact
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.tag == ''
         uses: actions/upload-artifact@v4
         with:
           name: agentdeck-macos-dmg
-          path: src-tauri/target/release/bundle/dmg/*.dmg
+          path: src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
           if-no-files-found: error
 
   windows-exe:
@@ -130,12 +139,13 @@ jobs:
           workspaces: src-tauri -> target
 
       - name: Verify release tag matches package version
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || github.event.inputs.tag != ''
         shell: bash
         run: |
           version=$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")
-          if [ "v$version" != "${{ github.event.release.tag_name }}" ]; then
-            echo "::error::Release tag ${{ github.event.release.tag_name }} does not match package.json version $version"
+          tag="${{ github.event.release.tag_name || github.event.inputs.tag }}"
+          if [ "v$version" != "$tag" ]; then
+            echo "::error::Release tag $tag does not match package.json version $version"
             exit 1
           fi
 
@@ -178,23 +188,23 @@ jobs:
           fi
 
       - name: Upload exe to release
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || github.event.inputs.tag != ''
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
         run: gh release upload "$TAG" src-tauri/target/release/bundle/nsis/*.exe --clobber
 
       - name: Upload updater signature to release
-        if: github.event_name == 'release' && steps.updater.outputs.enabled == 'true'
+        if: (github.event_name == 'release' || github.event.inputs.tag != '') && steps.updater.outputs.enabled == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
         run: gh release upload "$TAG" src-tauri/target/release/bundle/nsis/*.exe.sig --clobber
 
       - name: Upload exe artifact
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.tag == ''
         uses: actions/upload-artifact@v4
         with:
           name: agentdeck-windows-exe
@@ -206,7 +216,7 @@ jobs:
   updater-manifest:
     name: Updater manifest
     needs: [macos-dmg, windows-exe]
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' || github.event.inputs.tag != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -215,21 +225,21 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
         run: |
           mkdir -p updater
           gh release download "$TAG" --dir updater
 
       - name: Generate latest.json
         env:
-          RELEASE_NOTES: ${{ github.event.release.body }}
+          RELEASE_NOTES: ${{ github.event.release.body || github.event.inputs.tag }}
         run: node scripts/generate-updater-manifest.mjs --dir updater
 
       - name: Upload latest.json
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
         run: |
           if [ -f updater/latest.json ]; then
             gh release upload "$TAG" updater/latest.json --clobber
