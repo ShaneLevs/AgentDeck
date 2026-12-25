@@ -35,6 +35,10 @@ const MAIN_WINDOW: &str = "main";
 const GUIDE_WINDOW: &str = "guide";
 /// 托盘图标 id
 const TRAY_ID: &str = "agentdeck-tray";
+/// 托盘图标：水豚 + 头顶橘子，橘子颜色区分网关状态
+const TRAY_ICON_OFF: &[u8] = include_bytes!("../icons/tray.png");
+const TRAY_ICON_ON: &[u8] = include_bytes!("../icons/tray-on.png");
+const TRAY_ICON_ERROR: &[u8] = include_bytes!("../icons/tray-error.png");
 /// 托盘弹窗（WebView 面板，不是原生 NSMenu）
 const TRAY_POPUP: &str = "tray-popup";
 /// 独立小浮窗：由大浮窗的「缩小」打开，和托盘弹窗互不影响
@@ -2059,9 +2063,10 @@ fn restart_sidecar(app: &tauri::AppHandle) {
 }
 
 fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
-    // 菜单栏沿用原来的彩色主体图（透明底、不做模板染色）；
-    // 应用图标是白底圆角方块，不能拿来当菜单栏图标
-    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
+    // 菜单栏图标：水豚 + 头顶橘子（透明底、不做模板染色）；
+    // 应用图标是白底圆角方块，不能拿来当菜单栏图标。
+    // 橘子颜色随网关状态切换：关闭橙 / 开启绿 / 请求报错闪红。
+    let icon = tauri::image::Image::from_bytes(TRAY_ICON_OFF)?;
 
     // 不挂原生菜单：点击事件全部交给 handle_tray_event（左键弹自定义弹窗）
     TrayIconBuilder::with_id(TRAY_ID)
@@ -2075,6 +2080,84 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     );
 
     Ok(())
+}
+
+/// 切换托盘图标（水豚头顶橘子的颜色）
+fn set_tray_icon(app: &tauri::AppHandle, bytes: &'static [u8]) {
+    let Some(tray) = app.tray_by_id(TRAY_ID) else {
+        return;
+    };
+    match tauri::image::Image::from_bytes(bytes) {
+        Ok(icon) => {
+            if let Err(e) = tray.set_icon(Some(icon)) {
+                eprintln!("[agentdeck] 切换托盘图标失败: {e}");
+            }
+        }
+        Err(e) => eprintln!("[agentdeck] 托盘图标解码失败: {e}"),
+    }
+}
+
+/// 网关状态同步到托盘图标：运行中 = 绿橘子，未运行 = 橙橘子；
+/// 有请求报错时红橘子闪 700ms 再恢复。报错用 stats.requests 与 successes 的增量判断
+/// （autoroute 所有失败响应都走 finish/recordStats，都会计入 requests 但不算 success）。
+/// 网关重启的短暂停止做 2 次连续观察去抖，避免图标闪一下橙色。
+fn spawn_gateway_tray_sync(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let mut base: Option<(u64, u64)> = None;
+        let mut shown_running = false; // setup_tray 初始放的是关闭色
+        let mut stopped_streak: u32 = 0;
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+            let payload = sidecar_rpc(&app, "getAutoRouteStatus");
+            let Some(value) = payload.as_ref().and_then(|p| p.get("value")) else {
+                // sidecar 未就绪 / 重启中：丢基线，避免把统计归零误判成报错
+                base = None;
+                continue;
+            };
+            let running = value.get("running").and_then(|v| v.as_bool()).unwrap_or(false);
+            let requests = value.pointer("/stats/requests").and_then(|v| v.as_u64()).unwrap_or(0);
+            let successes = value.pointer("/stats/successes").and_then(|v| v.as_u64()).unwrap_or(0);
+
+            let mut had_error = false;
+            if let Some((base_req, base_suc)) = base {
+                if requests >= base_req {
+                    let new_req = requests - base_req;
+                    let new_suc = successes.saturating_sub(base_suc);
+                    had_error = new_req > new_suc;
+                }
+            }
+            base = Some((requests, successes));
+
+            let effective_running = if running {
+                stopped_streak = 0;
+                true
+            } else {
+                stopped_streak = stopped_streak.saturating_add(1);
+                // 已经是关闭色就立刻保持；从运行中掉下来要连续两次确认才切橙
+                if !shown_running {
+                    false
+                } else {
+                    stopped_streak < 2
+                }
+            };
+
+            if had_error {
+                set_tray_icon(&app, TRAY_ICON_ERROR);
+                std::thread::sleep(Duration::from_millis(700));
+                set_tray_icon(
+                    &app,
+                    if effective_running { TRAY_ICON_ON } else { TRAY_ICON_OFF },
+                );
+                shown_running = effective_running;
+            } else if effective_running != shown_running {
+                set_tray_icon(
+                    &app,
+                    if effective_running { TRAY_ICON_ON } else { TRAY_ICON_OFF },
+                );
+                shown_running = effective_running;
+            }
+        }
+    });
 }
 
 /// 后台健康监控 + 系统外观跟随：连续 3 次探活失败就尝试重启一次 sidecar
@@ -2245,6 +2328,7 @@ fn main() {
                         eprintln!("[agentdeck] 小浮窗创建失败: {e}");
                     }
                     spawn_watchdog(handle.clone());
+                    spawn_gateway_tray_sync(handle.clone());
                 }
                 Err(e) => {
                     log_startup_failure(&format!("sidecar 启动失败: {e}"));
