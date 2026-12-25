@@ -160,7 +160,7 @@
       "receiptModelsSelected": "已选 {selected}/{total}",
       "receiptSelectAll": "全选",
       "receiptSelectNone": "全不选",
-      "receiptPriceHint": "单价单位：USD / 百万 tokens；缓存价留空按输入价计算，修改后自动保存",
+      "receiptPriceHint": "单价单位：{currency} / 百万 tokens；缓存价留空按输入价计算，修改后自动保存",
       "receiptPriceSameInput": "同输入",
       "receiptPriceReset": "恢复默认价格",
       "receiptNoneSelected": "未选择任何模型",
@@ -187,9 +187,6 @@
       "receiptNone": "期间无消费",
       "receiptTotal": "合计 TOKEN",
       "receiptApiAt": "API 折算",
-      "receiptNote": "金额为估算值，订阅用户并非实付",
-      "receiptNoteCny": "金额为估算值，按 1 USD = {rate} CNY 折算，订阅用户并非实付",
-      "receiptNoteUnpriced": "标「—」的模型不在价目表中，未计入金额",
       "receiptUnpriced": "—",
       "receiptThanks": "感谢使用 AgentDeck · THANK YOU",
       "statsDetailTitle": "网关统计数据",
@@ -283,7 +280,9 @@
       "takeoverSyncFailedCount": "{count} 个失败",
       "takeoverAutoRetryPending": "自动重试中",
       "takeoverExpand": "展开已接管的 Agent",
-      "takeoverCollapse": "收起已接管的 Agent"
+      "takeoverCollapse": "收起已接管的 Agent",
+      "receiptGroupByAgent": "按照 Agent 来源分类",
+      "receiptUnknownAgent": "未知 Agent"
     },
     "mcp": {
       "addedToast": "服务器 {name} 已添加（默认开启并写入本地）",

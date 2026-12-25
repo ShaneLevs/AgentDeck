@@ -160,7 +160,7 @@
       "receiptModelsSelected": "{selected}/{total} selected",
       "receiptSelectAll": "Select all",
       "receiptSelectNone": "Clear",
-      "receiptPriceHint": "Prices in USD per 1M tokens; blank cache prices use the input price. Changes are saved automatically.",
+      "receiptPriceHint": "Prices in {currency} per 1M tokens; blank cache prices use the input price. Changes are saved automatically.",
       "receiptPriceSameInput": "= input",
       "receiptPriceReset": "Reset to catalog price",
       "receiptNoneSelected": "No models selected",
@@ -187,9 +187,6 @@
       "receiptNone": "No usage",
       "receiptTotal": "TOTAL TOKENS",
       "receiptApiAt": "At API rates",
-      "receiptNote": "Amounts are estimates; not what a subscription actually costs",
-      "receiptNoteCny": "Amounts are estimates, converted at 1 USD = {rate} CNY; not what a subscription actually costs",
-      "receiptNoteUnpriced": "Models marked — are not in the price catalog and are excluded from the total",
       "receiptUnpriced": "—",
       "receiptThanks": "THANK YOU FOR USING AGENTDECK",
       "statsDetailTitle": "Gateway statistics",
@@ -283,7 +280,9 @@
       "takeoverSyncFailedCount": "{count} failed",
       "takeoverAutoRetryPending": "Automatic retry pending",
       "takeoverExpand": "Expand managed agents",
-      "takeoverCollapse": "Collapse managed agents"
+      "takeoverCollapse": "Collapse managed agents",
+      "receiptGroupByAgent": "Group by Agent / source",
+      "receiptUnknownAgent": "Unknown Agent"
     },
     "mcp": {
       "addedToast": "Server {name} added (enabled by default and written locally)",

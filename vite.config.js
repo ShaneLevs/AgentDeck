@@ -381,9 +381,33 @@ const sharedCjsPlugin = () => {
   }
 }
 
+
+// Agent 图标原样打包给小票 SVG 导出用：public/ 里的 icon-*.svg 不能直接被 ESM 导入，
+// 这里按虚拟模块把原始 SVG 文本交给渲染层，导出时内联进小票（不依赖外链 / file://）。
+const agentIconsRawPlugin = () => ({
+  name: 'agent-icons-raw',
+  resolveId(id) {
+    if (id === 'virtual:agent-icons') return '\0virtual:agent-icons'
+    return null
+  },
+  load(id) {
+    if (id !== '\0virtual:agent-icons') return null
+    const dir = path.resolve(__dirname, 'public')
+    const icons = {}
+    for (const name of fs.readdirSync(dir)) {
+      if (!/^icon-[a-z0-9]+\.svg$/.test(name)) continue
+      const file = path.join(dir, name)
+      this.addWatchFile(file)
+      icons[`/${name}`] = fs.readFileSync(file, 'utf8')
+    }
+    return `export default ${JSON.stringify(icons)};`
+  },
+})
+
 export default defineConfig({
   plugins: [
     sharedCjsPlugin(),
+    agentIconsRawPlugin(),
     disableTDesignIconCdnPlugin,
     vue(),
     bundlePreloadPlugin(),

@@ -26,5 +26,6 @@ const quickFetcher = () => window.services.readCommonUsageAsync();
     :empty-description="t('usage.emptyDescription')"
     :empty-hint="t('usage.commonEmptyHint')"
     show-chart
+    show-receipt
   />
 </template>

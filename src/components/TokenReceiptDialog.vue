@@ -1,28 +1,39 @@
 <script setup>
-// 网关 Token 小票：
+// Token 小票组件（通用统计 / 网关统计共用）：
 // 1. 点击「导出小票」先弹紧凑设置窗：日期区间（快捷今日 / 近 7 天 / 近 30 天 / 本月 / 全部 + 自定义区间）、
-//    金额单位（USD / CNY）、模型筛选与每个模型的单价（可手动填写/修改，USD / 百万 tokens）。
+//    金额单位（默认人民币 CNY，可切美元 USD）、小票副标题、是否按 Agent / 来源分类、模型筛选与单价。
 // 2. 点「生成小票」后关闭设置窗，在窗口顶层全屏展示出票动效：背景高斯模糊透明、
 //    顶部打印机固定、纸面从出纸口向下逐行揭开；动画结束后上下滚动只滚动小票纸面。
 // 3. 右下角固定导出 PNG / SVG 与关闭按钮。
-// 数据来自网关按天聚合的 history（经 getAutoRouteStatsDetail 读取）；金额按本地 models.dev
+// 数据由父组件经 dataProvider 提供（已归一的逐日 groups/models 结构），金额按本地 models.dev
 // 模型目录（含映射别名反查）或手动覆盖价的 API 标价估算；人民币按 Frankfurter 公开汇率接口折算。
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { Dialog, Button, Input, Checkbox, CheckboxGroup, DateRangePicker, RadioGroup, RadioButton, MessagePlugin } from "tdesign-vue-next";
 import { DownloadIcon, ReplayIcon, CloseIcon } from "tdesign-icons-vue-next";
-import { findModelPreset } from "../../../utils/modelPresets";
-import { loadModelCatalog } from "../../../utils/modelCatalogState";
+import { findModelPreset } from "../utils/modelPresets";
+import { loadModelCatalog } from "../utils/modelCatalogState";
 import {
   buildReceiptPaperSvg,
   buildReceiptMachineSvg,
   RECEIPT_TOP_PRINTER,
-} from "./gatewayReceiptSvg";
+} from "../utils/receiptSvg";
+import { agentLabel } from "../composables/agentMeta";
+import {
+  resolveAgentId,
+  agentSvgIcon,
+  modelBrandIcon,
+  clearReceiptIconCache,
+} from "../utils/receiptIcons";
 
 const { t, locale } = useI18n();
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
+  // 返回 { since, days }（逐日 groups/models 归一结构）的同步或异步函数
+  dataProvider: { type: Function, required: true },
+  // source = 网关来源（Claude Code / OpenCode ...）；agent = 通用统计的 Agent id
+  groupKind: { type: String, default: "source" },
 });
 const emit = defineEmits(["update:visible"]);
 const dialogVisible = computed({
@@ -63,24 +74,26 @@ const configCache = ref({});
 const providersCache = ref([]);
 const scrollRef = ref(null);
 
-const loadDetail = () => {
+let loadSeq = 0;
+const loadDetail = async () => {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
-    const res =
-      window.services && typeof window.services.getAutoRouteStatsDetail === "function"
-        ? window.services.getAutoRouteStatsDetail()
-        : { since: "", days: {} };
+    clearReceiptIconCache();
+    const res = props.dataProvider ? await props.dataProvider() : null;
+    if (seq !== loadSeq) return;
     detail.value = {
       since: (res && res.since) || "",
       days: res && res.days && typeof res.days === "object" ? res.days : {},
     };
     loadError.value = "";
   } catch (e) {
+    if (seq !== loadSeq) return;
     loadError.value = t("commonApp.autoRoute.receiptLoadFailed", { message: (e && e.message) || String(e) });
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
-  nowTick.value = Date.now();
+  if (seq === loadSeq) nowTick.value = Date.now();
 };
 
 const loadPriceContext = () => {
@@ -150,16 +163,16 @@ const rangeKeys = computed(() => {
 });
 
 // ==================== 金额单位与汇率（Frankfurter 公开免费接口，无需密钥，支持 CORS） ====================
-const CURRENCY_KEY = "agentdeck_receipt_currency";
+const CURRENCY_KEY = "agentdeck_receipt_currency_v2";
 const RATE_KEY = "agentdeck_receipt_usd_cny_rate";
 const RATE_TTL_MS = 12 * 3600 * 1000;
 const RATE_ENDPOINT = "https://api.frankfurter.dev/v1/latest?base=USD&symbols=CNY";
 
 const readStoredCurrency = () => {
   try {
-    return window.localStorage.getItem(CURRENCY_KEY) === "CNY" ? "CNY" : "USD";
+    return window.localStorage.getItem(CURRENCY_KEY) === "USD" ? "USD" : "CNY";
   } catch (e) {
-    return "USD";
+    return "CNY";
   }
 };
 const readStoredRate = () => {
@@ -415,13 +428,41 @@ const persistPriceOverrides = (next) => {
   }
 };
 
+// 单价目录与本地覆盖价都按 USD 存；界面按当前金额单位显示，人民币按参考汇率即时换算。
+const priceRate = computed(() => {
+  if (currency.value !== "CNY") return 1;
+  const rate = Number(cachedRate.value && cachedRate.value.rate) || 0;
+  return rate > 0 ? rate : 0;
+});
+const priceInputsDisabled = computed(() => currency.value === "CNY" && !(priceRate.value > 0));
+const formatUsdPrice = (value) => String(Number((Number(value) || 0).toFixed(6)));
+const displayPriceText = (usdText) => {
+  const text = usdText == null ? "" : String(usdText).trim();
+  if (!text) return "";
+  const value = Number(text);
+  if (!Number.isFinite(value)) return currency.value === "CNY" ? "" : text;
+  if (currency.value !== "CNY") return text;
+  const rate = priceRate.value;
+  if (!(rate > 0)) return "";
+  return String(Number((value * rate).toFixed(4)));
+};
+
 const setPriceField = (uiKey, field, raw) => {
   const text = raw == null ? "" : String(raw).trim();
   if (text && parsePriceValue(text) == null) return;
   const next = { ...priceOverrides.value };
   const current = { ...(next[uiKey] || {}) };
-  if (!text) delete current[field];
-  else current[field] = text;
+  if (!text) {
+    delete current[field];
+  } else {
+    let usdValue = parsePriceValue(text);
+    if (currency.value === "CNY") {
+      const rate = priceRate.value;
+      if (!(rate > 0)) return;
+      usdValue /= rate;
+    }
+    current[field] = formatUsdPrice(usdValue);
+  }
   if (Object.keys(current).length === 0) delete next[uiKey];
   else next[uiKey] = current;
   persistPriceOverrides(next);
@@ -462,53 +503,23 @@ const effectiveCostFor = (uiKey, catalogPricing) => {
   };
 };
 
-const rawModels = computed(() => {
-  const buckets = new Map();
-  const addTo = (key, src) => {
-    if (!src) return;
-    let b = buckets.get(key);
-    if (!b) {
-      b = { requests: 0, promptTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0 };
-      buckets.set(key, b);
-    }
-    b.requests += num(src.requests);
-    b.promptTokens += num(src.promptTokens);
-    b.cachedTokens += num(src.cachedTokens);
-    b.cacheWriteTokens += num(src.cacheWriteTokens);
-    b.outputTokens += num(src.outputTokens);
-  };
-
-  for (const [, day] of rangeDays.value) {
-    const req = num(day.requests);
-    let bReq = 0;
-    let bPrompt = 0;
-    let bCached = 0;
-    let bCacheWrite = 0;
-    let bOutput = 0;
-    for (const source of Object.values(day.sources || {})) {
-      if (!source) continue;
-      for (const [modelKey, modelStat] of Object.entries(source.models || {})) {
-        if (!modelStat) continue;
-        addTo(modelKey || "", modelStat);
-        bReq += num(modelStat.requests);
-        bPrompt += num(modelStat.promptTokens);
-        bCached += num(modelStat.cachedTokens);
-        bCacheWrite += num(modelStat.cacheWriteTokens);
-        bOutput += num(modelStat.outputTokens);
-      }
-    }
-    // 早期版本只存了每日总量、没有来源/模型明细：差额归到「未知模型」，避免丢数
-    if (req > bReq) {
-      addTo("", {
-        requests: req - bReq,
-        promptTokens: Math.max(0, num(day.promptTokens) - bPrompt),
-        cachedTokens: Math.max(0, num(day.cachedTokens) - bCached),
-        cacheWriteTokens: Math.max(0, num(day.cacheWriteTokens) - bCacheWrite),
-        outputTokens: Math.max(0, num(day.outputTokens) - bOutput),
-      });
-    }
+const addBucketStat = (buckets, key, src) => {
+  if (!src) return;
+  const rawKey = String(key == null ? "" : key);
+  let b = buckets.get(rawKey);
+  if (!b) {
+    b = { requests: 0, promptTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0 };
+    buckets.set(rawKey, b);
   }
+  b.requests += num(src.requests);
+  b.promptTokens += num(src.promptTokens);
+  b.cachedTokens += num(src.cachedTokens);
+  b.cacheWriteTokens += num(src.cacheWriteTokens);
+  b.outputTokens += num(src.outputTokens);
+};
 
+// 把一个 modelKey -> stat 的桶列表解析为带统一价格、token 拆分与排序的模型行
+const buildRawModelList = (buckets) => {
   const unknownLabel = t("commonApp.autoRoute.statsUnknownModel");
   const models = [];
   for (const [rawKey, b] of buckets.entries()) {
@@ -522,7 +533,7 @@ const rawModels = computed(() => {
     models.push({
       uiKey: rawKey || "__unknown_model__",
       modelKey: rawKey,
-      // 模型名只认网关统计里的原始键：映射模式是用户设置的 alias，直连模式是模型 ID；
+      // 模型名只认统计里的原始键：映射模式是用户设置的 alias，直连模式是模型 ID；
       // 不再用 models.dev 预设名覆盖（否则用户设置的「Deepseek - Flash」会被改成带 V4.1 的预设名）
       label: !rawKey ? unknownLabel : rawKey,
       requests: b.requests,
@@ -536,6 +547,74 @@ const rawModels = computed(() => {
   }
   models.sort((a, b) => b.tokens - a.tokens || b.requests - a.requests || a.label.localeCompare(b.label));
   return models;
+};
+
+const rawModels = computed(() => {
+  const buckets = new Map();
+  for (const [, day] of rangeDays.value) {
+    for (const group of Object.values(day.groups || {})) {
+      if (!group) continue;
+      for (const [modelKey, modelStat] of Object.entries(group.models || {})) {
+        if (!modelStat) continue;
+        addBucketStat(buckets, modelKey, modelStat);
+      }
+    }
+  }
+  return buildRawModelList(buckets);
+});
+
+// 按 Agent / 来源分组的原始聚合（只包含当前日期区间内的模型）
+const groupAgentId = (key) => resolveAgentId(props.groupKind, key);
+const groupLabel = (key) => {
+  const raw = String(key == null ? "" : key);
+  if (!raw) {
+    return props.groupKind === "agent"
+      ? t("commonApp.autoRoute.receiptUnknownAgent")
+      : t("commonApp.autoRoute.statsUnknownSource");
+  }
+  return props.groupKind === "agent" ? agentLabel(raw) : raw;
+};
+const groupIcon = (key) => {
+  const agentId = groupAgentId(key);
+  return agentId ? agentSvgIcon(agentId) : null;
+};
+
+const groupedRaw = computed(() => {
+  const groups = new Map();
+  for (const [, day] of rangeDays.value) {
+    for (const [groupKey, group] of Object.entries(day.groups || {})) {
+      if (!group) continue;
+      const key = String(groupKey == null ? "" : groupKey);
+      let bucket = groups.get(key);
+      if (!bucket) {
+        bucket = { key, requests: 0, buckets: new Map() };
+        groups.set(key, bucket);
+      }
+      for (const [modelKey, modelStat] of Object.entries(group.models || {})) {
+        if (!modelStat) continue;
+        addBucketStat(bucket.buckets, modelKey, modelStat);
+        bucket.requests += num(modelStat.requests);
+      }
+    }
+  }
+  const rows = [];
+  for (const g of groups.values()) {
+    const models = buildRawModelList(g.buckets);
+    if (!models.length) continue;
+    rows.push({
+      key: g.key,
+      label: groupLabel(g.key),
+      icon: groupIcon(g.key),
+      requests: g.requests,
+      models,
+    });
+  }
+  rows.sort((a, b) => {
+    const tokensA = a.models.reduce((sum, m) => sum + m.tokens, 0);
+    const tokensB = b.models.reduce((sum, m) => sum + m.tokens, 0);
+    return tokensB - tokensA || a.label.localeCompare(b.label);
+  });
+  return rows;
 });
 
 const modelRows = computed(() =>
@@ -544,9 +623,10 @@ const modelRows = computed(() =>
     const effectiveCost = effectiveCostFor(m.uiKey, m.catalogPricing);
     const price = {};
     for (const field of PRICE_FIELD_KEYS) {
-      if (ov && Object.prototype.hasOwnProperty.call(ov, field)) price[field] = ov[field];
-      else if (m.catalogPricing && m.catalogPricing[field] != null) price[field] = String(m.catalogPricing[field]);
-      else price[field] = "";
+      let usdText = "";
+      if (ov && Object.prototype.hasOwnProperty.call(ov, field)) usdText = ov[field];
+      else if (m.catalogPricing && m.catalogPricing[field] != null) usdText = String(m.catalogPricing[field]);
+      price[field] = displayPriceText(usdText);
     }
     return { ...m, price, priced: !!effectiveCost, effectiveCost, overridden: !!ov };
   }),
@@ -583,6 +663,76 @@ const selectNoModels = () => {
   selectedModelKeys.value = [];
 };
 
+const costOfStats = (stat, cost) => {
+  if (!cost) return { costRows: null, totalCost: 0 };
+  const costRows = {
+    input: (stat.input * cost.input) / 1e6,
+    output: (stat.output * cost.output) / 1e6,
+    cacheRead: (stat.cacheRead * cost.cacheRead) / 1e6,
+    cacheWrite: (stat.cacheWrite * cost.cacheWrite) / 1e6,
+  };
+  return {
+    costRows,
+    totalCost: costRows.input + costRows.output + costRows.cacheRead + costRows.cacheWrite,
+  };
+};
+
+// 勾选「按 Agent 来源分类」后每个来源/Agent 下的模型消耗
+const groupedReceipt = computed(() => {
+  const selected = selectedKeySet.value;
+  const groups = [];
+  for (const g of groupedRaw.value) {
+    const models = [];
+    let totalTokens = 0;
+    let totalCost = 0;
+    let pricedCount = 0;
+    for (const raw of g.models) {
+      if (!selected.has(raw.uiKey)) continue;
+      const cost = effectiveCostFor(raw.uiKey, raw.catalogPricing);
+      const { costRows, totalCost: modelCost } = costOfStats(raw, cost);
+      models.push({
+        key: raw.uiKey,
+        modelKey: raw.modelKey,
+        label: raw.label,
+        icon: modelBrandIcon(raw.modelKey),
+        requests: raw.requests,
+        tokens: raw.tokens,
+        priced: !!cost,
+        costRows,
+        totalCost: modelCost,
+      });
+      totalTokens += raw.tokens;
+      if (cost) {
+        pricedCount += 1;
+        totalCost += modelCost;
+      }
+    }
+    if (!models.length) continue;
+    models.sort((a, b) => {
+      if (a.priced && b.priced) return b.totalCost - a.totalCost || b.tokens - a.tokens || a.label.localeCompare(b.label);
+      if (a.priced !== b.priced) return a.priced ? -1 : 1;
+      return b.tokens - a.tokens || a.label.localeCompare(b.label);
+    });
+    groups.push({
+      key: g.key,
+      label: g.label,
+      icon: g.icon,
+      requests: g.requests,
+      models,
+      totalTokens,
+      totalCost,
+      pricedAny: pricedCount > 0,
+      hasUnpriced: pricedCount < models.length,
+    });
+  }
+  groups.sort((a, b) => {
+    if (a.pricedAny && b.pricedAny) return b.totalCost - a.totalCost || b.totalTokens - a.totalTokens;
+    if (a.pricedAny !== b.pricedAny) return a.pricedAny ? -1 : 1;
+    return b.totalTokens - a.totalTokens || a.label.localeCompare(b.label);
+  });
+  return groups;
+});
+
 const receiptData = computed(() => {
   const selected = selectedKeySet.value;
   const models = [];
@@ -590,28 +740,19 @@ const receiptData = computed(() => {
   for (const m of modelRows.value) {
     if (!selected.has(m.uiKey)) continue;
     totalRequests += m.requests;
-    const cost = m.effectiveCost;
-    let costRows = null;
-    let totalCost = 0;
-    if (cost) {
-      costRows = {
-        input: (m.input * cost.input) / 1e6,
-        output: (m.output * cost.output) / 1e6,
-        cacheRead: (m.cacheRead * cost.cacheRead) / 1e6,
-        cacheWrite: (m.cacheWrite * cost.cacheWrite) / 1e6,
-      };
-      totalCost = costRows.input + costRows.output + costRows.cacheRead + costRows.cacheWrite;
-    }
+    const { costRows, totalCost } = costOfStats(m, m.effectiveCost);
     models.push({
       key: m.uiKey,
+      modelKey: m.modelKey,
       label: m.label,
+      icon: modelBrandIcon(m.modelKey),
       requests: m.requests,
       input: m.input,
       output: m.output,
       cacheRead: m.cacheRead,
       cacheWrite: m.cacheWrite,
       tokens: m.tokens,
-      priced: !!cost,
+      priced: !!m.effectiveCost,
       costRows,
       totalCost,
     });
@@ -626,6 +767,7 @@ const receiptData = computed(() => {
   const totalCost = pricedModels.reduce((s, m) => s + m.totalCost, 0);
   return {
     models,
+    groups: groupedReceipt.value,
     totalTokens,
     totalCost,
     pricedAny: pricedModels.length > 0,
@@ -636,6 +778,8 @@ const receiptData = computed(() => {
     noneSelected: rawModels.value.length > 0 && models.length === 0,
   };
 });
+
+const groupByAgent = ref(false);
 
 const priceFields = computed(() => [
   { key: "input", label: t("commonApp.autoRoute.logInput"), placeholder: "—" },
@@ -667,34 +811,27 @@ const fmtClock = (ts) => {
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 };
 
-const receiptLabels = computed(() => {
-  const isCny = currency.value === "CNY";
-  return {
-    subtitle: subtitleDisplay.value,
-    no: t("commonApp.autoRoute.receiptNo"),
-    printed: t("commonApp.autoRoute.receiptPrinted"),
-    item: t("commonApp.autoRoute.receiptItem"),
-    tokens: t("commonApp.autoRoute.receiptTokens"),
-    amount: t("commonApp.autoRoute.receiptAmount", { currency: currency.value }),
-    subtotal: t("commonApp.autoRoute.receiptSubtotal"),
-    none: receiptData.value.noneSelected
-      ? t("commonApp.autoRoute.receiptNoneSelected")
-      : t("commonApp.autoRoute.receiptNone"),
-    total: t("commonApp.autoRoute.receiptTotal"),
-    apiAt: t("commonApp.autoRoute.receiptApiAt"),
-    note: isCny
-      ? t("commonApp.autoRoute.receiptNoteCny", { rate: rateText.value || "—" })
-      : t("commonApp.autoRoute.receiptNote"),
-    noteUnpriced: t("commonApp.autoRoute.receiptNoteUnpriced"),
-    unpriced: t("commonApp.autoRoute.receiptUnpriced"),
-    thanks: t("commonApp.autoRoute.receiptThanks"),
-  };
-});
+const receiptLabels = computed(() => ({
+  subtitle: subtitleDisplay.value,
+  no: t("commonApp.autoRoute.receiptNo"),
+  printed: t("commonApp.autoRoute.receiptPrinted"),
+  item: t("commonApp.autoRoute.receiptItem"),
+  tokens: t("commonApp.autoRoute.receiptTokens"),
+  amount: t("commonApp.autoRoute.receiptAmount", { currency: currency.value }),
+  subtotal: t("commonApp.autoRoute.receiptSubtotal"),
+  none: receiptData.value.noneSelected
+    ? t("commonApp.autoRoute.receiptNoneSelected")
+    : t("commonApp.autoRoute.receiptNone"),
+  total: t("commonApp.autoRoute.receiptTotal"),
+  apiAt: t("commonApp.autoRoute.receiptApiAt"),
+  unpriced: t("commonApp.autoRoute.receiptUnpriced"),
+  thanks: t("commonApp.autoRoute.receiptThanks"),
+}));
 
 const receiptModel = computed(() => {
   const labels = receiptLabels.value;
   const data = receiptData.value;
-  const sections = data.models.map((m) => {
+  const modelSections = data.models.map((m) => {
     const rows = [];
     const pushRow = (labelKey, tokens, amount) => {
       if (!tokens) return;
@@ -719,7 +856,8 @@ const receiptModel = computed(() => {
     }
     return {
       label: m.label,
-      metaText: t("commonApp.autoRoute.receiptTimes", { count: fmtInt(m.requests) }),
+      icon: m.icon,
+      metaText: m.requests > 0 ? t("commonApp.autoRoute.receiptTimes", { count: fmtInt(m.requests) }) : "",
       rows,
       subtotalTokensText: fmtInt(m.tokens),
       subtotalAmountText: m.priced ? fmtMoney(m.totalCost) : labels.unpriced,
@@ -727,6 +865,23 @@ const receiptModel = computed(() => {
     };
   });
 
+  const groupSections = data.groups.map((g) => ({
+    label: g.label,
+    icon: g.icon,
+    metaText: g.requests > 0 ? t("commonApp.autoRoute.receiptTimes", { count: fmtInt(g.requests) }) : "",
+    rows: g.models.map((m) => ({
+      label: m.label,
+      icon: m.icon,
+      tokensText: fmtInt(m.tokens),
+      amountText: m.priced ? fmtMoney(m.totalCost) : labels.unpriced,
+      amountDim: !m.priced,
+    })),
+    subtotalTokensText: fmtInt(g.totalTokens),
+    subtotalAmountText: g.pricedAny ? fmtMoney(g.totalCost) : labels.unpriced,
+    subtotalUnpriced: !g.pricedAny,
+  }));
+
+  const sections = groupByAgent.value ? groupSections : modelSections;
   const keys = rangeKeys.value || [todayKey(), todayKey()];
   const weekdayOf = (key) => {
     try {
@@ -909,7 +1064,7 @@ const generateReceipt = async () => {
   if (generating.value) return;
   generating.value = true;
   try {
-    loadDetail();
+    await loadDetail();
     loadPriceContext();
     try {
       loadModelCatalog();
@@ -1072,6 +1227,12 @@ const sinceHint = computed(() => detail.value.since || "");
         <span class="ar-receipt-subtitle-count">{{ subtitleCount }}/{{ SUBTITLE_MAX_CHARS }}</span>
       </div>
 
+      <div class="ar-receipt-inline-row">
+        <Checkbox v-model="groupByAgent" class="ar-receipt-group-check">
+          {{ t("commonApp.autoRoute.receiptGroupByAgent") }}
+        </Checkbox>
+      </div>
+
       <div class="ar-receipt-models">
         <div class="ar-receipt-models-head">
           <span class="ar-receipt-field-label">{{ t("commonApp.autoRoute.receiptModelsLabel") }}</span>
@@ -1107,6 +1268,7 @@ const sinceHint = computed(() => detail.value.since || "");
               :model-value="m.price[field.key]"
               :placeholder="field.placeholder"
               :aria-label="`${m.label} ${field.label}`"
+              :disabled="priceInputsDisabled"
               class="ar-receipt-price-input"
               @update:model-value="(val) => setPriceField(m.uiKey, field.key, val)"
             />
@@ -1123,7 +1285,9 @@ const sinceHint = computed(() => detail.value.since || "");
             <span v-else></span>
           </div>
         </CheckboxGroup>
-        <div v-if="rawModels.length" class="ar-receipt-price-note">{{ t("commonApp.autoRoute.receiptPriceHint") }}</div>
+        <div v-if="rawModels.length" class="ar-receipt-price-note">
+          {{ t("commonApp.autoRoute.receiptPriceHint", { currency: currency }) }}
+        </div>
       </div>
 
       <div v-if="loadError" class="ar-receipt-error">{{ loadError }}</div>
@@ -1257,6 +1421,9 @@ const sinceHint = computed(() => detail.value.since || "");
   font-size: 12px;
   color: var(--td-text-color-placeholder);
   font-variant-numeric: tabular-nums;
+}
+.ar-receipt-group-check {
+  margin: 0;
 }
 .ar-receipt-models {
   display: flex;

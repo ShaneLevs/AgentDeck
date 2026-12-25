@@ -14,7 +14,8 @@ import ModelCascader from "../../components/ModelCascader.vue";
 import BrandMark from "../../components/BrandMark.vue";
 import AgentIcon from "../../components/AgentIcon.vue";
 import AutoRouteStatsDialog from "./components/AutoRouteStatsDialog.vue";
-import AutoRouteReceiptDialog from "./components/AutoRouteReceiptDialog.vue";
+import TokenReceiptDialog from "../../components/TokenReceiptDialog.vue";
+import { buildGatewayReceiptData } from "../../utils/receiptData";
 import SpecularButton from "../../components/SpecularButton.vue";
 import "./styles/AutoRouteView.css";
 
@@ -974,6 +975,13 @@ const statsScope = ref("today");
 const statsScopeTouched = ref(false);
 const statsDialog = ref(false);
 const receiptDialog = ref(false);
+const receiptDataProvider = () => {
+  const res =
+    window.services && typeof window.services.getAutoRouteStatsDetail === "function"
+      ? window.services.getAutoRouteStatsDetail()
+      : { since: "", days: {} };
+  return buildGatewayReceiptData(res);
+};
 const onStatsScopeChange = () => {
   statsScopeTouched.value = true;
 };
@@ -1529,6 +1537,10 @@ onUnmounted(() => {
     </Dialog>
 
     <AutoRouteStatsDialog v-model:visible="statsDialog" />
-    <AutoRouteReceiptDialog v-model:visible="receiptDialog" />
+    <TokenReceiptDialog
+      v-model:visible="receiptDialog"
+      :data-provider="receiptDataProvider"
+      group-kind="source"
+    />
   </div>
 </template>

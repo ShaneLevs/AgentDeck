@@ -8,11 +8,13 @@ import { useI18n } from "vue-i18n";
 import { Card, Statistic, Empty, Button, DateRangePicker, Space, Tooltip, RadioGroup, RadioButton, MessagePlugin } from "tdesign-vue-next";
 import {
   RefreshIcon, ArrowDownIcon, ArrowUpIcon, SumIcon,
-  ChevronUpIcon, ChevronDownIcon,
+  ChevronUpIcon, ChevronDownIcon, PrintIcon,
 } from "tdesign-icons-vue-next";
 import ContributionGrid from "./ContributionGrid.vue";
 import UsageTokenChart from "./UsageTokenChart.vue";
 import BrandMark from "../../components/BrandMark.vue";
+import TokenReceiptDialog from "../../components/TokenReceiptDialog.vue";
+import { buildCommonReceiptData } from "../../utils/receiptData";
 import { modelBrandFromName } from "../../utils/modelBrands";
 import { usePageRefresh } from "../../composables/usePageRefresh";
 import { useUnitFormat } from "../../composables/useUnitFormat";
@@ -41,11 +43,15 @@ const props = defineProps({
   // Token 柱状图（仅通用统计页启用）：true 时在热力图下方展示可切换「模型 / Agent」维度的柱状图。
   // 数据完全来自 contributions 已有的 models / agentModels，不额外采集。
   showChart: { type: Boolean, default: false },
+  // 导出小票（仅通用统计页启用）：数据来自当前页面的通用统计 contributions
+  showReceipt: { type: Boolean, default: false },
 });
 
 const loading = ref(false);
 const showAllModels = ref(false);
 const dateRange = ref([]);
+const receiptDialog = ref(false);
+const receiptDataProvider = () => buildCommonReceiptData(usageData.value);
 // 首次进入先挂轻量骨架，下一帧再构建热力图 / 图表并启动读取。
 const contentReady = ref(false);
 // 柱状图拆分维度：按模型 / 按 Agent
@@ -291,6 +297,15 @@ defineExpose({ loadData });
     <div class="usage-header">
       <span class="usage-tip">{{ tip || t('usage.defaultTip') }}</span>
       <div class="usage-actions">
+        <Button
+          v-if="showReceipt"
+          size="small"
+          variant="outline"
+          @click="receiptDialog = true"
+        >
+          <template #icon><PrintIcon /></template>
+          {{ t('commonApp.autoRoute.exportReceipt') }}
+        </Button>
         <DateRangePicker
           v-model="dateRange"
           mode="date"
@@ -407,5 +422,12 @@ defineExpose({ loadData });
         </div>
       </div>
     </Card>
+
+    <TokenReceiptDialog
+      v-if="showReceipt"
+      v-model:visible="receiptDialog"
+      :data-provider="receiptDataProvider"
+      group-kind="agent"
+    />
   </div>
 </template>

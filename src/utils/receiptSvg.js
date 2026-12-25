@@ -206,6 +206,36 @@ const wrapText = (str, maxUnits) => {
   return lines;
 };
 
+// 内联图标：Agent 图标保留原色（原始 SVG 内联），模型品牌图标按小票墨色单色绘制。
+// 同一张纸上多次出现同一图标时给 id 加前缀，避免 defs / gradient 冲突。
+const scopeSvgIds = (body, prefix) => {
+  if (!/\sid\s*=/.test(body)) return body;
+  const ids = [...body.matchAll(/\sid\s*=\s*["']([^"']+)["']/g)].map((m) => m[1]);
+  let out = body;
+  for (const rawId of ids) {
+    const id = rawId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out
+      .replace(new RegExp(`id\\s*=\\s*["']${id}["']`, "g"), `id="${prefix}${rawId}"`)
+      .replace(new RegExp(`url\\(#${id}\\)`, "g"), `url(#${prefix}${rawId})`)
+      .replace(new RegExp(`href\\s*=\\s*["']#${id}["']`, "g"), `href="#${prefix}${rawId}"`);
+  }
+  return out;
+};
+
+const iconMarkup = (icon, x, top, size, prefix) => {
+  if (!icon || !icon.body) return "";
+  const body = scopeSvgIds(icon.body, prefix);
+  const attrs = icon.monochrome
+    ? ` color="${INK}" fill="${INK}" stroke="${INK}"`
+    : icon.rootAttrs
+      ? ` ${icon.rootAttrs}`
+      : "";
+  return (
+    `<svg x="${n(x)}" y="${n(top)}" width="${size}" height="${size}" viewBox="${esc(icon.viewBox || "0 0 24 24")}"` +
+    ` preserveAspectRatio="xMidYMid meet" overflow="hidden" aria-hidden="true"${attrs}>${body}</svg>`
+  );
+};
+
 // 小票正文：坐标以纸左上角为原点，返回 SVG 片段与纸高
 const buildPaper = (data) => {
   const W = 420;
@@ -220,6 +250,8 @@ const buildPaper = (data) => {
   const L = data.labels;
   const body = [];
   let y = TH;
+  let iconSeq = 0;
+  const nextIconPrefix = () => `gr${++uid}i${++iconSeq}-`;
 
   const text = (x, s, o = {}) => {
     body.push(
@@ -287,11 +319,23 @@ const buildPaper = (data) => {
         y -= 5;
       }
       y += LH + 4;
-      text(xL, sec.label, { bold: true, size: 13.5, ls: 1 });
+      let secLabelX = xL;
+      if (sec.icon) {
+        const secIconSize = 15;
+        body.push(iconMarkup(sec.icon, xL, y - secIconSize + 2, secIconSize, nextIconPrefix()));
+        secLabelX = xL + secIconSize + 5;
+      }
+      text(secLabelX, sec.label, { bold: true, size: 13.5, ls: 1 });
       if (sec.metaText) text(xR, sec.metaText, { anchor: "end", size: 10.5 });
       for (const line of sec.rows || []) {
         y += LH;
-        text(xItem, line.label, { size: 12 });
+        let rowLabelX = xItem;
+        if (line.icon) {
+          const rowIconSize = 12;
+          body.push(iconMarkup(line.icon, xItem, y - rowIconSize + 2, rowIconSize, nextIconPrefix()));
+          rowLabelX = xItem + rowIconSize + 4;
+        }
+        text(rowLabelX, line.label, { size: 12 });
         text(xTok, line.tokensText, { anchor: "end", size: 12 });
         text(xR, line.amountText, {
           anchor: "end",
@@ -347,21 +391,8 @@ const buildPaper = (data) => {
   y += 26;
   text(cx, L.thanks, { anchor: "middle", size: 11.5, ls: 1.5, bold: true });
 
-  // 说明文字放在「感谢使用」下面（按纸宽自动折行）
-  y += 15;
-  for (const line of wrapText(L.note, 55)) {
-    text(cx, line, { anchor: "middle", size: 10.5, dim: true });
-    y += 13;
-  }
-  if (data.hasUnpriced) {
-    for (const line of wrapText(L.noteUnpriced, 55)) {
-      text(cx, line, { anchor: "middle", size: 10.5, dim: true });
-      y += 13;
-    }
-  }
-  y += 6;
-
   // 最底部：GitHub 图标 + 项目地址（灰色小字）
+  y += 21;
   const ghLabel = "ShaneLevs/AgentDeck";
   const ghFontSize = 10.5;
   const ghLetterSpacing = 0.4;
