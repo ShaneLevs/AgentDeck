@@ -22,18 +22,18 @@ Point the app at it before launching:
 
 ```bash
 # macOS
-AGENTDECK_NODE=$(which node) open -a AgentDeck
+CAPYPARA_NODE=$(which node) open -a Capypara
 ```
 
 ```powershell
 # Windows PowerShell
-$env:AGENTDECK_NODE = (Get-Command node).Source
-& "C:\Path\To\AgentDeck.exe"
+$env:CAPYPARA_NODE = (Get-Command node).Source
+& "C:\Path\To\Capypara.exe"
 ```
 
 Confirm with `node --version` that it is 18 or newer. Older versions are skipped during detection and look the same as "not installed".
 
-The detailed reason is in `~/.agentdeck/logs/sidecar.log`.
+The detailed reason is in `~/.capypara/logs/sidecar.log`.
 
 ## Gateway port is in use
 
@@ -47,7 +47,7 @@ After changing the port, dispatch to agents again, or they keep pointing at the 
 
 ## Can both distributions run at once?
 
-Yes. The uTools plugin and the desktop app share the data and local database in `~/.agentdeck/`, so both read the same configs and usage.
+Yes. The uTools plugin and the desktop app share the data and local database in `~/.capypara/`, so both read the same configs and usage.
 
 Differences to keep in mind:
 
@@ -69,7 +69,7 @@ Subscription credentials do not take this path; they stay encrypted locally and 
 
 ## Do uTools and desktop share the same data?
 
-Yes. Both read and write `~/.agentdeck/`, including the provider inventory, Claude config sets, usage aggregates and subscriptions.
+Yes. Both read and write `~/.capypara/`, including the provider inventory, Claude config sets, usage aggregates and subscriptions.
 
 On first load, the uTools build imports data the old plugin kept in the uTools host database into that shared directory. The import is idempotent and does not duplicate records.
 

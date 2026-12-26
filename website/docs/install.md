@@ -9,19 +9,19 @@ title: 安装
 ## uTools 插件
 
 1. 安装 [uTools](https://u.tools/)（macOS / Windows）。
-2. 在插件商店搜索 **AgentDeck**，点击安装。
-3. 在 uTools 输入框输入 `AgentDeck`（或 `通用配置`）打开。
+2. 在插件商店搜索 **Capypara**，点击安装。
+3. 在 uTools 输入框输入 `Capypara`（或 `通用配置`）打开。
 
 插件随 uTools 启动，关闭 uTools 后插件停止，网关也随之停止。
 
 ## 桌面应用
 
-从 [Releases](https://github.com/ShaneLevs/AgentDeck/releases) 下载对应平台的安装包：
+从 [Releases](https://github.com/ShaneLevs/Capypara/releases) 下载对应平台的安装包：
 
 | 平台 | 文件 |
 |---|---|
-| macOS | `AgentDeck_<版本>_<arch>.dmg` |
-| Windows | `AgentDeck_<版本>_x64-setup.exe` |
+| macOS | `Capypara_<版本>_<arch>.dmg` |
+| Windows | `Capypara_<版本>_x64-setup.exe` |
 
 也可以从源码本地构建，见[开发与构建](./development)。
 
@@ -47,13 +47,13 @@ node --version
 
 ```bash
 # macOS
-AGENTDECK_NODE=$(which node) open -a AgentDeck
+CAPYPARA_NODE=$(which node) open -a Capypara
 ```
 
 ```powershell
 # Windows PowerShell
-$env:AGENTDECK_NODE = (Get-Command node).Source
-& "C:\Path\To\AgentDeck.exe"
+$env:CAPYPARA_NODE = (Get-Command node).Source
+& "C:\Path\To\Capypara.exe"
 ```
 
 需要长期生效时，把变量写进 shell 配置（macOS）或用户环境变量（Windows）。
@@ -65,14 +65,14 @@ $env:AGENTDECK_NODE = (Get-Command node).Source
 更新清单来自 GitHub Release：
 
 ```text
-https://github.com/ShaneLevs/AgentDeck/releases/latest/download/latest.json
+https://github.com/ShaneLevs/Capypara/releases/latest/download/latest.json
 ```
 
 没有配置签名密钥的版本只发布普通安装包，此时需要重新下载安装。版本号只增不减，不会覆盖已发布的资产。
 
 ## 数据目录
 
-两种形态共用 `~/.agentdeck/`（Windows 为 `%USERPROFILE%\.agentdeck`）。所以先装插件再装桌面版，配置和统计会直接出现在新界面里。
+两种形态共用 `~/.capypara/`（Windows 为 `%USERPROFILE%\.capypara`）。所以先装插件再装桌面版，配置和统计会直接出现在新界面里。
 
 卸载应用默认保留这个目录。需要彻底清除时手动删除，见[数据与隐私](./data-and-privacy)。
 

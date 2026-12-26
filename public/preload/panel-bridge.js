@@ -3,9 +3,9 @@
 (function () {
   'use strict'
 
-  const REQUEST = 'agentdeck-panel:rpc'
-  const RESULT = 'agentdeck-panel:result'
-  const ACTION = 'agentdeck-panel:action'
+  const REQUEST = 'capypara-panel:rpc'
+  const RESULT = 'capypara-panel:result'
+  const ACTION = 'capypara-panel:action'
   const pending = new Map()
   let seq = 0
 

@@ -57,8 +57,8 @@ const check = (name, fn) => {
   renderer.installModelCatalogData({ presets: fixturePresets, brands: fixtureBrands })
 
   // preload 侧：把同一份 fixture 写成运行时缓存包，并把数据目录切到临时目录（要在 require 前设好）
-  const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-parity-data-'))
-  process.env.AGENTDECK_DATA_DIR = DATA
+  const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-parity-data-'))
+  process.env.CAPYPARA_DATA_DIR = DATA
   const cacheDir = path.join(DATA, 'cache', 'model-catalog')
   fs.mkdirSync(cacheDir, { recursive: true })
   fs.writeFileSync(

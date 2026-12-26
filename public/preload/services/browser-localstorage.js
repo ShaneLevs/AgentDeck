@@ -290,7 +290,7 @@ const readFileMaybeLocked = (file) => {
   } catch (e) {
     // 浏览器正在写这个 log 时 Windows 可能拒绝直接读：复制一份再读（macOS/Linux 不会走到）
     if (!/^E(BUSY|PERM|ACCES|AGAIN|USERS)$/.test(String(e && e.code))) throw e
-    const tmp = path.join(os.tmpdir(), `agentdeck-ls-${process.pid}-${path.basename(file)}`)
+    const tmp = path.join(os.tmpdir(), `capypara-ls-${process.pid}-${path.basename(file)}`)
     fs.copyFileSync(file, tmp)
     try {
       return fs.readFileSync(tmp)

@@ -74,7 +74,7 @@ const acceptConsent = async () => {
     const state = (await window.services.requestSubscriptionConsent?.()) || { enabled: false, answered: true };
     consentEnabled.value = !!state.enabled;
     consentAnswered.value = !!state.answered;
-    window.dispatchEvent(new CustomEvent('agentdeck:subscription-consent-changed', { detail: state }));
+    window.dispatchEvent(new CustomEvent('capypara:subscription-consent-changed', { detail: state }));
     showPrivacy.value = false;
     if (consentEnabled.value) refreshNow();
   } catch (e) {
@@ -88,7 +88,7 @@ const declineConsent = async () => {
       const state = (await window.services.revokeSubscriptionConsent?.()) || { enabled: false, answered: true };
       consentEnabled.value = !!state.enabled;
       consentAnswered.value = !!state.answered;
-      window.dispatchEvent(new CustomEvent('agentdeck:subscription-consent-changed', { detail: state }));
+      window.dispatchEvent(new CustomEvent('capypara:subscription-consent-changed', { detail: state }));
     } catch (e) {
       MessagePlugin.error(e.message || t("common.saveFailed"));
     }
@@ -1139,7 +1139,7 @@ onMounted(() => {
   }, 1000);
   window.addEventListener("focus", onWindowWake);
   document.addEventListener("visibilitychange", onWindowWake);
-  window.addEventListener("agentdeck:subscription-consent-changed", onConsentChanged);
+  window.addEventListener("capypara:subscription-consent-changed", onConsentChanged);
 });
 
 onUnmounted(() => {
@@ -1147,7 +1147,7 @@ onUnmounted(() => {
   clockTimer = null;
   window.removeEventListener("focus", onWindowWake);
   document.removeEventListener("visibilitychange", onWindowWake);
-  window.removeEventListener("agentdeck:subscription-consent-changed", onConsentChanged);
+  window.removeEventListener("capypara:subscription-consent-changed", onConsentChanged);
 });
 </script>
 

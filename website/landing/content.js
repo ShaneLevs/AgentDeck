@@ -30,12 +30,12 @@ export const agents = [
 
 export const capabilityKeys = ['config', 'mcp', 'skill', 'plugin', 'usage']
 
-const REPO = 'https://github.com/ShaneLevs/AgentDeck'
+const REPO = 'https://github.com/ShaneLevs/Capypara'
 const RELEASES = `${REPO}/releases`
 
 const zh = {
   brand: {
-    name: 'AgentDeck',
+    name: 'Capypara',
     logo: 'icons/logo.svg',
     tagline: '一个窗口改完十四种 AI 编程 CLI 的配置',
     repo: REPO,
@@ -45,7 +45,7 @@ const zh = {
   hero: {
     eyebrow: '本地配置管理器',
     titleLines: ['一个窗口，', '改完十四种 AI 编程', 'CLI 的配置'],
-    lead: 'Claude Code 把配置写在 settings.json，Codex 写在 config.toml，Cline 写在 providers.json，格式和字段各不相同。AgentDeck 把它们收进一个窗口：Key 填一次，点一下切换，替你写进正确的文件，重启 CLI 后生效。',
+    lead: 'Claude Code 把配置写在 settings.json，Codex 写在 config.toml，Cline 写在 providers.json，格式和字段各不相同。Capypara 把它们收进一个窗口：Key 填一次，点一下切换，替你写进正确的文件，重启 CLI 后生效。',
     primary: { label: '下载桌面版', href: RELEASES, external: true },
     secondary: { label: '阅读文档', href: '/docs/' },
     facts: ['macOS · Windows · uTools', '数据留在本机'],
@@ -63,7 +63,7 @@ const zh = {
     ],
   },
   app: {
-    windowTitle: 'AgentDeck',
+    windowTitle: 'Capypara',
     tabs: ['配置', 'MCP', 'Skill', '统计'],
     panelTitle: 'Claude Code',
     panelSub: '配置切换',
@@ -87,7 +87,7 @@ const zh = {
       titleCount: 14,
       titleAfter: ' 个 CLI，一个配置入口',
       title: '14 个 CLI，一个配置入口',
-      lead: '每个应用保留自己的配置文件，AgentDeck 只改它认识的字段，其余原样写回。支持 MCP、Skill、插件和统计的，在同一个窗口里一起管。',
+      lead: '每个应用保留自己的配置文件，Capypara 只改它认识的字段，其余原样写回。支持 MCP、Skill、插件和统计的，在同一个窗口里一起管。',
       legend: '供应商与模型',
       legendNote: '亮起的圆点 = 还支持 MCP · Skill · 插件 · 统计',
     },
@@ -102,7 +102,7 @@ const zh = {
       lead: '在 127.0.0.1:17877 起一个网关，把 Anthropic Messages、OpenAI Chat、Responses 三种协议互转，再按顺序下发给各个 CLI。换上游只改网关，agent 侧的配置不用动；关掉窗口也继续运行。',
       bullets: [
         '只监听本机回环，健康检查之外的请求校验随机密钥',
-        '映射行的顺序就是下发顺序，改完自动重建托管配置（agent 侧配置由 AgentDeck 维护）',
+        '映射行的顺序就是下发顺序，改完自动重建托管配置（agent 侧配置由 Capypara 维护）',
         '手动编辑 agent 侧的 router 配置，会自动解除接管',
       ],
       steps: [
@@ -115,7 +115,7 @@ const zh = {
       diagram: {
         label: '请求路径',
         clients: ['Claude Code', 'Codex', 'Cline'],
-        node: { name: 'AgentDeck 网关', port: '127.0.0.1:17877' },
+        node: { name: 'Capypara 网关', port: '127.0.0.1:17877' },
         protocols: ['Anthropic Messages', 'OpenAI Chat', 'Responses'],
         upstreams: ['Anthropic', 'OpenAI', '自建服务'],
       },
@@ -124,7 +124,7 @@ const zh = {
       eyebrow: '数据与隐私',
       title: '本机数据目录',
       lead: '配置和 Key 都存在这里，没有账号，也不中转模型请求。',
-      path: '~/.agentdeck/',
+      path: '~/.capypara/',
       files: [
         { name: 'config_claude_7f3a.json', meta: 'Claude Code 配置' },
         { name: 'config_codex_2b91.json', meta: 'Codex 配置' },
@@ -142,7 +142,7 @@ const zh = {
         },
         {
           title: '请求不中转',
-          desc: '模型请求由各 CLI 自己发出，AgentDeck 不中转；订阅额度只连对应服务的官方域名。',
+          desc: '模型请求由各 CLI 自己发出，Capypara 不中转；订阅额度只连对应服务的官方域名。',
         },
       ],
       note: 'uTools 版和桌面版读同一个本机数据库。跨设备同步只传可移植的配置，凭据在同步前清空。',
@@ -150,7 +150,7 @@ const zh = {
     },
     cta: {
       title: '选一个装上，五分钟后开始用',
-      lead: '桌面版从 Releases 下载；uTools 版在插件商店搜索 AgentDeck。',
+      lead: '桌面版从 Releases 下载；uTools 版在插件商店搜索 Capypara。',
     },
   },
   agentsFooter: { label: '看完整对照表', href: '/docs/agents' },
@@ -204,7 +204,7 @@ const zh = {
 
 const en = {
   brand: {
-    name: 'AgentDeck',
+    name: 'Capypara',
     logo: 'icons/logo.svg',
     tagline: 'One window for the config of fourteen AI coding CLIs',
     repo: REPO,
@@ -214,7 +214,7 @@ const en = {
   hero: {
     eyebrow: 'Local config manager',
     titleLines: ['One window to edit', 'the config of', 'fourteen AI CLIs'],
-    lead: 'Claude Code keeps its settings in settings.json, Codex in config.toml, Cline in providers.json — different formats, different fields. AgentDeck puts them in one window: enter a key once, click to switch, and it writes the right values into the right file. Restart the CLI to pick it up.',
+    lead: 'Claude Code keeps its settings in settings.json, Codex in config.toml, Cline in providers.json — different formats, different fields. Capypara puts them in one window: enter a key once, click to switch, and it writes the right values into the right file. Restart the CLI to pick it up.',
     primary: { label: 'Download for desktop', href: RELEASES, external: true },
     secondary: { label: 'Read the docs', href: '/en/docs/' },
     facts: ['macOS · Windows · uTools', 'Data stays local'],
@@ -232,7 +232,7 @@ const en = {
     ],
   },
   app: {
-    windowTitle: 'AgentDeck',
+    windowTitle: 'Capypara',
     tabs: ['Config', 'MCP', 'Skill', 'Usage'],
     panelTitle: 'Claude Code',
     panelSub: 'Config switch',
@@ -256,7 +256,7 @@ const en = {
       titleCount: 14,
       titleAfter: ' CLIs, one place to edit them',
       title: '14 CLIs, one place to edit them',
-      lead: 'Each app keeps its own config files. AgentDeck only touches the fields it knows and writes the rest back untouched. Where an app supports MCP, skills, plugins or usage, it is managed in the same window.',
+      lead: 'Each app keeps its own config files. Capypara only touches the fields it knows and writes the rest back untouched. Where an app supports MCP, skills, plugins or usage, it is managed in the same window.',
       legend: 'Providers and models',
       legendNote: 'A lit dot = it also supports MCP · Skill · Plugin · Usage',
     },
@@ -271,7 +271,7 @@ const en = {
       lead: 'A gateway on 127.0.0.1:17877 converts between Anthropic Messages, OpenAI Chat and Responses, then hands requests to each CLI in order. Changing upstream means editing the gateway only; the agent config stays put, and the gateway keeps running when the window closes.',
       bullets: [
         'Binds to loopback only; requests carry a random key the app issues',
-        'Mapping rows run in order; saved changes rebuild managed config (the agent side is maintained by AgentDeck)',
+        'Mapping rows run in order; saved changes rebuild managed config (the agent side is maintained by Capypara)',
         'Editing the router on the agent side releases the takeover',
       ],
       steps: [
@@ -284,7 +284,7 @@ const en = {
       diagram: {
         label: 'Request path',
         clients: ['Claude Code', 'Codex', 'Cline'],
-        node: { name: 'AgentDeck gateway', port: '127.0.0.1:17877' },
+        node: { name: 'Capypara gateway', port: '127.0.0.1:17877' },
         protocols: ['Anthropic Messages', 'OpenAI Chat', 'Responses'],
         upstreams: ['Anthropic', 'OpenAI', 'Self-hosted'],
       },
@@ -293,7 +293,7 @@ const en = {
       eyebrow: 'Data and privacy',
       title: 'The local data folder',
       lead: 'Config and keys live here. No account, and no relay for model requests.',
-      path: '~/.agentdeck/',
+      path: '~/.capypara/',
       files: [
         { name: 'config_claude_7f3a.json', meta: 'Claude Code config' },
         { name: 'config_codex_2b91.json', meta: 'Codex config' },
@@ -311,7 +311,7 @@ const en = {
         },
         {
           title: 'Requests are not relayed',
-          desc: 'Each CLI sends its own model requests; AgentDeck does not relay them. Quota checks go straight to the service.',
+          desc: 'Each CLI sends its own model requests; Capypara does not relay them. Quota checks go straight to the service.',
         },
       ],
       note: 'The uTools and desktop builds read one local database. Device sync carries portable config only, with credentials cleared first.',
@@ -319,7 +319,7 @@ const en = {
     },
     cta: {
       title: 'Pick one and install it',
-      lead: 'Get the desktop app from Releases, or search for AgentDeck in the uTools plugin store.',
+      lead: 'Get the desktop app from Releases, or search for Capypara in the uTools plugin store.',
     },
   },
   agentsFooter: { label: 'See the full capability table', href: '/en/docs/agents' },

@@ -2,10 +2,10 @@
 //
 // 需要同步的文档（portable-docs.js 白名单）才允许落到 `window.utools.db`；
 // 不需要同步的本地专属文档（订阅凭证、用量统计/缓存、机器档偏好等）只写本地库
-// `~/.agentdeck/db`，即使本地库初始化失败也绝不回退到 uTools 同步库。
+// `~/.capypara/db`，即使本地库初始化失败也绝不回退到 uTools 同步库。
 //
 // 三种运行态：
-//   - 本地库正常（__AGENTDECK_USE_LOCAL_DB__ === true）：所有文档走本地库，
+//   - 本地库正常（__CAPYPARA_USE_LOCAL_DB__ === true）：所有文档走本地库，
 //     可同步文档再由 utools-sync 镜像到宿主库。
 //   - 本地库不可用（=== false）：可同步文档可临时使用宿主库；本地专属文档的
 //     读取视为不存在、写入抛 LOCAL_DB_UNAVAILABLE（调用方暂停保存并提示用户）。

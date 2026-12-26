@@ -335,7 +335,7 @@ function _buildNpxArgs({ target, skill }) {
 }
 
 const _npxWorkDir = () =>
-  path.join(window.utools.getPath("temp"), "agentdeck-skill-market");
+  path.join(window.utools.getPath("temp"), "capypara-skill-market");
 
 const _cleanupWorkDir = () => {
   try {

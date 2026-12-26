@@ -165,8 +165,8 @@ const rangeKeys = computed(() => {
 });
 
 // ==================== 金额单位与汇率（Frankfurter 公开免费接口，无需密钥，支持 CORS） ====================
-const CURRENCY_KEY = "agentdeck_receipt_currency_v2";
-const RATE_KEY = "agentdeck_receipt_usd_cny_rate";
+const CURRENCY_KEY = "receipt_currency_v2";
+const RATE_KEY = "receipt_usd_cny_rate";
 const RATE_TTL_MS = 12 * 3600 * 1000;
 const RATE_ENDPOINT = "https://api.frankfurter.dev/v1/latest?base=USD&symbols=CNY";
 
@@ -268,7 +268,7 @@ const rateText = computed(() => {
 const rateDateText = computed(() => (cachedRate.value && cachedRate.value.date) || "—");
 
 // ==================== 小票副标题（可自定义，最多 20 个字，存本机） ====================
-const SUBTITLE_KEY = "agentdeck_receipt_subtitle";
+const SUBTITLE_KEY = "receipt_subtitle";
 const SUBTITLE_MAX_CHARS = 20;
 
 const readStoredSubtitle = () => {
@@ -387,7 +387,7 @@ const num = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0
 
 // ==================== 模型筛选与手动价格 ====================
 const PRICE_FIELD_KEYS = ["input", "output", "cacheRead", "cacheWrite"];
-const PRICE_OVERRIDES_KEY = "agentdeck_receipt_price_overrides";
+const PRICE_OVERRIDES_KEY = "receipt_price_overrides";
 
 const parsePriceValue = (raw) => {
   const s = raw == null ? "" : String(raw).trim();
@@ -921,7 +921,7 @@ const receiptModel = computed(() => {
 });
 
 // ==================== 小票主题（本机记住上次选择） ====================
-const RECEIPT_THEME_KEY = "agentdeck_receipt_theme";
+const RECEIPT_THEME_KEY = "receipt_theme";
 const readStoredReceiptTheme = () => {
   try {
     const raw = window.localStorage.getItem(RECEIPT_THEME_KEY);
@@ -1186,7 +1186,7 @@ const exportSvg = async () => {
   exportBusy.value = "svg";
   try {
     const built = buildReceiptPaperSvg(receiptModel.value, { theme: receiptTheme.value });
-    const res = await saveReceiptFile("svg", `AgentDeck-token-receipt-${rangeFileTag()}.svg`, built.svg);
+    const res = await saveReceiptFile("svg", `Capypara-token-receipt-${rangeFileTag()}.svg`, built.svg);
     if (res && res.canceled) return;
     MessagePlugin.success(t("commonApp.autoRoute.receiptExported"));
   } catch (e) {
@@ -1202,7 +1202,7 @@ const exportPng = async () => {
   try {
     const built = buildReceiptPaperSvg(receiptModel.value, { theme: receiptTheme.value });
     const dataUrl = await svgToPngDataUrl(built.svg, built.width, built.height, 2);
-    const res = await saveReceiptFile("png", `AgentDeck-token-receipt-${rangeFileTag()}.png`, dataUrl);
+    const res = await saveReceiptFile("png", `Capypara-token-receipt-${rangeFileTag()}.png`, dataUrl);
     if (res && res.canceled) return;
     MessagePlugin.success(t("commonApp.autoRoute.receiptExported"));
   } catch (e) {

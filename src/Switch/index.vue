@@ -216,7 +216,7 @@ onMounted(() => {
   updateAgentRail();
   window.addEventListener("resize", updateAgentRail);
   // Rust 的 show_main 在真正打开主窗口时派发该事件（含首次显示）。
-  window.addEventListener("agentdeck-main-shown", checkForUpdate);
+  window.addEventListener("capypara-main-shown", checkForUpdate);
 
   // 根据入口命令预选对应应用
   const appMap = {
@@ -265,7 +265,7 @@ onUnmounted(() => {
   if (mountFrame) cancelAnimationFrame(mountFrame);
   if (mountTimer) clearTimeout(mountTimer);
   window.removeEventListener("resize", updateAgentRail);
-  window.removeEventListener("agentdeck-main-shown", checkForUpdate);
+  window.removeEventListener("capypara-main-shown", checkForUpdate);
 });
 </script>
 

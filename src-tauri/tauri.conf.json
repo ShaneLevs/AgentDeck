@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "AgentDeck",
-  "version": "3.2.2",
-  "identifier": "com.shanelevs.agentdeck",
+  "productName": "Capypara",
+  "version": "4.0.0",
+  "identifier": "com.shanelevs.capypara",
   "build": {
     "frontendDist": "../dist-app"
   },
@@ -16,7 +16,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI5QTA2NDlDNUZEQTA3RjMKUldUekI5cGZuR1NnS1YxbG9DdVRLS1pJV2gvYzNKdDA2b0xXMkN6cmlPenF2RENpV0JvL1oxSWUK",
       "endpoints": [
-        "https://github.com/ShaneLevs/AgentDeck/releases/latest/download/latest.json"
+        "https://github.com/ShaneLevs/Capypara/releases/latest/download/latest.json"
       ]
     }
   },

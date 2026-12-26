@@ -3,7 +3,7 @@
 //   2. 启用必须经过 preload 原生确认框（说明目标站点与读取用途），页面不能直接写布尔值伪造授权；
 //   3. 页面可调用的探测接口只返回状态与浏览器名，不返回 Cookie / token 明文；
 //   4. 撤销授权后清除探测缓存，重新启用会重新扫描，不会复用撤销前的明文缓存。
-process.env.AGENTDECK_LOCALE = process.env.AGENTDECK_LOCALE || 'zh-CN'
+process.env.CAPYPARA_LOCALE = process.env.CAPYPARA_LOCALE || 'zh-CN'
 const store = new Map()
 let rev = 0
 let cookieScans = 0
@@ -11,7 +11,7 @@ let localStorageScans = 0
 let confirmResult = true
 const dialogs = []
 
-globalThis.__AGENTDECK_NATIVE_CONFIRM__ = ({ title, message }) => {
+globalThis.__CAPYPARA_NATIVE_CONFIRM__ = ({ title, message }) => {
   dialogs.push({ title, message })
   return confirmResult
 }

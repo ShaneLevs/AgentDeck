@@ -101,9 +101,9 @@
       "execGrantFailed": "Failed to save MCP execution authorization"
     },
     "sync": {
-      "pendingPush": "AgentDeck: local configuration differs from the cloud. Sync is being retried automatically; if it persists, open Settings → General to sync now.",
-      "pendingPull": "AgentDeck: newer configuration is available in the cloud. Pulling automatically; if it persists, open Settings → General to sync now.",
-      "conflict": "AgentDeck: local and cloud configuration differ. Reconciling automatically; if it persists, open Settings → General to sync now."
+      "pendingPush": "Capypara: local configuration differs from the cloud. Sync is being retried automatically; if it persists, open Settings → General to sync now.",
+      "pendingPull": "Capypara: newer configuration is available in the cloud. Pulling automatically; if it persists, open Settings → General to sync now.",
+      "conflict": "Capypara: local and cloud configuration differ. Reconciling automatically; if it persists, open Settings → General to sync now."
     },
     "plugin": {
       "nameRequired": "Plugin name is required",
@@ -202,7 +202,7 @@
       "pickDirTitle": "Choose browser data folder",
       "pickDirConfirm": "Use this folder",
       "consentConfirmTitle": "Enable subscription usage?",
-      "consentConfirmMessage": "When enabled, AgentDeck will read local browser sessions for the following sites and use them only to query your subscription usage from those sites' official APIs:\n\n{targets}\n\nOnly each site's declared session cookie or specific localStorage key is read. Credentials are encrypted and stored on this machine; they are never uploaded to AgentDeck servers or shared with any model provider.\n\nAllow?",
+      "consentConfirmMessage": "When enabled, Capypara will read local browser sessions for the following sites and use them only to query your subscription usage from those sites' official APIs:\n\n{targets}\n\nOnly each site's declared session cookie or specific localStorage key is read. Credentials are encrypted and stored on this machine; they are never uploaded to Capypara servers or shared with any model provider.\n\nAllow?",
       "consentConfirmNoTargets": "(Only the scope declared by each site adapter is read)",
       "remaining": "{window} {percent}% left",
       "localUnavailable": "The local database is unavailable. Subscription credentials will not be written to the uTools sync database; check disk permissions and retry."

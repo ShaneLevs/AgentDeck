@@ -10,10 +10,10 @@ const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-claude-dispatch-'))
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-claude-dispatch-'))
 process.env.HOME = tmp
 process.env.USERPROFILE = tmp
-process.env.AGENTDECK_LOCALE = 'zh-CN'
+process.env.CAPYPARA_LOCALE = 'zh-CN'
 
 const dbDocs = new Map()
 global.window = global.window || {}
@@ -51,7 +51,7 @@ const provider = (name) => ({
   apiKey: 'sk-test',
 })
 const model = (id, contextWindow) => ({ id, name: id, contextWindow })
-const docOf = (name) => window.utools.db.get('agentdeck_config_dispatch_' + name)
+const docOf = (name) => window.utools.db.get('config_dispatch_' + name)
 const SLOTS = ['model', 'defaultHaikuModel', 'defaultSonnetModel', 'defaultOpusModel', 'defaultFableModel', 'subagentModel']
 const slotValues = (name) => SLOTS.map((s) => docOf(name)[s])
 

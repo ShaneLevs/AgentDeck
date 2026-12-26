@@ -4,7 +4,7 @@ title: 支持的应用
 
 # 支持的应用
 
-AgentDeck 支持十四个 AI 编程 CLI。每个应用独立配置、独立页签，能力按该应用实际提供的东西取舍。
+Capypara 支持十四个 AI 编程 CLI。每个应用独立配置、独立页签，能力按该应用实际提供的东西取舍。
 
 ## 能力对照
 
@@ -46,7 +46,7 @@ Command Code 另有「Taste」页签，用于管理它的偏好学习包。
 | Cline | `~/.cline/data/settings/providers.json` + `models.json` |
 | Command Code | `~/.commandcode/providers.json` + `settings.json` |
 
-Windows 下把 `~` 换成 `%USERPROFILE%`。部分应用支持用环境变量重定向主目录，AgentDeck 会跟随：
+Windows 下把 `~` 换成 `%USERPROFILE%`。部分应用支持用环境变量重定向主目录，Capypara 会跟随：
 
 | 应用 | 环境变量 |
 |---|---|

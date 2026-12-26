@@ -64,8 +64,8 @@ npm run web:preview  # 预览构建产物
 
 | 文件 | 内容 |
 |---|---|
-| [`AGENTS.md`](https://github.com/ShaneLevs/AgentDeck/blob/main/AGENTS.md) | 目录职责、双发行硬约束、各应用的写入纪律、发版流程 |
-| [`docs/architecture.md`](https://github.com/ShaneLevs/AgentDeck/blob/main/docs/architecture.md) | 逐应用的数据流、字段语义、网关与订阅的实现细节 |
+| [`AGENTS.md`](https://github.com/ShaneLevs/Capypara/blob/main/AGENTS.md) | 目录职责、双发行硬约束、各应用的写入纪律、发版流程 |
+| [`docs/architecture.md`](https://github.com/ShaneLevs/Capypara/blob/main/docs/architecture.md) | 逐应用的数据流、字段语义、网关与订阅的实现细节 |
 
 改任何一个 agent 的写入逻辑之前，先读对应章节。里面记录了字段级的兼容要求和踩过的坑。
 
@@ -86,7 +86,7 @@ tag 必须等于 `v` 加 `package.json` 里的版本号。发布正式 Release �
 
 ## 参与贡献
 
-- Bug 与功能建议走 [Issues](https://github.com/ShaneLevs/AgentDeck/issues)。
+- Bug 与功能建议走 [Issues](https://github.com/ShaneLevs/Capypara/issues)。
 - 提交前跑一遍 `npm test` 与 `npm run build`。
 - 提交信息用 `feat:` / `fix:` / `docs:` / `refactor:` 前缀，后接简短描述。
 

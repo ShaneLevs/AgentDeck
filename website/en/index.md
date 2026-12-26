@@ -2,7 +2,7 @@
 layout: page
 sidebar: false
 aside: false
-title: AgentDeck
+title: Capypara
 description: Edit the config for fourteen AI coding CLIs in one window, and check token usage while you are there.
 ---
 

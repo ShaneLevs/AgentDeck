@@ -6,13 +6,13 @@ title: Quick start
 
 The first session has one goal: get a provider's model into one agent's config, then confirm in the terminal that it actually took effect. About three minutes.
 
-## 1. Open AgentDeck
+## 1. Open Capypara
 
 **uTools** — type a keyword in the uTools search box.
 
 | Keyword | Opens |
 |---|---|
-| `AgentDeck` / `通用配置` | Shared config |
+| `Capypara` / `通用配置` | Shared config |
 | `Claude Code配置` | Claude Code |
 | `Codex配置` | Codex |
 | `Grok Build配置` | Grok Build |
@@ -36,7 +36,7 @@ Go to **Shared config → Config** and click "Add provider".
 2. Add the API key. It can stay empty for now.
 3. Check the **API type**: OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, or Google Generative AI.
 
-Providers and models are a cross-agent inventory, so one entry serves every agent. When you leave a field, AgentDeck tries to match a model preset and fills in the display name, context window, pricing and reasoning levels; a matched preset's name wins.
+Providers and models are a cross-agent inventory, so one entry serves every agent. When you leave a field, Capypara tries to match a model preset and fills in the display name, context window, pricing and reasoning levels; a matched preset's name wins.
 
 ## 4. Add a model
 

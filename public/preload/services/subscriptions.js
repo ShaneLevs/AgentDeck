@@ -10,7 +10,7 @@
 //
 // 结构：
 //   ADAPTERS  每个站点一个适配器（凭证类型、接口路径、返回结构解析都不同）
-//   storage   DB 文档 agentdeck_subscriptions_<nativeId>；Cookie / API Key 经 crypto.encrypt 落盘（AES-256-CBC）
+//   storage   DB 文档 subscriptions_<nativeId>；Cookie / API Key 经 crypto.encrypt 落盘（AES-256-CBC）
 //   fetch     node:https 直连；返回值必须是纯 JSON 可往返结构（桌面版走 HTTP JSON）
 //
 // 密钥只在 sidecar/preload 里解密，getSubscriptions() 返回给渲染层的数据不含 Cookie / Key 原文。
@@ -36,7 +36,7 @@ const { confirmNative } = require('./native-dialog')
 const core = require('./providers/core')
 const { ADAPTERS: EXTRA_ADAPTERS } = require('./providers')
 
-const DOC_PREFIX = 'agentdeck_subscriptions_'
+const DOC_PREFIX = 'subscriptions_'
 // 订阅凭证只存本地库（local-only），永不参与 uTools 同步；本地库不可用时暂停保存并提示用户
 const ERR_LOCAL_UNAVAILABLE = 'local_unavailable'
 
@@ -55,7 +55,7 @@ const ERR_EMPTY = 'empty'
 const ERR_DISABLED = 'disabled'
 // 手抄 Cookie 常见的格式错误（只粘了值、没带「名称=」），单独一个码以免提示成「接口没返回数据」
 const ERR_INVALID_COOKIE = 'invalid_cookie'
-const CONSENT_PREFIX = 'agentdeck_subscription_consent_'
+const CONSENT_PREFIX = 'subscription_consent_'
 
 // 适配器凭证类型：cookie 走浏览器登录态，apiKey 由用户手填并加密保存在本机
 const AUTH_COOKIE = 'cookie'

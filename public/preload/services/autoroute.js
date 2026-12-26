@@ -38,10 +38,10 @@ const { createSseOutputTokenProbe, createOutputRateMeter, createOutputTiming } =
 // 而同一台电脑上桌面版与 uTools 版可以同时运行、各自监听不同端口，所以文档 ID 在设备码之后再
 // 追加 desktop / utools。旧版机器档与更早的共用档只作为升级种子：首次读取时继承一次，
 // 之后两种运行形态各自独立演进；旧文档保留不删（另一形态可能还没迁移过）。
-const LEGACY_DOC_ID = "agentdeck_autoroute_config";
+const LEGACY_DOC_ID = "autoroute_config";
 const runtimeKey = () => (legacy.readGlobal("desktop") === true ? "desktop" : "utools");
-const getDocId = () => `agentdeck_autoroute_config_${db.getNativeId()}_${runtimeKey()}`;
-const getLegacyMachineDocId = () => `agentdeck_autoroute_config_${db.getNativeId()}`;
+const getDocId = () => `autoroute_config_${db.getNativeId()}_${runtimeKey()}`;
+const getLegacyMachineDocId = () => `autoroute_config_${db.getNativeId()}`;
 
 const DEFAULT_CONFIG = { enabled: false, port: 17877, key: "", selection: [], mode: "direct", mappings: [], rewriteModel: true, takeover: {} };
 // 网关「持续接管」记录的合法 agent id（下发与校验共用；dispatch.js 从这里取，避免反向 require 成环）。
@@ -324,8 +324,8 @@ function emptyStats() {
 // 本地日志里，不能并进「通用统计」求和。这里只存每日聚合计数，不存请求日志。
 // 文档按「电脑 + 运行形态」隔离：桌面版与 uTools 版可以各跑一个网关（不同端口），
 // 共用一份历史档会在并发写入时互相覆盖 _rev / 天数，因此再追加 desktop / utools。
-// 旧机器档 agentdeck_autoroute_usage_<nativeId> 作为首次读取的种子。
-const HISTORY_DOC_PREFIX = "agentdeck_autoroute_usage_";
+// 旧机器档 autoroute_usage_<nativeId> 作为首次读取的种子。
+const HISTORY_DOC_PREFIX = "autoroute_usage_";
 
 let historyState = null; // { days, rev }
 let historyDirty = false;
@@ -389,7 +389,7 @@ const loadHistory = () => {
   const days = {};
   let rev;
   try {
-    // 兼容从旧机器档（agentdeck_autoroute_usage_<nativeId>）首次读取；
+    // 兼容从旧机器档（autoroute_usage_<nativeId>）首次读取；
     // _rev 只认本运行形态自己的文档，避免把旧文档的版本号写到新文档上。
     const ownDoc = db.get(getHistoryDocId());
     const doc = ownDoc || db.get(getLegacyHistoryDocId());
@@ -543,7 +543,7 @@ const sanitizeReceiptFileName = (name, ext) => {
   let base = String(name == null ? "" : name)
     .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
     .trim();
-  if (!base) base = "AgentDeck-token-receipt";
+  if (!base) base = "Capypara-token-receipt";
   if (!base.toLowerCase().endsWith(ext)) base += ext;
   return base;
 };
@@ -1169,7 +1169,7 @@ const handleRequest = async (req, res) => {
 
     // 健康检查
     if (method === "GET" && (path === "/" || path === "/health")) {
-      sendJson(res, 200, { status: "ok", service: "agentdeck-autoroute" });
+      sendJson(res, 200, { status: "ok", service: "capypara-autoroute" });
       return;
     }
 
@@ -1228,10 +1228,11 @@ const handleRequest = async (req, res) => {
         models.push(entryWithoutBase);
       }
       if (leftOut) {
-        // 三代并存：外部脚本 / 日志解析可能仍读旧名
-        res.setHeader("x-agentdeck-left-out", String(leftOut));
-        res.setHeader(legacy.GATEWAY_LEFT_OUT_HEADER, String(leftOut)); // 2.x 的旧头
-        res.setHeader(legacy.GATEWAY_LEFT_OUT_HEADER_1X, String(leftOut)); // 1.x 的旧头
+        // 四代并存：外部脚本 / 日志解析可能仍读旧名
+        res.setHeader("x-capypara-left-out", String(leftOut));
+        for (const name of legacy.GATEWAY_LEFT_OUT_HEADERS) {
+          res.setHeader(name, String(leftOut));
+        }
       }
       sendJson(res, 200, { models });
       finish({ protocol: "models", model: "", status: 200 });

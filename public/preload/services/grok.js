@@ -844,7 +844,7 @@ const getGrokSkillsDir = () => {
 //   day.models[name] 存「未缓存输入 / 输出 / 缓存读 / 缓存写」。
 // 按 turn 而非 session 汇总：多天会话的用量能落到正确的日期上。turn.endedAt 为 RFC3339 时间。
 // 同一个 sessionId 可能同时出现在两棵树里（迁移后同名会话在两边各有一份），
-// 按 turn 合并见 mergeSessionDocs；历史落库：agentdeck_agent_usage_grok_<nativeId>
+// 按 turn 合并见 mergeSessionDocs；历史落库：agent_usage_grok_<nativeId>
 // （与「通用」统计页同源），源文件被清理后回放历史。
 
 const USAGE_FILE = 'usage.json'

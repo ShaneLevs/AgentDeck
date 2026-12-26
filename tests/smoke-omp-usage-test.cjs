@@ -7,7 +7,7 @@
 //   4. 子 agent 转录（sessions/<project>/<会话目录>/<id>.jsonl）计入，会话归属到父会话
 //   5. gc 归档（archive/sessions/**/*.jsonl.gz）与就地压缩的 .jsonl.gz 都能解析
 //   6. 日期按本地时区；口径：输入含缓存、输出单列、总量 = 输入 + 输出
-//   7. 落库（agentdeck_agent_usage_omp_<nativeId>）；源文件全没了回放历史不归零
+//   7. 落库（agent_usage_omp_<nativeId>）；源文件全没了回放历史不归零
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -33,7 +33,7 @@ global.window = {
   },
 }
 
-process.env.AGENTDECK_LOCALE = process.env.AGENTDECK_LOCALE || 'zh-CN'
+process.env.CAPYPARA_LOCALE = process.env.CAPYPARA_LOCALE || 'zh-CN'
 const ompUsage = require('../public/preload/services/omp-usage')
 
 let passed = 0
@@ -177,8 +177,8 @@ eq(stats.summary.sessionCount, 2, '会话数按会话 id 聚合')
 eq(stats.contributions.length, 365, '贡献数组长度 365')
 
 // 落库
-const doc = dbDocs.get('agentdeck_agent_usage_omp_test-native')
-ok(!!doc, '落库文档 agentdeck_agent_usage_omp_<nativeId>')
+const doc = dbDocs.get('agent_usage_omp_test-native')
+ok(!!doc, '落库文档 agent_usage_omp_<nativeId>')
 ok(!!doc?.days?.['2026-01-05'], '落库包含 2026-01-05')
 eq(doc?.days?.['2026-01-06']?.tokens, 44, '落库 2026-01-06 用量')
 

@@ -7,7 +7,7 @@
 //   - 单文档上限 1 MB
 //   - db.remove 接受 id 字符串或 doc 对象
 //   - db.allDocs() 无参返回全部、传字符串按 ID 前缀过滤、传数组按 ID 取
-// 存储：~/.agentdeck/db/ 下一个文档一个 JSON 文件，由 ./local-db.js 实现
+// 存储：~/.capypara/db/ 下一个文档一个 JSON 文件，由 ./local-db.js 实现
 //（与 uTools preload 共用同一份代码）；本文件只保留路径 / 生命周期等 uTools API。
 // 与文档的唯一有意偏差：新建文档时若携带 _rev（例如从旧导出数据导入）忽略之，不报 not_found，
 // 以免迁移数据因残留 _rev 而写入失败。
@@ -20,7 +20,7 @@ const { execFile, execFileSync, spawnSync } = require("node:child_process");
 
 const localDb = require("./local-db");
 
-// uTools 与桌面版共用同一份本地文档库（~/.agentdeck/db，一文档一文件）。
+// uTools 与桌面版共用同一份本地文档库（~/.capypara/db，一文档一文件）。
 // 实现见 public/preload/services/local-db.js：写穿、无进程内缓存，两个应用进程能立即看到彼此的写入。
 const db = localDb.db;
 const flushNow = localDb.flushNow;
@@ -30,7 +30,7 @@ const flushNow = localDb.flushNow;
 const APP_SUPPORT = () => localDb.dataDir();
 
 // services.js 据此跳过「uTools 宿主 DB → 本地库」的一次性导入（桌面版本来就用本地库）
-globalThis.__AGENTDECK_DESKTOP__ = true;
+globalThis.__CAPYPARA_DESKTOP__ = true;
 
 // ==================== 路径 / 设备 ID ====================
 
@@ -188,7 +188,7 @@ function showOpenDialogWindows(options = {}) {
 // 不用同步 osascript / spawnSync：弹窗期间 sidecar 仍要响应 /rpc-poll 与状态请求。
 function showSaveDialog(options = {}) {
   const defaultPath = String(options.defaultPath || "");
-  const defaultName = defaultPath ? path.basename(defaultPath) : "AgentDeck-token-receipt";
+  const defaultName = defaultPath ? path.basename(defaultPath) : "Capypara-token-receipt";
   const defaultDir = defaultPath ? path.dirname(defaultPath) : "";
   const title = String(options.title || "Save file").replace(/[\r\n]/g, " ");
   const filters = Array.isArray(options.filters) && options.filters.length ? options.filters : [];
@@ -233,10 +233,10 @@ function showSaveDialogWindows({ title, defaultName, defaultDir, filters }) {
     "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
     "Add-Type -AssemblyName System.Windows.Forms",
     "$d = New-Object System.Windows.Forms.SaveFileDialog",
-    "$d.Title = $env:AGENTDECK_SAVE_TITLE",
-    "$d.FileName = $env:AGENTDECK_SAVE_NAME",
-    "if ($env:AGENTDECK_SAVE_DIR) { $d.InitialDirectory = $env:AGENTDECK_SAVE_DIR }",
-    "$d.Filter = $env:AGENTDECK_SAVE_FILTER",
+    "$d.Title = $env:CAPYPARA_SAVE_TITLE",
+    "$d.FileName = $env:CAPYPARA_SAVE_NAME",
+    "if ($env:CAPYPARA_SAVE_DIR) { $d.InitialDirectory = $env:CAPYPARA_SAVE_DIR }",
+    "$d.Filter = $env:CAPYPARA_SAVE_FILTER",
     "$d.OverwritePrompt = $true",
     "$d.RestoreDirectory = $true",
     "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $d.FileName }",
@@ -251,10 +251,10 @@ function showSaveDialogWindows({ title, defaultName, defaultDir, filters }) {
         windowsHide: true,
         env: {
           ...process.env,
-          AGENTDECK_SAVE_TITLE: title,
-          AGENTDECK_SAVE_NAME: defaultName,
-          AGENTDECK_SAVE_DIR: defaultDir,
-          AGENTDECK_SAVE_FILTER: filter,
+          CAPYPARA_SAVE_TITLE: title,
+          CAPYPARA_SAVE_NAME: defaultName,
+          CAPYPARA_SAVE_DIR: defaultDir,
+          CAPYPARA_SAVE_FILTER: filter,
         },
       },
       (err, stdout) => {

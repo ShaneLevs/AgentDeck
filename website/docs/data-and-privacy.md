@@ -4,11 +4,11 @@ title: 数据与隐私
 
 # 数据与隐私
 
-AgentDeck 是一个本地工具。配置、凭据和统计都留在你的机器上，不会上传到任何服务器。
+Capypara 是一个本地工具。配置、凭据和统计都留在你的机器上，不会上传到任何服务器。
 
 ## 数据目录
 
-所有数据在 `~/.agentdeck/`（Windows 为 `%USERPROFILE%\.agentdeck`）：
+所有数据在 `~/.capypara/`（Windows 为 `%USERPROFILE%\.capypara`）：
 
 | 路径 | 内容 |
 |---|---|
@@ -31,7 +31,7 @@ AgentDeck 是一个本地工具。配置、凭据和统计都留在你的机器�
 「导出」生成的字符串包含明文 API Key，用于在设备之间搬运配置。不要分享、不要上传、不要贴进任何在线服务。导入完成后删除这段文本。
 :::
 
-**下发到 agent 后的 Key** 由各 CLI 自己管理。部分应用（Codex、Kimi、MiniMax、Hermes、Qoder、ZCode、Grok、Cline）要求配置文件里是明文。AgentDeck 写入时会把文件权限设为仅本人可读，但这份副本不受 AgentDeck 的加密保护。
+**下发到 agent 后的 Key** 由各 CLI 自己管理。部分应用（Codex、Kimi、MiniMax、Hermes、Qoder、ZCode、Grok、Cline）要求配置文件里是明文。Capypara 写入时会把文件权限设为仅本人可读，但这份副本不受 Capypara 的加密保护。
 
 ## 订阅用量会读什么
 
@@ -69,13 +69,13 @@ OpenCode Go、Command Code 与 OpenKodo 只使用你粘贴的 API Key，不读�
 | Wylon | `dashboard.wylon.cn` |
 | OpenKodo | `api.openkodo.ai` |
 
-不会发送到 AgentDeck 的服务器，也不会提供给任何模型供应商。通用配置的自动关联只记录供应商名称，每次刷新实时读取那里的 Key，不复制凭证。
+不会发送到 Capypara 的服务器，也不会提供给任何模型供应商。通用配置的自动关联只记录供应商名称，每次刷新实时读取那里的 Key，不复制凭证。
 
 ## 怎么关闭
 
 - **关闭功能**：设置 → 通用 → 订阅用量。关闭后不再读取浏览器 Cookie，也不再调用用量接口。
 - **删除单条订阅**：通用配置 → 订阅，删除时已保存的凭证一并清除。
-- **删掉全部**：删除 `~/.agentdeck/db/` 里对应文件，或直接删除整个数据目录（会丢失所有配置和统计）。
+- **删掉全部**：删除 `~/.capypara/db/` 里对应文件，或直接删除整个数据目录（会丢失所有配置和统计）。
 
 ## 跨设备同步
 
@@ -94,7 +94,7 @@ uTools 版会通过 uTools 的数据同步把一部分文档同步到其他设�
 
 ## 网络请求
 
-除订阅用量和 Skill 安装外，AgentDeck 自身只在你主动操作时联网：
+除订阅用量和 Skill 安装外，Capypara 自身只在你主动操作时联网：
 
 | 场景 | 目标 |
 |---|---|

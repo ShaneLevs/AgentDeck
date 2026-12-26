@@ -8,7 +8,7 @@ The usage pages answer two questions: how many tokens went through recently, and
 
 ## Where token usage comes from
 
-Except for the gateway, AgentDeck does not proxy agent traffic. It reads the session logs and databases each CLI already writes, parses per-call usage, and aggregates.
+Except for the gateway, Capypara does not proxy agent traffic. It reads the session logs and databases each CLI already writes, parses per-call usage, and aggregates.
 
 | App | Source |
 |---|---|
@@ -83,7 +83,7 @@ The Cline, Kimi, Z.ai / GLM, GLM Team, MiniMax, Ollama Cloud, Volcengine, StepFu
 
 ### Getting the credential
 
-For **cookie** services, AgentDeck scans local browser logins:
+For **cookie** services, Capypara scans local browser logins:
 
 - Chromium-based browsers: Chrome, Edge, Brave, Chromium, Vivaldi, Arc, ego lite, Quark, QQ Browser and others; Firefox and Safari too.
 - Chromium browsers outside the built-in list are discovered automatically.

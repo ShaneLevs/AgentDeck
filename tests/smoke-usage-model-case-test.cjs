@@ -9,10 +9,10 @@ const assert = require('node:assert')
 const { pathToFileURL } = require('node:url')
 
 const ROOT = path.join(__dirname, '..')
-const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-case-home-'))
-const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-case-data-'))
-process.env.AGENTDECK_DATA_DIR = DATA
-process.env.AGENTDECK_LOCALE = 'zh-CN'
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-case-home-'))
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-case-data-'))
+process.env.CAPYPARA_DATA_DIR = DATA
+process.env.CAPYPARA_LOCALE = 'zh-CN'
 
 // 品牌/预设数据不随包分发：把 fixtures 样本写成运行时缓存包（同 quick-panel 测试），
 // 供 usage.js 的 model-brands 读取；本测试的模型名无品牌命中，只需加载不报错。

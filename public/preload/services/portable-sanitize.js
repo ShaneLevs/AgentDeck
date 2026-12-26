@@ -3,10 +3,10 @@
 //
 // 镜像包含完整用户配置：供应商 apiKey / headers / 模型 extraHeaders、MCP env/headers、
 // Claude 配置 key / extraFields 都会被共享密钥加密后写入宿主库，新设备同步过去后
-// 能直接解密并转为本地形态使用。共享密钥文档 `agentdeck_sync_key` 本身是记账文档，
+// 能直接解密并转为本地形态使用。共享密钥文档 `sync_key` 本身是记账文档，
 // 不进入业务快照。
 //
-// 兼容：旧版（无 `agentdeck_sync_key` 文档）写出的脱敏快照仍按遗留规则合并，
+// 兼容：旧版（无 `sync_key` 文档）写出的脱敏快照仍按遗留规则合并，
 // 拉取时保留本机已有凭据（下面的 mergeLocalSensitive / mergePortableDoc）。
 const nodeCrypto = require('node:crypto')
 const localCrypto = require('./crypto')
@@ -153,7 +153,7 @@ const toMirrorDoc = (data, options = {}) => {
       next.data.extraFields = mirrorEncryptExtraFields(next.data.extraFields, options)
     }
   }
-  if (typeof next._id === 'string' && next._id.startsWith('agentdeck_config_') && next.key !== undefined) {
+  if (typeof next._id === 'string' && next._id.startsWith('config_') && next.key !== undefined) {
     next.key = mirrorEncryptCipher(next.key, options)
   }
   return next
@@ -262,7 +262,7 @@ const restoreMirrorDoc = (data, key) => {
       next.data.extraFields = restoreDecryptExtraFields(next.data.extraFields, normalizedKey)
     }
   }
-  if (typeof next._id === 'string' && next._id.startsWith('agentdeck_config_') && next.key !== undefined) {
+  if (typeof next._id === 'string' && next._id.startsWith('config_') && next.key !== undefined) {
     next.key = restoreDecryptCipher(next.key, normalizedKey)
   }
   return next
@@ -392,7 +392,7 @@ const clearSensitiveFields = (data) => {
   if (isObject(next.data) && Array.isArray(next.data.extraFields)) {
     next.data.extraFields = []
   }
-  if (typeof next._id === 'string' && next._id.startsWith('agentdeck_config_') && next.key !== undefined) {
+  if (typeof next._id === 'string' && next._id.startsWith('config_') && next.key !== undefined) {
     next.key = ''
   }
   if (Array.isArray(next.extraFields)) next.extraFields = []
@@ -503,7 +503,7 @@ const mergeLocalSensitive = (incoming, local) => {
   if (isObject(next.data) && Array.isArray(next.data.extraFields) && next.data.extraFields.length === 0 && Array.isArray(prev.data?.extraFields)) {
     next.data.extraFields = prev.data.extraFields
   }
-  if (typeof next._id === 'string' && next._id.startsWith('agentdeck_config_') && next.key === '' && typeof prev.key === 'string') {
+  if (typeof next._id === 'string' && next._id.startsWith('config_') && next.key === '' && typeof prev.key === 'string') {
     next.key = prev.key
   }
   if (Array.isArray(next.extraFields) && next.extraFields.length === 0 && Array.isArray(prev.extraFields)) {
@@ -521,21 +521,21 @@ const mergeLocalSensitive = (incoming, local) => {
 const shouldKeepLocalMaster = (incoming, local) => {
   if (!isObject(incoming) || !isObject(local)) return false
   if (
-    incoming._id === 'agentdeck_common_providers' &&
+    incoming._id === 'common_providers' &&
     isEmptyCollection(incoming.data?.providers ?? incoming.providers) &&
     isNonEmptyCollection(local.data?.providers ?? local.providers)
   ) {
     return true
   }
   if (
-    incoming._id === 'agentdeck_common_mcp' &&
+    incoming._id === 'common_mcp' &&
     isEmptyCollection(incoming.data?.mcpServers ?? incoming.mcpServers) &&
     isNonEmptyCollection(local.data?.mcpServers ?? local.mcpServers)
   ) {
     return true
   }
   if (
-    incoming._id === 'agentdeck_group_order' &&
+    incoming._id === 'group_order' &&
     isEmptyCollection(incoming.order) &&
     isEmptyCollection(incoming.columns) &&
     isNonEmptyCollection(local.order)
@@ -555,13 +555,13 @@ const shouldKeepLocalMaster = (incoming, local) => {
 const preserveNonEmptyMaster = (next, local) => {
   if (!shouldKeepLocalMaster(next, local)) return next
   const out = next
-  if (out._id === 'agentdeck_common_providers') {
+  if (out._id === 'common_providers') {
     if (out.data && Array.isArray(out.data.providers)) out.data.providers = local.data?.providers ?? local.providers
     if (Array.isArray(out.providers)) out.providers = local.providers
-  } else if (out._id === 'agentdeck_common_mcp') {
+  } else if (out._id === 'common_mcp') {
     if (isObject(out.data?.mcpServers)) out.data.mcpServers = local.data?.mcpServers ?? local.mcpServers
     if (isObject(out.mcpServers)) out.mcpServers = local.mcpServers
-  } else if (out._id === 'agentdeck_group_order') {
+  } else if (out._id === 'group_order') {
     out.order = local.order
     if (isObject(local.columns)) out.columns = local.columns
   } else if (out._id === 'extra_field_keys') {

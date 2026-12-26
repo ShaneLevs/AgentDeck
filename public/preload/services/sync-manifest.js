@@ -1,6 +1,6 @@
 // 同步清单协议的纯函数工具：清单结构、版本比较、镜像哈希与快照 entries 构建。
 //
-// 清单文档 `agentdeck_sync_manifest` 同时存在于本地共享库与 uTools 宿主库，
+// 清单文档 `sync_manifest` 同时存在于本地共享库与 uTools 宿主库，
 // 由 uTools 云端同步在设备之间流转。版本新的一方用整份快照覆盖另一端；
 // 删除用「entries 里没有这个文档」表达，不依赖单文档删除能否跨设备传播。
 const { isPortableDoc, SYNC_MANIFEST_ID } = require('./portable-docs')

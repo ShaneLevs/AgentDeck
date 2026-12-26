@@ -27,7 +27,7 @@ The protocol decides what shape gets written into each agent. If a target agent 
 - **Manual** — fill every field yourself, useful for self-hosted or internal services.
 - **Brand icons** — recognized providers show their logo; unrecognized ones fall back to initials.
 
-Enter the service root as the base URL, such as `https://api.example.com`. On dispatch, AgentDeck appends or trims the endpoint path according to that agent's rules.
+Enter the service root as the base URL, such as `https://api.example.com`. On dispatch, Capypara appends or trims the endpoint path according to that agent's rules.
 
 ## Models
 

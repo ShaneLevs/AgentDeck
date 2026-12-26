@@ -1,10 +1,10 @@
 // 数据目录搬迁冒烟测试：node tests/smoke-datadir-migrate-test.cjs
 //
 // 验证 local-db.js 的 migrateLegacyDataDir()（uTools 渠道没有 Rust 壳，必须由 JS 搬）：
-//   1. 只有旧数据目录时，dataDir() 解析到 ~/.agentdeck，旧目录消失（rename）
+//   1. 只有旧数据目录时，dataDir() 解析到 ~/.capypara，旧目录消失（rename）
 //   2. 目标目录已存在：真的数据（db/ 等）跳过不合并；只有 crypto.key / 空目录 / 杂项
 //      这类残壳则先挪到 .pre-migrate-* 再迁（残壳挪不开就回退旧目录）
-//   3. 设了 AGENTDECK_DATA_DIR → 完全不动真实目录（测试与特殊部署）
+//   3. 设了 CAPYPARA_DATA_DIR → 完全不动真实目录（测试与特殊部署）
 //   4. 幂等：第二次启动什么都不做
 //
 // HOME 是进程级环境变量，所以每个用例都起一个子进程跑，避免互相污染。
@@ -40,6 +40,7 @@ const runProbe = (home) => {
     env: {
       ...process.env,
       HOME: home,
+      CAPYPARA_DATA_DIR: '',
       AGENTDECK_DATA_DIR: '',
       CCCONFIG_DATA_DIR: '',
       CCSWITCH_DATA_DIR: '',
@@ -123,29 +124,29 @@ console.log(JSON.stringify({
 
 // ==================== 1. rename 搬迁 ====================
 {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-datadir-rename-'))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-datadir-rename-'))
   const legacy = seedLegacy(home, [
     { _id: OLD + 'common_providers', _rev: '1-a', providers: [{ name: 'P1' }] },
     { _id: OLD + 'runtime_id', _rev: '1-b', value: 'f'.repeat(32) },
   ])
   const out = runProbe(home)
-  ok(out.dataDir === path.join(home, '.agentdeck'), `dataDir 指向 ~/.agentdeck（got=${out.dataDir}）`)
+  ok(out.dataDir === path.join(home, '.capypara'), `dataDir 指向 ~/.capypara（got=${out.dataDir}）`)
   ok(!fs.existsSync(legacy), '旧目录已消失（rename 成功）')
-  ok(fs.existsSync(path.join(home, '.agentdeck', 'crypto.key')), '密钥随目录搬过去')
-  ok(fs.existsSync(path.join(home, '.agentdeck', 'runtime.json')), 'runtime.json 随目录搬过去')
-  const docs = fs.readdirSync(path.join(home, '.agentdeck', 'db'))
+  ok(fs.existsSync(path.join(home, '.capypara', 'crypto.key')), '密钥随目录搬过去')
+  ok(fs.existsSync(path.join(home, '.capypara', 'runtime.json')), 'runtime.json 随目录搬过去')
+  const docs = fs.readdirSync(path.join(home, '.capypara', 'db'))
   ok(docs.length === 2, `文档数量完整（got=${docs.length} want=2）`)
   const content = JSON.parse(
-    fs.readFileSync(path.join(home, '.agentdeck', 'db', docFileName(OLD + 'common_providers')), 'utf8'),
+    fs.readFileSync(path.join(home, '.capypara', 'db', docFileName(OLD + 'common_providers')), 'utf8'),
   )
   ok(content.providers?.[0]?.name === 'P1', '文档内容逐字节保留（此处只核对关键字段）')
 
   // 幂等：第二次启动不再搬动任何东西
-  const before = fs.readdirSync(path.join(home, '.agentdeck', 'db')).sort()
+  const before = fs.readdirSync(path.join(home, '.capypara', 'db')).sort()
   const again = runProbe(home)
   ok(again.dataDir === out.dataDir, '第二次启动 dataDir 不变')
   ok(
-    JSON.stringify(fs.readdirSync(path.join(home, '.agentdeck', 'db')).sort()) === JSON.stringify(before),
+    JSON.stringify(fs.readdirSync(path.join(home, '.capypara', 'db')).sort()) === JSON.stringify(before),
     '第二次启动不重写文档（幂等）',
   )
   fs.rmSync(home, { recursive: true, force: true })
@@ -153,45 +154,45 @@ console.log(JSON.stringify({
 
 // ==================== 2. 目标已存在：跳过，不合并 ====================
 {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-datadir-exists-'))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-datadir-exists-'))
   const legacy = seedLegacy(home, [{ _id: OLD + 'old', _rev: '1-a', from: 'legacy' }])
-  fs.mkdirSync(path.join(home, '.agentdeck', 'db'), { recursive: true })
+  fs.mkdirSync(path.join(home, '.capypara', 'db'), { recursive: true })
   fs.writeFileSync(
-    path.join(home, '.agentdeck', 'db', docFileName('agentdeck_new')),
-    JSON.stringify({ _id: 'agentdeck_new', _rev: '1-b', from: 'new' }),
+    path.join(home, '.capypara', 'db', docFileName('new')),
+    JSON.stringify({ _id: 'new', _rev: '1-b', from: 'new' }),
   )
   const out = runProbe(home)
-  ok(out.dataDir === path.join(home, '.agentdeck'), 'dataDir 仍是 ~/.agentdeck')
+  ok(out.dataDir === path.join(home, '.capypara'), 'dataDir 仍是 ~/.capypara')
   ok(fs.existsSync(legacy), '旧目录保留（不删除、不合并）')
   ok(
-    fs.readdirSync(path.join(home, '.agentdeck', 'db')).join(',') === docFileName('agentdeck_new'),
+    fs.readdirSync(path.join(home, '.capypara', 'db')).join(',') === docFileName('new'),
     '新目录没有被旧文档污染',
   )
   fs.rmSync(home, { recursive: true, force: true })
 }
 
 // ==================== 2b. 目标目录只有空壳（crypto.key）：挪开后正常迁移 ====================
-// 真实升级路径里出现过这种状态：早期启动只在 ~/.agentdeck 写了一把 crypto.key，
+// 真实升级路径里出现过这种状态：早期启动只在 ~/.capypara 写了一把 crypto.key，
 // 没有 db/ → 旧逻辑会判定「目标已存在」直接跳过，用户升级后看到空库。
 {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-datadir-partial-'))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-datadir-partial-'))
   const legacyDir = seedLegacy(home, [
     { _id: OLD + 'common_providers', _rev: '1-a', providers: [{ name: 'P1' }] },
     { _id: OLD + 'runtime_id', _rev: '1-b', value: 'f'.repeat(32) },
   ])
   // 目标目录只有一把密钥（模拟真实残留）
-  const target = path.join(home, '.agentdeck')
+  const target = path.join(home, '.capypara')
   fs.mkdirSync(target, { recursive: true })
   fs.writeFileSync(path.join(target, 'crypto.key'), 'b'.repeat(64))
 
   const out = runProbe(home)
-  ok(out.dataDir === target, `残缺目标目录也迁到 ~/.agentdeck（got=${out.dataDir}）`)
+  ok(out.dataDir === target, `残缺目标目录也迁到 ~/.capypara（got=${out.dataDir}）`)
   ok(!fs.existsSync(legacyDir), '旧目录已消失（残壳不挡迁移）')
   const docs = fs.readdirSync(path.join(target, 'db'))
   ok(docs.length === 2, `db/ 文档齐全（got=${docs.length} want=2）`)
   const aside = fs
     .readdirSync(home)
-    .filter((name) => name.startsWith('.agentdeck.pre-migrate-'))
+    .filter((name) => name.startsWith('.capypara.pre-migrate-'))
   ok(aside.length === 1, `残壳被挪到 .pre-migrate-<时间戳>（got=${JSON.stringify(aside)}）`)
   const asideKey = aside[0] && fs.readFileSync(path.join(home, aside[0], 'crypto.key'), 'utf8')
   ok(asideKey === 'b'.repeat(64), '被挪走的残目录里留着原来那把 crypto.key')
@@ -210,11 +211,11 @@ for (const [tag, populate] of [
     fs.writeFileSync(path.join(target, 'notes.txt'), 'hello')
   }],
 ]) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), `agentdeck-datadir-${tag}-`))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), `capypara-datadir-${tag}-`))
   const legacyDir = seedLegacy(home, [
     { _id: OLD + 'common_providers', _rev: '1-a', providers: [{ name: 'P1' }] },
   ])
-  const target = path.join(home, '.agentdeck')
+  const target = path.join(home, '.capypara')
   fs.mkdirSync(target, { recursive: true })
   populate(target)
 
@@ -222,7 +223,7 @@ for (const [tag, populate] of [
   ok(out.dataDir === target, `[${tag}] 残壳不挡迁移（got=${out.dataDir}）`)
   ok(!fs.existsSync(legacyDir), `[${tag}] 旧目录已消失`)
   ok(fs.readdirSync(path.join(target, 'db')).length === 1, `[${tag}] db/ 文档齐全`)
-  const aside = fs.readdirSync(home).filter((n) => n.startsWith('.agentdeck.pre-migrate-'))
+  const aside = fs.readdirSync(home).filter((n) => n.startsWith('.capypara.pre-migrate-'))
   ok(aside.length === 1, `[${tag}] 残壳被挪到 .pre-migrate-*（got=${JSON.stringify(aside)}）`)
   if (aside[0] && tag === 'junk') {
     ok(fs.existsSync(path.join(home, aside[0], 'notes.txt')), `[${tag}] 残壳里的杂项文件被保留`)
@@ -232,11 +233,11 @@ for (const [tag, populate] of [
 
 // ==================== 2d. 残壳挪不开：回退旧目录，不落到空库 ====================
 {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-datadir-blocked-'))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-datadir-blocked-'))
   const legacyDir = seedLegacy(home, [
     { _id: OLD + 'common_providers', _rev: '1-a', providers: [{ name: 'P1' }] },
   ])
-  const target = path.join(home, '.agentdeck')
+  const target = path.join(home, '.capypara')
   fs.mkdirSync(target, { recursive: true })
   fs.writeFileSync(path.join(target, 'crypto.key'), 'b'.repeat(64))
 
@@ -256,7 +257,7 @@ for (const [tag, populate] of [
     ok(JSON.stringify(listTree(legacyDir)) === legacyBefore, '回退时旧目录内容完全没变')
   } else {
     // root 等有权限身份下 rename 会成功：此时必须真迁移完，不能停在空壳
-    ok(out.dataDir === target, `有权限时迁到 ~/.agentdeck（got=${out.dataDir}）`)
+    ok(out.dataDir === target, `有权限时迁到 ~/.capypara（got=${out.dataDir}）`)
     ok(fs.existsSync(path.join(target, 'db')), '有权限时目标目录已有真实 db/')
   }
   fs.rmSync(home, { recursive: true, force: true })
@@ -264,38 +265,48 @@ for (const [tag, populate] of [
 
 // ==================== 3. 显式数据目录：不动真实目录 ====================
 {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-datadir-env-'))
-  const explicit = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-datadir-custom-'))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-datadir-env-'))
+  const explicit = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-datadir-custom-'))
   const legacy = seedLegacy(home, [{ _id: OLD + 'old', _rev: '1-a' }])
   const res = spawnSync(process.execPath, ['-e', probe], {
     encoding: 'utf8',
-    env: { ...process.env, HOME: home, AGENTDECK_DATA_DIR: explicit },
+    env: { ...process.env, HOME: home, CAPYPARA_DATA_DIR: explicit },
   })
   const out = JSON.parse(res.stdout.trim().split('\n').pop())
-  ok(out.dataDir === explicit, `显式 AGENTDECK_DATA_DIR 优先（got=${out.dataDir}）`)
+  ok(out.dataDir === explicit, `显式 CAPYPARA_DATA_DIR 优先（got=${out.dataDir}）`)
   ok(fs.existsSync(legacy), '显式指定目录时不动旧数据目录')
   fs.rmSync(home, { recursive: true, force: true })
   fs.rmSync(explicit, { recursive: true, force: true })
 }
 
-// ==================== 4. 旧环境变量名仍被认（2.x 的 CCCONFIG_DATA_DIR） ====================
+// ==================== 4. 旧环境变量名仍被认（3.x 的 AGENTDECK_DATA_DIR / 2.x 的 CCCONFIG_DATA_DIR） ====================
 {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-datadir-oldenv-'))
-  const explicit = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-datadir-oldenv-data-'))
-  const res = spawnSync(process.execPath, ['-e', probe], {
-    encoding: 'utf8',
-    env: { ...process.env, HOME: home, AGENTDECK_DATA_DIR: '', CCCONFIG_DATA_DIR: explicit },
-  })
-  const out = JSON.parse(res.stdout.trim().split('\n').pop())
-  ok(out.dataDir === explicit, `旧变量 CCCONFIG_DATA_DIR 作回退（got=${out.dataDir}）`)
-  fs.rmSync(home, { recursive: true, force: true })
-  fs.rmSync(explicit, { recursive: true, force: true })
+  for (const [name, tag] of [['AGENTDECK_DATA_DIR', '3.x'], ['CCCONFIG_DATA_DIR', '2.x']]) {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), `capypara-datadir-oldenv-${tag}-`))
+    const explicit = fs.mkdtempSync(path.join(os.tmpdir(), `capypara-datadir-oldenv-${tag}-data-`))
+    const res = spawnSync(process.execPath, ['-e', probe], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        HOME: home,
+        CAPYPARA_DATA_DIR: '',
+        AGENTDECK_DATA_DIR: '',
+        CCCONFIG_DATA_DIR: '',
+        CCSWITCH_DATA_DIR: '',
+        [name]: explicit,
+      },
+    })
+    const out = JSON.parse(res.stdout.trim().split('\n').pop())
+    ok(out.dataDir === explicit, `旧变量 ${name} 作回退（got=${out.dataDir}）`)
+    fs.rmSync(home, { recursive: true, force: true })
+    fs.rmSync(explicit, { recursive: true, force: true })
+  }
 }
 
 // ==================== 5. uTools 完整 preload 入口也走同一套搬迁 ====================
 // 只用插件的用户没有 Rust 壳，数据目录与文档 ID 都必须由 JS 自己搬完。
 {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-datadir-preload-'))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-datadir-preload-'))
   seedLegacy(home, [
     { _id: OLD + 'common_providers', _rev: '1-a', providers: [{ name: 'P1' }] },
     { _id: OLD + 'runtime_id', _rev: '1-b', value: 'f'.repeat(32) },
@@ -307,21 +318,22 @@ for (const [tag, populate] of [
     env: {
       ...process.env,
       HOME: home,
+      CAPYPARA_DATA_DIR: '',
       AGENTDECK_DATA_DIR: '',
       CCCONFIG_DATA_DIR: '',
       CCSWITCH_DATA_DIR: '',
-      AGENTDECK_LOCALE: '',
+      CAPYPARA_LOCALE: '',
     },
   })
   if (res.status !== 0) throw new Error(res.stderr || `preload probe failed: ${res.status}`)
   const out = JSON.parse(res.stdout.trim().split('\n').pop())
-  ok(out.dataDir === path.join(home, '.agentdeck'), `完整 preload 也落到 ~/.agentdeck（got=${out.dataDir}）`)
+  ok(out.dataDir === path.join(home, '.capypara'), `完整 preload 也落到 ~/.capypara（got=${out.dataDir}）`)
   ok(!fs.existsSync(path.join(home, LEGACY_DIR)), '旧目录已消失')
   // 装载 services.js 还会写出网关配置 / 同步状态等运行期文档，只断言种子文档
   const expected = [
-    'agentdeck_common_providers',
-    'agentdeck_runtime_id',
-    'agentdeck_locale_0123456789abcdef0123456789abcdef',
+    'common_providers',
+    'runtime_id',
+    'locale_0123456789abcdef0123456789abcdef',
     'extra_field_keys',
   ]
   ok(expected.every((id) => out.ids.includes(id)), `种子文档全部迁到新 ID（got=${JSON.stringify(out.ids)}）`)

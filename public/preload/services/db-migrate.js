@@ -1,9 +1,10 @@
-// 一次性数据迁移：把历史命名的落库数据改写成 agentdeck。
+// 一次性数据迁移：把历史命名的落库数据改写成 Capypara 的无前缀文档 ID。
 //
 // 覆盖三件事，按顺序执行：
 //   1. DB 文档 ID 前缀 `ccswitch_*` → `ccconfig_*`（1.x 的数据）
 //   2. DB 文档 ID 前缀 `ccconfig_*` → `agentdeck_*`（2.x 的数据）
-//   3. AES 密文升级：旧格式 / v2 固定盐密文 → v3 本机随机密钥密文（API Key / Cookie）
+//   3. DB 文档 ID 前缀 `agentdeck_*` → 去掉产品前缀（3.x 的数据）
+//   4. AES 密文升级：旧格式 / v2 固定盐密文 → v3 本机随机密钥密文（API Key / Cookie）
 //
 // 幂等：只处理「仍带旧前缀」的文档 / 「仍是旧格式」的密文，跑完再跑无事可做。
 // 失败不阻断启动：异常只记日志，下次启动重试（旧档不删，数据不会丢）。
@@ -15,16 +16,17 @@
 const crypto = require('./crypto')
 const legacy = require('./legacy')
 
-const CURRENT_PREFIX = 'agentdeck_' // 当前文档 ID 前缀
-const CONFIG_DOC_PREFIX = 'agentdeck_config_' // 配置类文档（claude 配置 / dispatch 下发档），.key 为 AES 密文
-const PROVIDERS_DOC_ID = 'agentdeck_common_providers' // 供应商主数据档，providers[].apiKey 为 AES 密文
-const SUBSCRIPTIONS_PREFIX = 'agentdeck_subscriptions_'
+const CURRENT_PREFIX = '' // 当前文档 ID 前缀
+const CONFIG_DOC_PREFIX = 'config_' // 配置类文档（claude 配置 / dispatch 下发档），.key 为 AES 密文
+const PROVIDERS_DOC_ID = 'common_providers' // 供应商主数据档，providers[].apiKey 为 AES 密文
+const SUBSCRIPTIONS_PREFIX = 'subscriptions_'
 
-// 历史前缀 → 目标前缀。顺序即执行顺序：1.x 先落到 2.x，2.x 再落到当前名。
-// 两条链式相连，所以老机器（只有 ccswitch_*）一次启动就能走到 agentdeck_*。
+// 历史前缀 → 目标前缀。顺序即执行顺序：1.x 先落到 2.x，2.x 再落到 3.x，
+// 3.x 再把产品前缀剥掉。链式相接，老机器（只有 ccswitch_*）一次启动就能走到无前缀 ID。
 const RENAME_STAGES = [
   { from: legacy.DOC_ID_PREFIX, to: legacy.CCCONFIG_DOC_ID_PREFIX },
-  { from: legacy.CCCONFIG_DOC_ID_PREFIX, to: CURRENT_PREFIX },
+  { from: legacy.CCCONFIG_DOC_ID_PREFIX, to: legacy.AGENTDECK_DOC_ID_PREFIX },
+  { from: legacy.AGENTDECK_DOC_ID_PREFIX, to: CURRENT_PREFIX },
 ]
 
 const db = () => require('./db')
@@ -76,7 +78,7 @@ const migrateDocIdsStage = (from, to) => {
   return migrated
 }
 
-/** 依次跑完所有前缀阶段；`ccswitch_*` 一次调用即可链式迁到 `agentdeck_*`。 */
+/** 依次跑完所有前缀阶段；`ccswitch_*` 一次调用即可链式迁到无前缀 ID。 */
 const migrateDocIds = () => {
   let migrated = 0
   for (const stage of RENAME_STAGES) {
@@ -134,7 +136,7 @@ const migrateCiphertexts = () => {
       migrated += touched ? 1 : 0
     }
   }
-  // 订阅 Cookie：agentdeck_subscriptions_<nativeId>[].cookie
+  // 订阅 Cookie：subscriptions_<nativeId>[].cookie
   for (const doc of db().allDocs() || []) {
     if (!doc || typeof doc._id !== 'string' || !doc._id.startsWith(SUBSCRIPTIONS_PREFIX)) continue
     if (!Array.isArray(doc.items)) continue

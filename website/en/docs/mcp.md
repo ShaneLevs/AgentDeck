@@ -4,7 +4,7 @@ title: MCP servers
 
 # MCP servers
 
-MCP (Model Context Protocol) lets an agent call external tools. AgentDeck manages MCP servers per app, and can also mirror one shared set into several local files.
+MCP (Model Context Protocol) lets an agent call external tools. Capypara manages MCP servers per app, and can also mirror one shared set into several local files.
 
 ## Per-app config
 
@@ -64,7 +64,7 @@ Only the `mcpServers` key is replaced; other top-level keys in the file are pres
 
 "Refresh" first reclaims servers found in local files but missing from the master list (on first entry, "in a file" means enabled and "master only" means disabled), resolves name conflicts in favor of the master, then writes back everywhere.
 
-Untick a location and save: servers written by AgentDeck are removed from that file. Entries from other sources stay.
+Untick a location and save: servers written by Capypara are removed from that file. Entries from other sources stay.
 
 ### A typical setup
 

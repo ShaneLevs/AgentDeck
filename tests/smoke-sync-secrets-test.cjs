@@ -6,12 +6,12 @@ const os = require('node:os')
 const path = require('node:path')
 const nodeCrypto = require('node:crypto')
 
-const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-sync-home-'))
-const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-sync-secrets-'))
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-sync-home-'))
+const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-sync-secrets-'))
 process.env.HOME = HOME
 process.env.USERPROFILE = HOME
-process.env.AGENTDECK_DATA_DIR = DATA_DIR
-delete process.env.AGENTDECK_LOCALE
+process.env.CAPYPARA_DATA_DIR = DATA_DIR
+delete process.env.CAPYPARA_LOCALE
 
 const hostStore = new Map()
 let hostRev = 0
@@ -106,7 +106,7 @@ const syncKey1 = syncKeyStore.getOrCreateSyncKey()
 const localProviderKey = localCrypto.encrypt('sk-live')
 const localConfigKey = localCrypto.encrypt('cfg-live')
 const localProvidersDoc = {
-  _id: 'agentdeck_common_providers',
+  _id: 'common_providers',
   data: {
     providers: [{
       name: 'P1',
@@ -118,7 +118,7 @@ const localProvidersDoc = {
   updatedAt: 10,
 }
 const localMcpDoc = {
-  _id: 'agentdeck_common_mcp',
+  _id: 'common_mcp',
   data: {
     mcpServers: {
       srv: {
@@ -132,7 +132,7 @@ const localMcpDoc = {
   updatedAt: 10,
 }
 const localConfigDoc = {
-  _id: 'agentdeck_config_live',
+  _id: 'config_live',
   name: 'live',
   key: localConfigKey,
   extraFields: [{ key: 'FOO', value: 'live-extra' }],
@@ -179,9 +179,9 @@ localDb.putForce(localProvidersDoc)
 localDb.putForce(localMcpDoc)
 localDb.putForce(localConfigDoc)
 utoolsSync.syncNow()
-const pushedProviders = findHost('agentdeck_common_providers')
-const pushedMcp = findHost('agentdeck_common_mcp')
-const pushedConfig = findHost('agentdeck_config_live')
+const pushedProviders = findHost('common_providers')
+const pushedMcp = findHost('common_mcp')
+const pushedConfig = findHost('config_live')
 const pushedKey = hostKeyDoc()
 ok(!!pushedKey && syncKeyStore.normalizeKey(pushedKey.key)?.equals(syncKey1), '宿主同步密钥文档与本地共享密钥一致')
 ok(syncKeyStore.isSyncCiphertext(pushedProviders?.data?.providers?.[0]?.apiKey), '供应商 apiKey 随快照推送到宿主（密文）')
@@ -191,12 +191,12 @@ ok(syncKeyStore.isSyncCiphertext(pushedConfig?.extraFields?.[0]?.value), '配置
 const pushedJson = JSON.stringify([pushedProviders, pushedMcp, pushedConfig])
 ok(!pushedJson.includes('sk-live') && !pushedJson.includes('live-extra') && !pushedJson.includes('live-mcp-token'), '宿主业务文档不含明文凭据')
 ok(entriesEqual(localManifest().entries, hostManifest().entries), '推送后两侧清单 entries 一致（含凭据密文哈希）')
-eq(localCrypto.decrypt(localDb.get('agentdeck_config_live').key), 'cfg-live', '推送后本地凭据保持本机形态')
+eq(localCrypto.decrypt(localDb.get('config_live').key), 'cfg-live', '推送后本地凭据保持本机形态')
 
 console.log('3. 新设备拉取：云端快照还原完整配置并采用云端同步密钥')
 const peerKey = nodeCrypto.randomBytes(32)
 const peerProvidersLocal = {
-  _id: 'agentdeck_common_providers',
+  _id: 'common_providers',
   data: {
     providers: [{
       name: 'Peer',
@@ -208,12 +208,12 @@ const peerProvidersLocal = {
   updatedAt: 300,
 }
 const peerMcpLocal = {
-  _id: 'agentdeck_common_mcp',
+  _id: 'common_mcp',
   data: { mcpServers: { p: { command: 'peer', env: { TOKEN: 'peer-mcp' }, headers: { B: 'peer-mh' } } } },
   updatedAt: 300,
 }
 const peerConfigLocal = {
-  _id: 'agentdeck_config_peer',
+  _id: 'config_peer',
   name: 'peer-config',
   key: localCrypto.encrypt('cfg-peer'),
   extraFields: [{ key: 'BAR', value: 'peer-extra' }],
@@ -234,15 +234,15 @@ seedHostManifest(peerVersion, { entries: peerEntries, docs: [] })
 
 utoolsSync.syncNow()
 ok(syncKeyStore.tryReadSyncKey()?.equals(peerKey), '拉取后本地采用云端同步密钥')
-const pulledProvider = localDb.get('agentdeck_common_providers')?.data?.providers?.[0]
+const pulledProvider = localDb.get('common_providers')?.data?.providers?.[0]
 eq(pulledProvider?.name, 'Peer', '拉取覆盖供应商主档')
 eq(localCrypto.decrypt(pulledProvider?.apiKey), 'sk-peer', '新设备还原供应商 apiKey（本机密钥可解）')
 eq(pulledProvider?.headers, { Authorization: 'Bearer peer-h' }, '新设备还原供应商请求头')
 eq(pulledProvider?.models?.[0]?.extraHeaders, { 'X-P': 'peer-m' }, '新设备还原模型 extraHeaders')
-const pulledMcp = localDb.get('agentdeck_common_mcp')?.data?.mcpServers?.p
+const pulledMcp = localDb.get('common_mcp')?.data?.mcpServers?.p
 eq(pulledMcp?.env, { TOKEN: 'peer-mcp' }, '新设备还原 MCP env')
 eq(pulledMcp?.headers, { B: 'peer-mh' }, '新设备还原 MCP headers')
-const pulledConfig = localDb.get('agentdeck_config_peer')
+const pulledConfig = localDb.get('config_peer')
 eq(localCrypto.decrypt(pulledConfig?.key), 'cfg-peer', '新设备还原 Claude 配置 key')
 eq(pulledConfig?.extraFields, [{ key: 'BAR', value: 'peer-extra' }], '新设备还原 extraFields')
 ok(sameVersion(localManifest().version, peerVersion), '拉取后本地清单采用云端版本')
@@ -250,24 +250,24 @@ ok(entriesEqual(localManifest().entries, peerEntries), '拉取后本地清单 en
 ok(localDb.get(SYNC_KEY_ID) === null, '同步密钥不落入本地业务文档库')
 
 console.log('4. 拉取后本地继续修改并推送：沿用云端同步密钥重新加密')
-const currentPeerConfig = localDb.get('agentdeck_config_peer')
+const currentPeerConfig = localDb.get('config_peer')
 localDb.put({ ...currentPeerConfig, name: 'peer-config-edited' })
 ok(localManifest().version.ts > peerVersion.ts, '本地修改推进清单版本')
 utoolsSync.syncNow()
-eq(findHost('agentdeck_config_peer')?.name, 'peer-config-edited', '本地修改推送到宿主')
+eq(findHost('config_peer')?.name, 'peer-config-edited', '本地修改推送到宿主')
 ok(syncKeyStore.normalizeKey(hostKeyDoc()?.key)?.equals(peerKey), '推送沿用同一把云端同步密钥')
-ok(syncKeyStore.decryptWithSyncKey(peerKey, findHost('agentdeck_config_peer')?.key) === 'cfg-peer', '本地修改后的宿主密文仍可用云端同步密钥解开')
-ok(syncKeyStore.isSyncCiphertext(findHost('agentdeck_config_peer')?.extraFields?.[0]?.value), '拉取后再推送的 extraFields 仍为密文')
+ok(syncKeyStore.decryptWithSyncKey(peerKey, findHost('config_peer')?.key) === 'cfg-peer', '本地修改后的宿主密文仍可用云端同步密钥解开')
+ok(syncKeyStore.isSyncCiphertext(findHost('config_peer')?.extraFields?.[0]?.value), '拉取后再推送的 extraFields 仍为密文')
 
 console.log('5. 密钥不匹配：拒绝覆盖本地，等待重试')
 const wrongHostKey = nodeCrypto.randomBytes(32)
 seedHostDoc({ _id: SYNC_KEY_ID, key: wrongHostKey.toString('hex'), updatedAt: 900 })
 const bumpVersion = { ts: localManifest().version.ts + 1000, device: 'bad-key-peer' }
 seedHostManifest(bumpVersion, { entries: localManifest().entries })
-const beforeLocal = JSON.stringify(localDb.get('agentdeck_config_peer'))
+const beforeLocal = JSON.stringify(localDb.get('config_peer'))
 utoolsSync.syncNow()
-eq(localDb.get('agentdeck_config_peer')?.name, 'peer-config-edited', '密钥不匹配时本地文档保持不变')
-eq(JSON.stringify(localDb.get('agentdeck_config_peer')), beforeLocal, '密钥不匹配时本地文档内容零改动')
+eq(localDb.get('config_peer')?.name, 'peer-config-edited', '密钥不匹配时本地文档保持不变')
+eq(JSON.stringify(localDb.get('config_peer')), beforeLocal, '密钥不匹配时本地文档内容零改动')
 ok(sameVersion(localManifest().version, bumpVersion) === false, '密钥不匹配时不采用云端清单版本')
 ok(syncKeyStore.tryReadSyncKey()?.equals(peerKey), '密钥不匹配时不覆盖本地同步密钥')
 
@@ -275,12 +275,12 @@ console.log('6. 旧版脱敏快照：无同步密钥文档时仍按遗留规则�
 resetWorld()
 localDb.setWriteHook(null)
 localDb.putForce({
-  _id: 'agentdeck_common_providers',
+  _id: 'common_providers',
   data: { providers: [{ name: 'old-shape', apiKey: localCrypto.encrypt('sk-local-legacy'), headers: { A: '1' } }] },
   updatedAt: 10,
 })
 const legacyHostDoc = {
-  _id: 'agentdeck_common_providers',
+  _id: 'common_providers',
   data: { providers: [{ name: 'old-shape', apiKey: '', headers: { A: '1' } }] },
   updatedAt: 100,
 }
@@ -289,7 +289,7 @@ seedHostDoc(legacyHostDoc)
 const legacyVersion = { ts: localManifest().version.ts + 1000, device: 'legacy-device' }
 seedHostManifest(legacyVersion, { entries: legacyEntries })
 utoolsSync.syncNow()
-eq(localCrypto.decrypt(localDb.get('agentdeck_common_providers')?.data?.providers?.[0]?.apiKey), 'sk-local-legacy', '旧版脱敏快照不清空本机已有 API Key')
+eq(localCrypto.decrypt(localDb.get('common_providers')?.data?.providers?.[0]?.apiKey), 'sk-local-legacy', '旧版脱敏快照不清空本机已有 API Key')
 ok(sameVersion(localManifest().version, legacyVersion), '旧版脱敏快照正常完成拉取')
 
 console.log('7. db-import：宿主新协议镜像文档还原为本地形态')
@@ -297,7 +297,7 @@ resetWorld()
 localDb.setWriteHook(null)
 const importKey = nodeCrypto.randomBytes(32)
 const importLocal = {
-  _id: 'agentdeck_common_providers',
+  _id: 'common_providers',
   data: {
     providers: [{
       name: 'Imported',
@@ -314,7 +314,7 @@ hostRev = 0
 seedHostDoc({ _id: SYNC_KEY_ID, key: importKey.toString('hex'), updatedAt: 400 })
 seedHostDoc(importMirror)
 const importResult = dbImport.importUtoolsData(true)
-const importedProvider = localDb.get('agentdeck_common_providers')?.data?.providers?.[0]
+const importedProvider = localDb.get('common_providers')?.data?.providers?.[0]
 ok(importResult.imported >= 1, 'db-import 导入宿主镜像文档')
 eq(importedProvider?.name, 'Imported', 'db-import 保留主档结构')
 eq(localCrypto.decrypt(importedProvider?.apiKey), 'sk-import', 'db-import 解密并还原供应商 API Key')

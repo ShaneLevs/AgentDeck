@@ -95,7 +95,7 @@ fn wait_for_port(child: &mut Child) -> Result<u16, String> {
             Ok(Ok(line)) => {
                 if let Some(port) = line
                     .trim()
-                    .strip_prefix("AGENTDECK_SIDECAR_PORT=")
+                    .strip_prefix("CAPYPARA_SIDECAR_PORT=")
                     .and_then(|s| s.trim().parse::<u16>().ok())
                 {
                     return Ok(port);
@@ -228,7 +228,7 @@ impl Sidecar {
         if let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(300)) {
             let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
             let req = format!(
-                "POST /shutdown HTTP/1.0\r\nHost: 127.0.0.1\r\nX-AgentDeck-Token: {}\r\nContent-Length: 0\r\n\r\n",
+                "POST /shutdown HTTP/1.0\r\nHost: 127.0.0.1\r\nX-Capypara-Token: {}\r\nContent-Length: 0\r\n\r\n",
                 self.token
             );
             let _ = stream.write_all(req.as_bytes());

@@ -1,12 +1,12 @@
-// uTools 与桌面版共用 ~/.agentdeck 本地文档库：先于其它 service 模块执行，
+// uTools 与桌面版共用 ~/.capypara 本地文档库：先于其它 service 模块执行，
 // 让 config / i18n / 统计等全部走同一份数据。
 // 单测与 usage-worker 不走本入口，仍使用注入的 window.utools.db（见 services/db.js）。
 try {
   const localDb = require("./services/local-db");
   localDb.getNativeId(); // 触发目录创建并验证可写
-  globalThis.__AGENTDECK_USE_LOCAL_DB__ = true;
-  // 先改名再读：2.x 的旧前缀文档要在本机库被其它模块读到之前换成 agentdeck_*
-  // （Rust 侧已把数据目录整体搬到 ~/.agentdeck，这里只处理文档 ID）。
+  globalThis.__CAPYPARA_USE_LOCAL_DB__ = true;
+  // 先改名再读：2.x 的旧前缀文档要在本机库被其它模块读到之前换成 *
+  // （Rust 侧已把数据目录整体搬到 ~/.capypara，这里只处理文档 ID）。
   // 必须在上面的标记之后跑：db() 据此指向本机库，不会去删 uTools 宿主 DB。
   try {
     require("./services/db-migrate").migrateLegacyData();
@@ -22,11 +22,11 @@ try {
   }
   if (typeof window !== "undefined") {
     // 渲染层 DB 也走 db.js 的存储策略分流：本地专属文档永远不落到 utools.db
-    window.agentdeckDb = require("./services/renderer-db").createRendererDb(
+    window.capyparaDb = require("./services/renderer-db").createRendererDb(
       require("./services/db").rendererBackend,
     );
   }
-  // uTools 旧宿主 DB → 共享库（桌面 sidecar 会按 __AGENTDECK_DESKTOP__ 跳过）
+  // uTools 旧宿主 DB → 共享库（桌面 sidecar 会按 __CAPYPARA_DESKTOP__ 跳过）
   var utoolsImportResult = require("./services/db-import").importUtoolsData();
   // 换过文档 ID 前缀后，云端可能只剩别的设备留下的旧前缀可移植文档：单向导入一次
   try {
@@ -36,9 +36,9 @@ try {
   }
 } catch (error) {
   console.error("[local-db] 初始化失败，本地专属数据（订阅凭证、用量统计/缓存等）暂停写入，仅同步配置可回退到 uTools DB:", error);
-  globalThis.__AGENTDECK_USE_LOCAL_DB__ = false;
+  globalThis.__CAPYPARA_USE_LOCAL_DB__ = false;
   if (typeof window !== "undefined") {
-    window.agentdeckDb = require("./services/renderer-db").createRendererDb(
+    window.capyparaDb = require("./services/renderer-db").createRendererDb(
       require("./services/db").rendererBackend,
     );
   }
@@ -187,7 +187,7 @@ window.services = {
   getModelCatalogData: modelCatalog.getModelCatalogData,
   refreshModelCatalog: (force) => modelCatalog.refreshModelCatalog({ force: !!force }),
   getModelCatalogStatus: modelCatalog.getModelCatalogStatus,
-  // 一次性数据迁移（旧命名 ccswitch → agentdeck）：装载期已自动跑过，暴露出来供调试/测试手动触发
+  // 一次性数据迁移（旧命名 ccswitch → capypara）：装载期已自动跑过，暴露出来供调试/测试手动触发
   migrateLegacyData: dbMigrate.migrateLegacyData,
   getLocale: i18n.getLocale,
   setLocale: (locale) => i18n.setLocale(locale),
@@ -790,7 +790,7 @@ window.services = {
       if (!hasData.claude) {
         hasData.claude = db
           .allDocs()
-          .some((d) => d._id.startsWith("agentdeck_config_"));
+          .some((d) => d._id.startsWith("config_"));
       }
     } catch (e) {
       /* ignore */
@@ -965,9 +965,9 @@ const syncLifecycle = () => {
     utoolsSync.start({
       cloudPending: !!(utoolsImportResult && utoolsImportResult.cloudPending),
       reimport: () => {
-        // 云端拉取完成后补跑：旧前缀可移植文档的单向导入 + uTools 宿主库全量重扫
-        require("./services/db-import").importLegacyCloudDocs();
+        // 云端拉取完成后补跑：uTools 宿主库全量重扫（含旧前缀机器档/可移植档），再清理旧档
         require("./services/db-import").importUtoolsData(true);
+        require("./services/db-import").importLegacyCloudDocs();
       },
     });
   } catch (e) {

@@ -2,7 +2,7 @@
 layout: page
 sidebar: false
 aside: false
-title: AgentDeck
+title: Capypara
 description: 一个窗口改完 Claude Code、Codex、Cline 等十四个 AI 编程 CLI 的配置，顺带看 Token 用量。
 ---
 

@@ -8,8 +8,8 @@ const path = require('node:path')
 const assert = require('node:assert')
 
 const ROOT = path.join(__dirname, '..')
-const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-catalog-data-'))
-process.env.AGENTDECK_DATA_DIR = DATA
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-catalog-data-'))
+process.env.CAPYPARA_DATA_DIR = DATA
 
 const { CATALOG_URL, LABS_URL } = require(path.join(ROOT, 'shared/modelBrands/catalogBuild.cjs'))
 const catalog = require(path.join(ROOT, 'public/preload/services/model-catalog.js'))

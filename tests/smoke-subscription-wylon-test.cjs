@@ -4,7 +4,7 @@
 // 到期/401 时 refreshToken 换新（含轮换后的新 refreshToken 写回）、以及错误码分类。
 const assert = require('node:assert')
 
-process.env.AGENTDECK_LOCALE = process.env.AGENTDECK_LOCALE || 'zh-CN'
+process.env.CAPYPARA_LOCALE = process.env.CAPYPARA_LOCALE || 'zh-CN'
 
 const core = require('../public/preload/services/providers/core')
 const adapter = require('../public/preload/services/providers/wylon')

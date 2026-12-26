@@ -250,8 +250,8 @@ onBeforeUnmount(() => {
                     width="2200"
                     height="1800"
                     :alt="isEnglish
-                      ? 'AgentDeck desktop app in shared config: app list on the left, tabs on top and a provider list'
-                      : 'AgentDeck 桌面版通用配置：左侧应用列表、顶部页签和供应商模型列表'"
+                      ? 'Capypara desktop app in shared config: app list on the left, tabs on top and a provider list'
+                      : 'Capypara 桌面版通用配置：左侧应用列表、顶部页签和供应商模型列表'"
                     fetchpriority="high"
                     decoding="async"
                   />
@@ -365,8 +365,8 @@ onBeforeUnmount(() => {
                     width="1800"
                     height="1400"
                     :alt="isEnglish
-                      ? 'AgentDeck shared config panel opened in uTools'
-                      : 'uTools 中打开的 AgentDeck 通用配置面板'"
+                      ? 'Capypara shared config panel opened in uTools'
+                      : 'uTools 中打开的 Capypara 通用配置面板'"
                     loading="lazy"
                     decoding="async"
                   />
@@ -380,8 +380,8 @@ onBeforeUnmount(() => {
                     width="832"
                     height="980"
                     :alt="isEnglish
-                      ? 'AgentDeck desktop tray panel: gateway status and monthly usage'
-                      : 'AgentDeck 桌面版托盘面板：网关运行状态和本月调用统计'"
+                      ? 'Capypara desktop tray panel: gateway status and monthly usage'
+                      : 'Capypara 桌面版托盘面板：网关运行状态和本月调用统计'"
                     loading="lazy"
                     decoding="async"
                   />
@@ -497,7 +497,7 @@ onBeforeUnmount(() => {
 
           <div class="ad-files ad-reveal" :style="{ '--d': '200ms' }" role="img" aria-label="数据目录：一个文档一个 JSON 文件，密钥单独加密保存">
             <div class="ad-files__bar" aria-hidden="true">
-              <code>~/.agentdeck/db/</code>
+              <code>~/.capypara/db/</code>
               <span class="ad-files__lock">AES-256</span>
             </div>
             <ul class="ad-files__list">

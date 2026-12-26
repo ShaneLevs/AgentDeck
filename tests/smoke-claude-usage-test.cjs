@@ -157,7 +157,7 @@ check('今日贡献与落库文档均为去重后的值', () => {
   const today = stats.contributions.find((d) => d.date === todayKey)
   assert.ok(today, `存在 ${todayKey}`)
   assert.strictEqual(today.tokens, 6700)
-  const doc = dbDocs.get('agentdeck_agent_usage_claude_test')
+  const doc = dbDocs.get('agent_usage_claude_test')
   assert.ok(doc, '已落库')
   assert.strictEqual(doc.days[todayKey].tokens, 6700)
 })

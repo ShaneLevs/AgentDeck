@@ -3,10 +3,10 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-quick-panel-'))
-const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-quick-panel-data-'))
-process.env.AGENTDECK_DATA_DIR = DATA
-process.env.AGENTDECK_LOCALE = 'zh-CN'
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-quick-panel-'))
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-quick-panel-data-'))
+process.env.CAPYPARA_DATA_DIR = DATA
+process.env.CAPYPARA_LOCALE = 'zh-CN'
 
 // 品牌/预设数据不随包分发：把 tests/fixtures 样本写成运行时缓存包，preload 侧品牌解析只读这份缓存
 {
@@ -121,7 +121,7 @@ Module._load = function (request, parent, isMain) {
 
 const support = require('../public/preload/services/panel-support')
 const localDb = require('../public/preload/services/local-db')
-globalThis.__AGENTDECK_USE_LOCAL_DB__ = true
+globalThis.__CAPYPARA_USE_LOCAL_DB__ = true
 const nativeId = localDb.getNativeId()
 const panel = require('../public/preload/services/panel')
 const commands = require('../public/preload/services/commands')
@@ -137,8 +137,8 @@ async function main() {
 
   console.log('\n2. 主窗口语言与统计单位从机器档读取')
   const db = require('../public/preload/services/db')
-  db.put({ _id: `agentdeck_locale_${nativeId}`, locale: 'en-US' })
-  db.put({ _id: `agentdeck_stats_unit_${nativeId}`, unit: 'cn' })
+  db.put({ _id: `locale_${nativeId}`, locale: 'en-US' })
+  db.put({ _id: `stats_unit_${nativeId}`, unit: 'cn' })
   const context = panel.panelContext()
   ok(context.locale === 'en-US', '语言按本机文档读取')
   ok(context.statsUnit === 'cn', '统计单位按本机文档读取')
@@ -149,7 +149,7 @@ async function main() {
   ok(typeof panel.handleEnter === 'function', '导出统一入口处理函数')
   ok(panel.isPanelEntry({ code: 'quickPanel' }) === true, '快捷面板 code 命中入口')
   ok(panel.isPanelEntry({ code: 'commonConfig', payload: '快捷面板' }) === true, '指令文案落到默认功能时仍命中入口')
-  ok(panel.isPanelEntry({ code: 'commonConfig', payload: 'AgentDeck' }) === false, '普通通用配置入口不误命中')
+  ok(panel.isPanelEntry({ code: 'commonConfig', payload: 'Capypara' }) === false, '普通通用配置入口不误命中')
   panel.handleEnter({ code: panel.PANEL_CODE, type: 'text', payload: '', from: 'hotkey' })
   await new Promise((resolve) => setImmediate(resolve))
   ok(windows.length === 1, '创建 1 个自定义窗口')
@@ -268,7 +268,7 @@ async function main() {
   const common = require('../public/preload/services/common')
   const db2 = require('../public/preload/services/db')
   db2.put({
-    _id: 'agentdeck_common_providers',
+    _id: 'common_providers',
     data: {
       providers: [
         {
@@ -327,9 +327,9 @@ async function main() {
   )
 
   console.log('\n8. 桌面 / 旧宿主降级')
-  globalThis.__AGENTDECK_DESKTOP__ = true
+  globalThis.__CAPYPARA_DESKTOP__ = true
   ok(support.isSupported() === false, '桌面 sidecar 不注册快捷面板')
-  delete globalThis.__AGENTDECK_DESKTOP__
+  delete globalThis.__CAPYPARA_DESKTOP__
   delete global.window.utools.createBrowserWindow
   ok(support.isSupported() === false, '缺少 createBrowserWindow 时降级')
 

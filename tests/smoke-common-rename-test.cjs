@@ -9,10 +9,10 @@ const os = require('node:os')
 const path = require('node:path')
 
 // 沙箱 HOME：crypto 会在这里生成临时密钥，绝不碰真实数据目录
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-rename-'))
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-rename-'))
 process.env.HOME = home
 process.env.USERPROFILE = home
-process.env.AGENTDECK_DATA_DIR = path.join(home, '.agentdeck')
+process.env.CAPYPARA_DATA_DIR = path.join(home, '.capypara')
 
 // uTools DB 内存桩：与真实宿主一样返回深拷贝，并按 _rev 拒绝冲突写
 const store = new Map()
@@ -74,7 +74,7 @@ const throws = (fn, name) => {
   }
 }
 
-const SUBS_ID = 'agentdeck_subscriptions_rename-test'
+const SUBS_ID = 'subscriptions_rename-test'
 // 主数据：P1 两个模型、P2 一个模型
 common.writeCommonProviders({
   providers: [
@@ -170,7 +170,7 @@ const sanitize = require('../public/preload/services/portable-sanitize.js')
 ok(JSON.stringify(renamed.renamedFrom) === JSON.stringify(['P1']), '记录改名历史（renamedFrom）')
 const merged = sanitize.mergeLocalSensitive(
   {
-    _id: 'agentdeck_common_providers',
+    _id: 'common_providers',
     data: {
       providers: [
         { name: 'P1-renamed', renamedFrom: ['P1'], apiKey: '', headers: {}, models: [{ id: 'm1', extraHeaders: {} }] },
@@ -178,7 +178,7 @@ const merged = sanitize.mergeLocalSensitive(
     },
   },
   {
-    _id: 'agentdeck_common_providers',
+    _id: 'common_providers',
     data: {
       providers: [
         { name: 'P1', apiKey: 'sk-old', headers: { 'X-A': '1' }, models: [{ id: 'm1', extraHeaders: { 'X-M': '2' } }] },
@@ -218,10 +218,10 @@ ok(
 )
 
 console.log('5. 从未开过网关：改名不创建网关配置')
-const autorouteIds = [...store.keys()].filter((id) => id.startsWith('agentdeck_autoroute_config'))
+const autorouteIds = [...store.keys()].filter((id) => id.startsWith('autoroute_config'))
 for (const id of autorouteIds) store.delete(id)
 rename.renameCommonProvider('P2', 'P2-renamed')
-const stillMissing = [...store.keys()].filter((id) => id.startsWith('agentdeck_autoroute_config'))
+const stillMissing = [...store.keys()].filter((id) => id.startsWith('autoroute_config'))
 ok(stillMissing.length === 0, '无网关配置时不生成新文档', stillMissing.join(', '))
 
 fs.rmSync(home, { recursive: true, force: true })

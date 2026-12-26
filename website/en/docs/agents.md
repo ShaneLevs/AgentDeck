@@ -4,7 +4,7 @@ title: Supported apps
 
 # Supported apps
 
-AgentDeck supports fourteen AI coding CLIs. Each has its own config and tabs, with capabilities following what that app actually offers.
+Capypara supports fourteen AI coding CLIs. Each has its own config and tabs, with capabilities following what that app actually offers.
 
 ## Capability matrix
 
@@ -46,7 +46,7 @@ Command Code also has a Taste tab for its preference-learning packages.
 | Cline | `~/.cline/data/settings/providers.json` + `models.json` |
 | Command Code | `~/.commandcode/providers.json` + `settings.json` |
 
-On Windows, `~` is `%USERPROFILE%`. Some apps allow redirecting the home directory through an environment variable, and AgentDeck follows:
+On Windows, `~` is `%USERPROFILE%`. Some apps allow redirecting the home directory through an environment variable, and Capypara follows:
 
 | App | Variable |
 |---|---|

@@ -1,5 +1,5 @@
 // 模型目录运行时状态：数据由 preload 从 models.dev 拉取生成后缓存到
-// ~/.agentdeck/cache/model-catalog/，渲染层启动及主窗口每次重新可见时经 window.services 取整包。
+// ~/.capypara/cache/model-catalog/，渲染层启动及主窗口每次重新可见时经 window.services 取整包。
 // 不再静态 import JSON 进包：所有依赖目录的查询（modelBrands / modelPresets）
 // 都先读 catalogVersion，数据灌入后版本号 +1，computed 与模板渲染自动重算。
 import { ref } from "vue";

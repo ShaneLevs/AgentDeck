@@ -1,4 +1,4 @@
-// 共享本地文档库：uTools preload 与桌面 sidecar 读写同一份 `~/.agentdeck/db/`。
+// 共享本地文档库：uTools preload 与桌面 sidecar 读写同一份 `~/.capypara/db/`。
 //
 // 存储形态沿用桌面版既有实现：`<slug>-<sha1(id) 前 12 位>.json`，一个文档一个文件。
 // 不直接拿文档 ID 当文件名：ID 片段可能来自用户配置，含 `/`、`:`、中文、`..` 都合法；
@@ -23,7 +23,7 @@ const {
 } = require('./sync-manifest')
 
 const MAX_DOC_BYTES = 1024 * 1024
-const RUNTIME_ID_DOC = 'agentdeck_runtime_id'
+const RUNTIME_ID_DOC = 'runtime_id'
 
 // 写钩子：uTools 版用它把可移植文档同步到 utools.db；桌面 sidecar 不安装。
 let _writeHook = null
@@ -57,10 +57,25 @@ const notifyWrite = (op, value) => {
 }
 
 // ==================== 数据目录 ====================
-// 默认 ~/.agentdeck（与 .claude / .dsh / .codex 等 agent 配置同层）。
+// 默认 ~/.capypara（与 .claude / .dsh / .codex 等 agent 配置同层）。
 // 环境变量给测试与特殊部署用，历史变量名由 legacy.readEnv 依次回退。
 
-// 递归复制并逐文件校验大小；任何一步失败都抛出，调用方据此保留旧目录。
+const sleepSync = (ms) => {
+  try {
+    const sab = new SharedArrayBuffer(4)
+    Atomics.wait(new Int32Array(sab), 0, 0, ms)
+  } catch (e) {
+    const end = Date.now() + ms
+    while (Date.now() < end) { /* busy wait fallback */ }
+  }
+}
+
+const sha256File = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+
+/**
+ * 递归复制并逐文件校验（大小 + SHA-256；符号链接比对目标），任何一步失败都抛出，
+ * 调用方据此保留旧目录、不删除原数据。
+ */
 const copyDirVerified = (from, to) => {
   fs.mkdirSync(to, { recursive: true, mode: 0o700 })
   for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
@@ -72,13 +87,16 @@ const copyDirVerified = (from, to) => {
     }
     if (entry.isSymbolicLink()) {
       // 按链接本身复制：跟随目标可能复制出越界文件或无限递归
-      fs.symlinkSync(fs.readlinkSync(src), dest)
+      const link = fs.readlinkSync(src)
+      fs.symlinkSync(link, dest)
+      if (fs.readlinkSync(dest) !== link) throw new Error(`复制后软链不一致: ${src}`)
       continue
     }
     fs.copyFileSync(src, dest)
     const a = fs.statSync(src).size
     const b = fs.statSync(dest).size
     if (a !== b) throw new Error(`复制后大小不一致: ${src} (${a} != ${b})`)
+    if (sha256File(src) !== sha256File(dest)) throw new Error(`复制后校验不一致: ${src}`)
   }
 }
 
@@ -96,72 +114,148 @@ const dataDirHasData = (dir) => {
   return isDir('db') || isFile('runtime.json') || isFile('client.json')
 }
 
+const MIGRATE_LOCK_NAME = '.capypara.migrate.lock'
+const MIGRATE_LOCK_STALE_MS = 30 * 1000
+const MIGRATE_LOCK_TIMEOUT_MS = 2500
+
+const acquireMigrateLock = (home) => {
+  const file = path.join(home, MIGRATE_LOCK_NAME)
+  const deadline = Date.now() + MIGRATE_LOCK_TIMEOUT_MS
+  for (;;) {
+    try {
+      const fd = fs.openSync(file, 'wx', 0o600)
+      try { fs.writeSync(fd, JSON.stringify({ pid: process.pid, ts: Date.now() })) } catch (e) { /* diagnostics */ }
+      fs.closeSync(fd)
+      return () => {
+        try { fs.unlinkSync(file) } catch (e) { if (e.code !== 'ENOENT') console.error(`[local-db] 释放迁移锁失败: ${e.message}`) }
+      }
+    } catch (e) {
+      if (e.code !== 'EEXIST') {
+        console.error(`[local-db] 创建迁移锁失败: ${e.message}`)
+        return null
+      }
+      try {
+        const st = fs.statSync(file)
+        if (Date.now() - st.mtimeMs > MIGRATE_LOCK_STALE_MS) {
+          fs.unlinkSync(file)
+          continue
+        }
+      } catch (e2) {
+        if (e2.code === 'ENOENT') continue
+      }
+      if (Date.now() >= deadline) return null
+      sleepSync(20)
+    }
+  }
+}
+
+const legacyDataDirCandidates = (home) =>
+  (legacy.LEGACY_DATA_DIR_NAMES || [legacy.LEGACY_DATA_DIR_NAME])
+    .map((name) => path.join(home, name))
+    .filter((dir) => {
+      try { return fs.statSync(dir).isDirectory() } catch (e) { return false }
+    })
+
+const moveShellAside = (target) => {
+  const stamp = Math.floor(Date.now() / 1000)
+  for (let n = 0; n < 100; n++) {
+    const aside = `${target}.pre-migrate-${stamp}${n ? `-${n}` : ''}`
+    if (fs.existsSync(aside)) continue
+    fs.renameSync(target, aside)
+    return aside
+  }
+  throw new Error('找不到可用的 .pre-migrate-* 名字')
+}
+
 /**
- * 上一代数据目录 → `~/.agentdeck`（只在 uTools 渠道生效：桌面版的 Rust 壳
+ * 上一代数据目录 → `~/.capypara`（只在 uTools 渠道生效：桌面版的 Rust 壳
  * 在 setup() 里已先搬过，这里会看到目标目录已存在并直接跳过）。
  *
- * - 目标已有数据（`db/`、`runtime.json` 或 `client.json`）：跳过，不覆盖、不合并。
+ * 来源按新到旧依次检查：`.agentdeck`（3.x）、`.ccconfig`（2.x）。只迁第一个存在的。
+ *
+ * - 目标已有数据（`db/`、`runtime.json` 或 `client.json`）：跳过，不覆盖、不合并、不删旧目录。
  * - 目标存在但只是残壳（早期启动只写了一把 crypto.key 之类）：整体挪到
  *   `<target>.pre-migrate-<unix 秒>` 后再正常迁移，避免用户升级后看到空库。
- * - 同卷：rename 一次搬完。
- * - 跨卷 / 权限等 rename 失败：递归复制 + 校验，全部成功后才删旧目录；
- *   任何一步失败都保留旧目录并记日志。
+ * - 同卷：rename 一次搬完，旧目录自然消失。
+ * - 跨卷 / 权限等 rename 失败：复制到临时目录并逐文件校验（大小 + SHA-256），
+ *   通过后原子改名为目标目录，再删除旧目录；任何一步失败都保留旧目录并回退旧目录。
+ * - 跨进程迁移锁避免桌面版与 uTools 同时迁移；拿不到锁时本次不迁移，继续用旧目录。
  */
 const migrateLegacyDataDir = (target) => {
   if (legacy.readEnv('dataDir')) return { skipped: true, reason: 'env' }
   const home = os.homedir()
-  const legacyDir = path.join(home, legacy.LEGACY_DATA_DIR_NAME)
-  if (!fs.existsSync(legacyDir) || !fs.statSync(legacyDir).isDirectory()) {
-    return { skipped: true, reason: 'no-legacy' }
-  }
-  if (fs.existsSync(target)) {
+  const sources = legacyDataDirCandidates(home)
+  if (sources.length === 0) return { skipped: true, reason: 'no-legacy' }
+  const legacyDir = sources[0]
+
+  const release = acquireMigrateLock(home)
+  if (!release) {
     if (dataDirHasData(target)) return { skipped: true, reason: 'exists' }
-    // 残壳：先整体挪开再迁。挪不动就放弃本次迁移（宁可继续用旧目录，也不静默给空库）
-    const aside = `${target}.pre-migrate-${Math.floor(Date.now() / 1000)}`
+    return { skipped: true, reason: 'lock-busy', fallbackDir: legacyDir }
+  }
+
+  let migrated = false
+  let method = 'rename'
+  let tempDir = ''
+  try {
+    if (fs.existsSync(target)) {
+      if (dataDirHasData(target)) return { skipped: true, reason: 'exists' }
+      try {
+        const aside = moveShellAside(target)
+        console.log(`[local-db] 目标数据目录只有空壳，已挪到 ${aside} 后再迁移`)
+      } catch (e) {
+        console.error(
+          `[local-db] 目标数据目录 ${target} 不完整，但挪开失败（${e.message}）；` +
+            `本次不迁移，继续使用旧目录 ${legacyDir}`,
+        )
+        return { skipped: true, reason: 'partial-blocked', fallbackDir: legacyDir }
+      }
+    }
+
     try {
-      fs.renameSync(target, aside)
-      console.log(`[local-db] 目标数据目录只有空壳，已挪到 ${aside} 后再迁移`)
+      fs.renameSync(legacyDir, target)
+      migrated = true
+      method = 'rename'
+      console.log(`[local-db] 已迁移数据目录 ${legacyDir} → ${target}（rename）`)
     } catch (e) {
-      console.error(
-        `[local-db] 目标数据目录 ${target} 不完整，但挪开失败（${e.message}）；` +
-          `本次不迁移，继续使用旧目录 ${legacyDir}`,
-      )
-      return { skipped: true, reason: 'partial-blocked' }
+      console.error(`[local-db] rename 数据目录失败（${e.message}），改为复制：${legacyDir} → ${target}`)
+      tempDir = `${target}.migrating-${process.pid}-${Math.floor(Date.now() / 1000)}`
+      try {
+        fs.rmSync(tempDir, { recursive: true, force: true })
+        copyDirVerified(legacyDir, tempDir)
+        fs.renameSync(tempDir, target)
+        migrated = true
+        method = 'copy'
+        console.log(`[local-db] 已复制校验数据目录 ${legacyDir} → ${target}`)
+      } catch (e2) {
+        console.error(
+          `[local-db] 复制数据目录失败：${e2.message}；旧目录 ${legacyDir} 保留，本次继续使用旧目录`,
+        )
+        try { fs.rmSync(tempDir, { recursive: true, force: true }) } catch (e3) { /* ignore */ }
+        // 目标可能是本次之前创建的残壳已被挪走；清理半截目标，避免下次误判已有数据
+        if (!dataDirHasData(target)) {
+          try { fs.rmSync(target, { recursive: true, force: true }) } catch (e4) {
+            console.error(`[local-db] 清理未完成的迁移目录 ${target} 失败：${e4.message}`)
+          }
+        }
+        return { skipped: true, reason: 'copy-failed', fallbackDir: legacyDir }
+      }
     }
-  }
 
-  try {
-    fs.renameSync(legacyDir, target)
-    console.log(`[local-db] 已迁移数据目录 ${legacyDir} → ${target}（rename）`)
-    return { skipped: false, method: 'rename' }
-  } catch (e) {
-    console.error(`[local-db] rename 数据目录失败（${e.message}），改为复制：${legacyDir} → ${target}`)
-  }
-
-  try {
-    copyDirVerified(legacyDir, target)
-  } catch (e) {
-    console.error(
-      `[local-db] 复制数据目录失败：${e.message}；旧目录 ${legacyDir} 保留，本次继续使用旧目录`,
-    )
-    // 半截副本里可能已经有 db/，留着会让下次启动误判「目标已有数据」而跳过迁移。
-    // 目标是这里自己建的（走到这一步时它原本不存在或是被挪走的残壳），删掉是安全的。
-    try {
-      fs.rmSync(target, { recursive: true, force: true })
-    } catch (e2) {
-      console.error(`[local-db] 清理未完成的迁移目录 ${target} 失败：${e2.message}`)
+    if (migrated && method === 'copy') {
+      try {
+        fs.rmSync(legacyDir, { recursive: true, force: true })
+        console.log(`[local-db] 迁移校验完成，已删除旧数据目录 ${legacyDir}`)
+      } catch (e) {
+        console.error(
+          `[local-db] 已复制到 ${target}，但删除旧目录 ${legacyDir} 失败：${e.message}；旧目录保留，可手动清理`,
+        )
+      }
     }
-    return { skipped: true, reason: 'copy-failed' }
+    return { skipped: false, method, legacyDir }
+  } finally {
+    if (release) release()
   }
-  try {
-    fs.rmSync(legacyDir, { recursive: true, force: true })
-    console.log(`[local-db] 已迁移数据目录 ${legacyDir} → ${target}（复制后删除旧目录）`)
-  } catch (e) {
-    console.error(
-      `[local-db] 已复制到 ${target}，但删除旧目录 ${legacyDir} 失败：${e.message}；旧目录保留，可手动清理`,
-    )
-  }
-  return { skipped: false, method: 'copy' }
 }
 
 // 只解析一次：迁移与目录创建必须基于同一个结果，否则先读到旧目录再写到新目录
@@ -176,11 +270,9 @@ const dataDir = () => {
   const home = os.homedir()
   const target = path.join(home, legacy.DATA_DIR_NAME)
   const result = migrateLegacyDataDir(target)
-  // 复制失败、或残壳挪不开导致本次没迁移时，继续用旧目录（数据可读），下次启动重试。
-  // 不能回落到 target：那里只有空壳，用户会看到空库。
-  _dataDir = result.reason === 'copy-failed' || result.reason === 'partial-blocked'
-    ? path.join(home, legacy.LEGACY_DATA_DIR_NAME)
-    : target
+  // 复制失败、残壳挪不开或迁移锁被占用时，继续用旧目录（数据可读），下次启动重试。
+  // 不能回落到 target：那里可能只有空壳，用户会看到空库。
+  _dataDir = result.fallbackDir || target
   return _dataDir
 }
 
@@ -194,23 +286,13 @@ const ensureDir = () => {
 // ==================== 跨进程共享锁 ====================
 // 桌面端与 uTools 端可能同时写同一数据目录：保护「读当前清单 → 重算 entries /
 // 推进 version → 写回清单」以及 pull 的「复核本地清单 → 应用云端快照 → 写本地清单」。
-// 锁文件 `~/.agentdeck/sync.lock`，open(..., 'wx') 原子创建；超时清理陈旧锁。
+// 锁文件 `~/.capypara/sync.lock`，open(..., 'wx') 原子创建；超时清理陈旧锁。
 // 同步等待很短（默认 1.5s），超时后仍然执行回调：entries 每次从磁盘重算，
 // 版本在锁内基于最新值递增，并发下最终状态仍能收敛。
 
 const SYNC_LOCK_NAME = 'sync.lock'
 const SYNC_LOCK_STALE_MS = 10 * 1000
 const SYNC_LOCK_DEFAULT_TIMEOUT_MS = 1500
-
-const sleepSync = (ms) => {
-  try {
-    const sab = new SharedArrayBuffer(4)
-    Atomics.wait(new Int32Array(sab), 0, 0, ms)
-  } catch (e) {
-    const end = Date.now() + ms
-    while (Date.now() < end) { /* busy wait fallback */ }
-  }
-}
 
 const lockFile = () => path.join(dataDir(), SYNC_LOCK_NAME)
 
@@ -347,7 +429,7 @@ const writeDocFile = (file, doc) => {
 }
 
 // ==================== 本地同步清单 ====================
-// 每次可移植文档成功写入/删除后推进 `agentdeck_sync_manifest`：
+// 每次可移植文档成功写入/删除后推进 `sync_manifest`：
 // entries 从磁盘实际文档重算，version.ts 单调递增（max(now, prev+1, floor+1)）。
 // 清单自身写回走低层写入，不再触发推进或写钩子。
 
@@ -643,7 +725,11 @@ const firstMacAddress = () => {
 const getNativeId = () => {
   // 旧文档名只作只读回退：db-migrate 会把它们改名到 RUNTIME_ID_DOC。
   // 设备 ID 算出来的值必须与 2.x 一致，否则所有 `_<nativeId>` 文档都会孤儿化。
-  const cached = get(RUNTIME_ID_DOC) || get(legacy.CCCONFIG_RUNTIME_ID_DOC) || get(legacy.RUNTIME_ID_DOC)
+  const cached =
+    get(RUNTIME_ID_DOC) ||
+    get(legacy.AGENTDECK_RUNTIME_ID_DOC) ||
+    get(legacy.CCCONFIG_RUNTIME_ID_DOC) ||
+    get(legacy.RUNTIME_ID_DOC)
   if (cached && typeof cached.value === 'string' && cached.value) return cached.value
 
   const seed = `${os.hostname()}|${firstMacAddress()}|${legacy.NATIVE_ID_SEED_SUFFIX}`

@@ -1,7 +1,7 @@
 // 订阅适配器 thirdparty 冒烟测试：node tests/smoke-subscription-thirdparty-test.cjs
 //
 // 不联网：注入假的 ctx.requestJsonRaw，覆盖 New API 账号 / New API Key / Sub2API 的解析与错误码。
-process.env.AGENTDECK_LOCALE = process.env.AGENTDECK_LOCALE || 'zh-CN'
+process.env.CAPYPARA_LOCALE = process.env.CAPYPARA_LOCALE || 'zh-CN'
 
 const assert = require('node:assert')
 

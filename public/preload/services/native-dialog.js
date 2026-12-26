@@ -36,7 +36,7 @@ const confirmWithSystemDialog = (title, message) =>
     if (process.platform === 'win32') {
       const script = [
         'Add-Type -AssemblyName System.Windows.Forms',
-        "$r=[System.Windows.Forms.MessageBox]::Show($env:AGENTDECK_DIALOG_MSG,$env:AGENTDECK_DIALOG_TITLE,[System.Windows.Forms.MessageBoxButtons]::YesNo,[System.Windows.Forms.MessageBoxIcon]::Warning,[System.Windows.Forms.MessageBoxDefaultButton]::Button2)",
+        "$r=[System.Windows.Forms.MessageBox]::Show($env:CAPYPARA_DIALOG_MSG,$env:CAPYPARA_DIALOG_TITLE,[System.Windows.Forms.MessageBoxButtons]::YesNo,[System.Windows.Forms.MessageBoxIcon]::Warning,[System.Windows.Forms.MessageBoxDefaultButton]::Button2)",
         "if($r -eq 'Yes'){ 'allow' } else { 'deny' }",
       ].join('; ')
       execFile(
@@ -48,8 +48,8 @@ const confirmWithSystemDialog = (title, message) =>
           windowsHide: true,
           env: {
             ...process.env,
-            AGENTDECK_DIALOG_TITLE: String(title || ''),
-            AGENTDECK_DIALOG_MSG: String(message || ''),
+            CAPYPARA_DIALOG_TITLE: String(title || ''),
+            CAPYPARA_DIALOG_MSG: String(message || ''),
           },
         },
         (err, stdout) => resolve(!err && String(stdout || '').trim() === 'allow'),
@@ -61,12 +61,12 @@ const confirmWithSystemDialog = (title, message) =>
 
 /**
  * 弹出原生确认框。返回 true 表示用户明确同意。
- * 测试/嵌入环境可通过 globalThis.__AGENTDECK_NATIVE_CONFIRM__ 注入替代实现，
+ * 测试/嵌入环境可通过 globalThis.__CAPYPARA_NATIVE_CONFIRM__ 注入替代实现，
  * 正常运行时始终走 preload 捕获的原生对话框。
  */
 const confirmNative = async (title, message) => {
   const text = `${String(title || '').trim()}\n\n${String(message || '').trim()}`.trim()
-  const injected = globalThis.__AGENTDECK_NATIVE_CONFIRM__
+  const injected = globalThis.__CAPYPARA_NATIVE_CONFIRM__
   if (typeof injected === 'function') {
     try {
       return !!(await injected({ title: String(title || ''), message: String(message || ''), text }))

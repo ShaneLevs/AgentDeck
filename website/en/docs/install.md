@@ -9,19 +9,19 @@ The two distributions install independently and can coexist on the same machine.
 ## uTools plugin
 
 1. Install [uTools](https://u.tools/) for macOS or Windows.
-2. Search for **AgentDeck** in the plugin store and install it.
-3. Type `AgentDeck` (or `通用配置`) in the uTools search box to open it.
+2. Search for **Capypara** in the plugin store and install it.
+3. Type `Capypara` (or `通用配置`) in the uTools search box to open it.
 
 The plugin runs while uTools runs. Quitting uTools stops the plugin and with it the gateway.
 
 ## Desktop app
 
-Download the installer for your platform from [Releases](https://github.com/ShaneLevs/AgentDeck/releases):
+Download the installer for your platform from [Releases](https://github.com/ShaneLevs/Capypara/releases):
 
 | Platform | File |
 |---|---|
-| macOS | `AgentDeck_<version>_<arch>.dmg` |
-| Windows | `AgentDeck_<version>_x64-setup.exe` |
+| macOS | `Capypara_<version>_<arch>.dmg` |
+| Windows | `Capypara_<version>_x64-setup.exe` |
 
 You can also build locally — see [Development](./development).
 
@@ -47,13 +47,13 @@ Node installed through nvm, fnm or volta usually is not on the PATH that Finder 
 
 ```bash
 # macOS
-AGENTDECK_NODE=$(which node) open -a AgentDeck
+CAPYPARA_NODE=$(which node) open -a Capypara
 ```
 
 ```powershell
 # Windows PowerShell
-$env:AGENTDECK_NODE = (Get-Command node).Source
-& "C:\Path\To\AgentDeck.exe"
+$env:CAPYPARA_NODE = (Get-Command node).Source
+& "C:\Path\To\Capypara.exe"
 ```
 
 For a permanent fix, put the variable in your shell profile (macOS) or user environment variables (Windows).
@@ -65,14 +65,14 @@ The desktop app checks for updates under Settings → About, downloads in the ba
 The update manifest comes from the GitHub release:
 
 ```text
-https://github.com/ShaneLevs/AgentDeck/releases/latest/download/latest.json
+https://github.com/ShaneLevs/Capypara/releases/latest/download/latest.json
 ```
 
 Builds without the signing key publish plain installers only, so you reinstall manually. Version numbers only move forward; published assets are never overwritten.
 
 ## Data directory
 
-Both distributions share `~/.agentdeck/` (`%USERPROFILE%\.agentdeck` on Windows). Install the plugin first and the desktop app already has your configs and usage.
+Both distributions share `~/.capypara/` (`%USERPROFILE%\.capypara` on Windows). Install the plugin first and the desktop app already has your configs and usage.
 
 Uninstalling keeps this directory. Remove it by hand for a clean slate — see [Data and privacy](./data-and-privacy).
 

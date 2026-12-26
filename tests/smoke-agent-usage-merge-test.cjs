@@ -1,5 +1,5 @@
 // 统计落库合并冒烟测试：node tests/smoke-agent-usage-merge-test.cjs（仓库根目录运行）
-// 验证 agentdeck_agent_usage_<agent>_<nativeId> 的写入是「与已有文档按天 / 按模型合并」，
+// 验证 agent_usage_<agent>_<nativeId> 的写入是「与已有文档按天 / 按模型合并」，
 // 而不是整份覆盖：源日志被清理或 Agent 重装后，历史日期与模型不会消失。
 // 合并规则：日期取并集；同一天同一模型取用量较大的一份；日级 tokens / input / output 取较大值。
 const fs = require('node:fs')
@@ -7,10 +7,10 @@ const os = require('node:os')
 const path = require('node:path')
 const assert = require('node:assert')
 
-const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-merge-home-'))
-const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-merge-data-'))
-process.env.AGENTDECK_DATA_DIR = DATA
-process.env.AGENTDECK_LOCALE = 'zh-CN'
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-merge-home-'))
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-merge-data-'))
+process.env.CAPYPARA_DATA_DIR = DATA
+process.env.CAPYPARA_LOCALE = 'zh-CN'
 
 // 内存版 utools.db（同 db.js mock 语义）：get 返回拷贝，put 存拷贝
 const docs = new Map()
@@ -43,7 +43,7 @@ const check = (name, fn) => {
   }
 }
 
-const DOC = (agent) => `agentdeck_agent_usage_${agent}_merge-native`
+const DOC = (agent) => `agent_usage_${agent}_merge-native`
 const docOf = (agent) => docs.get(DOC(agent))
 const day = (tokens, models) => ({ date: '', tokens, inputTokens: tokens, outputTokens: 0, models })
 const withDate = (date, tokens, models) => ({ ...day(tokens, models), date })

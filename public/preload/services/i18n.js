@@ -57,17 +57,17 @@ function detectInitialLocale() {
   // uTools preload 与桌面 sidecar 都会提供 window，不受影响。
   if (typeof window === "undefined") return DEFAULT_LOCALE;
   try {
-    // 按机器隔离的文档优先；旧共享档 agentdeck_locale 仅作迁移种子
+    // 按机器隔离的文档优先；旧共享档 locale 仅作迁移种子
     let nativeId = "";
     try {
       nativeId = db.getNativeId() || "";
     } catch (e) {
       /* ignore */
     }
-    const docId = nativeId ? `agentdeck_locale_${nativeId}` : "agentdeck_locale";
+    const docId = nativeId ? `locale_${nativeId}` : "locale";
     let doc = db.get(docId);
-    if (!doc && docId !== "agentdeck_locale") {
-      doc = db.get("agentdeck_locale");
+    if (!doc && docId !== "locale") {
+      doc = db.get("locale");
     }
     if (doc && doc.locale && doc.locale !== "system") {
       const normalized = normalizeLocale(doc.locale);

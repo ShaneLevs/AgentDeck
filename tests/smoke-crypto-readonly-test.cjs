@@ -1,7 +1,7 @@
 // 读密钥路径的只读性冒烟测试：node tests/smoke-crypto-readonly-test.cjs
 //
 // 事故背景：crypto.js 的读路径（decrypt / readKey）曾在密钥缺失时顺手生成 crypto.key，
-// 于是任何一次「只读探测」都会在 ~/.agentdeck 留下一个只有 crypto.key 的残壳；
+// 于是任何一次「只读探测」都会在 ~/.capypara 留下一个只有 crypto.key 的残壳；
 // 数据目录迁移随后把「目标已存在」当成用户已经跑过新版，直接跳过，升级后配置、统计、
 // 订阅全空。下面用沙箱 HOME 证明读路径零副作用，创建只发生在确实要加密时。
 //
@@ -67,6 +67,7 @@ try {
     env: {
       ...process.env,
       HOME: home,
+      CAPYPARA_DATA_DIR: '',
       AGENTDECK_DATA_DIR: '',
       CCCONFIG_DATA_DIR: '',
       CCSWITCH_DATA_DIR: '',
@@ -79,13 +80,13 @@ try {
 
 // ==================== 1. 空 HOME：只读调用前后文件树完全一致 ====================
 {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-crypto-readonly-'))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-crypto-readonly-'))
   const before = treeOf(home)
 
   const out = runIn(home, `
     const crypto = require(${JSON.stringify(CRYPTO)})
     // 模拟「本地库模式」：密钥落点就是数据目录
-    globalThis.__AGENTDECK_USE_LOCAL_DB__ = true
+    globalThis.__CAPYPARA_USE_LOCAL_DB__ = true
     const results = {}
     // 缺密钥的 v3 密文：必须有明确错误码，而不是空串或新密钥
     try { results.decrypt = crypto.decrypt('v3:' + '0'.repeat(32) + ':' + '0'.repeat(32)) }
@@ -117,13 +118,13 @@ try {
 
 // ==================== 2. 迁移成功之后才允许出现新密钥 ====================
 {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-crypto-after-migrate-'))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-crypto-after-migrate-'))
   const legacyDir = path.join(home, legacy.LEGACY_DATA_DIR_NAME)
   fs.mkdirSync(path.join(legacyDir, 'db'), { recursive: true })
   fs.writeFileSync(path.join(legacyDir, 'runtime.json'), '{}')
 
   const out = runIn(home, `
-    globalThis.__AGENTDECK_USE_LOCAL_DB__ = true
+    globalThis.__CAPYPARA_USE_LOCAL_DB__ = true
     const localDb = require(${JSON.stringify(LOCAL_DB)})
     const crypto = require(${JSON.stringify(CRYPTO)})
     const dir = localDb.dataDir()
@@ -140,8 +141,8 @@ try {
   `)
 
   ok(out.ok, `迁移后加密路径可用（got=${JSON.stringify(out)}）`)
-  const target = path.join(home, '.agentdeck')
-  ok(out.result.dir === target, `数据目录已迁到 ~/.agentdeck（got=${out.result.dir}）`)
+  const target = path.join(home, '.capypara')
+  ok(out.result.dir === target, `数据目录已迁到 ~/.capypara（got=${out.result.dir}）`)
   ok(out.result.legacyExists === false, '旧目录已搬走')
   ok(out.result.beforeEncrypt === false, '迁移完成时还没有密钥文件（读路径没有偷偷建）')
   ok(out.result.afterEncrypt === true, '第一次 encrypt 之后才出现 crypto.key')
@@ -153,13 +154,13 @@ try {
 
 // ==================== 3. 迁移失败（残壳挪不开）时读路径仍不创建密钥 ====================
 {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-crypto-blocked-'))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-crypto-blocked-'))
   const legacyDir = path.join(home, legacy.LEGACY_DATA_DIR_NAME)
   fs.mkdirSync(path.join(legacyDir, 'db'), { recursive: true })
   fs.writeFileSync(path.join(legacyDir, 'crypto.key'), 'a'.repeat(64))
   fs.writeFileSync(path.join(legacyDir, 'runtime.json'), '{}')
   // 目标只有一把密钥：残壳。把 home 设成只读后，rename 这个残壳会 EACCES
-  const target = path.join(home, '.agentdeck')
+  const target = path.join(home, '.capypara')
   fs.mkdirSync(target)
   fs.writeFileSync(path.join(target, 'crypto.key'), 'b'.repeat(64))
 
@@ -168,7 +169,7 @@ try {
   let out
   try {
     out = runIn(home, `
-      globalThis.__AGENTDECK_USE_LOCAL_DB__ = true
+      globalThis.__CAPYPARA_USE_LOCAL_DB__ = true
       const localDb = require(${JSON.stringify(LOCAL_DB)})
       return { dataDir: localDb.dataDir() }
     `)
@@ -185,7 +186,7 @@ try {
       ok(JSON.stringify(treeOf(legacyDir)) === JSON.stringify(legacyTree), '回退时旧目录完全没被改动')
     } else {
       // 以 root 等有权限的身份跑时 rename 会成功：此时必须真的迁移完，不能停在空壳
-      ok(resolved === target, `有权限时迁到 ~/.agentdeck（got=${resolved}）`)
+      ok(resolved === target, `有权限时迁到 ~/.capypara（got=${resolved}）`)
       ok(fs.existsSync(path.join(target, 'db')), '有权限时目标目录已有真实 db/')
     }
   }

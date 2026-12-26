@@ -4,7 +4,7 @@ title: MCP 管理
 
 # MCP 管理
 
-MCP（Model Context Protocol）让 agent 调用外部工具。AgentDeck 能逐应用管理 MCP 服务器，也能用一个共享主档把同一批服务器镜像到多个本地文件。
+MCP（Model Context Protocol）让 agent 调用外部工具。Capypara 能逐应用管理 MCP 服务器，也能用一个共享主档把同一批服务器镜像到多个本地文件。
 
 ## 按应用管理
 

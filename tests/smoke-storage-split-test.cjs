@@ -10,11 +10,11 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-storage-split-'))
-const HOME_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-storage-home-'))
-process.env.AGENTDECK_DATA_DIR = DATA_DIR
+const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-storage-split-'))
+const HOME_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-storage-home-'))
+process.env.CAPYPARA_DATA_DIR = DATA_DIR
 process.env.DSH_HOME = HOME_DIR
-delete process.env.AGENTDECK_LOCALE
+delete process.env.CAPYPARA_LOCALE
 
 const hostStore = new Map()
 let hostRev = 0
@@ -88,10 +88,10 @@ const resetHostCalls = () => {
 
 // ==================== 1. 本地库正常：本地专属文档不写宿主 ====================
 console.log('1. 正常本地模式')
-globalThis.__AGENTDECK_USE_LOCAL_DB__ = true
-const SUB_ID = `agentdeck_subscriptions_${localDb.getNativeId()}`
-const DSH_CACHE_ID = `agentdeck_dsh_usage_cache_${localDb.getNativeId()}`
-const AGENT_USAGE_ID = `agentdeck_agent_usage_claude_${localDb.getNativeId()}`
+globalThis.__CAPYPARA_USE_LOCAL_DB__ = true
+const SUB_ID = `subscriptions_${localDb.getNativeId()}`
+const DSH_CACHE_ID = `dsh_usage_cache_${localDb.getNativeId()}`
+const AGENT_USAGE_ID = `agent_usage_claude_${localDb.getNativeId()}`
 
 db.put({ _id: SUB_ID, items: [{ id: 's1', credential: 'v3:test' }], dismissed: [] })
 db.put({ _id: DSH_CACHE_ID, signature: '1:2:3', stats: { summary: {} } })
@@ -101,20 +101,20 @@ ok(localDocIds().has(DSH_CACHE_ID), 'DSH 缓存写入本地库')
 ok(localDocIds().has(AGENT_USAGE_ID), '用量统计写入本地库')
 ok(hostCalls.put === 0, '本地专属文档写入不触碰 uTools DB')
 
-db.put({ _id: 'agentdeck_common_providers', data: { providers: [] }, updatedAt: 1 })
+db.put({ _id: 'common_providers', data: { providers: [] }, updatedAt: 1 })
 resetHostCalls()
 utoolsSync.syncNow()
-ok(hostStore.has('agentdeck_common_providers'), '同步白名单文档镜像到 uTools DB')
-ok(hostStore.has('agentdeck_sync_manifest'), '同步清单写入 uTools DB')
+ok(hostStore.has('common_providers'), '同步白名单文档镜像到 uTools DB')
+ok(hostStore.has('sync_manifest'), '同步清单写入 uTools DB')
 ok(!hostStore.has(SUB_ID), '订阅凭证不进入 uTools DB')
 ok(!hostStore.has(DSH_CACHE_ID), 'DSH 缓存不进入 uTools DB')
 ok(!hostStore.has(AGENT_USAGE_ID), '用量统计不进入 uTools DB')
 
 // ==================== 2. 本地库不可用：拒绝写入同步库 ====================
 console.log('2. 本地库不可用回退态')
-globalThis.__AGENTDECK_USE_LOCAL_DB__ = false
+globalThis.__CAPYPARA_USE_LOCAL_DB__ = false
 // 模拟旧版本遗留在宿主同步库里的本地专属文档
-hostStore.set(`agentdeck_subscriptions_${localDb.getNativeId()}`, {
+hostStore.set(`subscriptions_${localDb.getNativeId()}`, {
   _id: SUB_ID, items: [{ id: 'stale', credential: 'v3:stale' }], dismissed: [], _rev: '1-host',
 })
 resetHostCalls()
@@ -129,13 +129,13 @@ ok(throwsLocalUnavailable(() => db.put({ _id: AGENT_USAGE_ID, days: {} })), '回
 ok(throwsLocalUnavailable(() => db.putForce({ _id: SUB_ID, items: [] })), '回退态 putForce 本地专属同样被拒')
 ok(hostCalls.put === 0, '回退态下被拒写入没有触达宿主同步库')
 
-const res = db.put({ _id: 'agentdeck_config_degraded', name: 'degraded', updatedAt: 2 })
-ok(!!res && res.ok === true && hostStore.has('agentdeck_config_degraded'), '回退态仅同步白名单文档可写宿主库')
+const res = db.put({ _id: 'config_degraded', name: 'degraded', updatedAt: 2 })
+ok(!!res && res.ok === true && hostStore.has('config_degraded'), '回退态仅同步白名单文档可写宿主库')
 
 const renderer = createRendererDb(db.rendererBackend)
-hostStore.set('agentdeck_locale_host-native', { _id: 'agentdeck_locale_host-native', locale: 'zh-CN', _rev: '1-host' })
-ok(renderer.get('agentdeck_locale_host-native') === null, '渲染层后端不读回宿主遗留机器偏好')
-ok(throwsLocalUnavailable(() => renderer.put({ _id: 'agentdeck_locale_host-native', locale: 'zh-CN' })),
+hostStore.set('locale_host-native', { _id: 'locale_host-native', locale: 'zh-CN', _rev: '1-host' })
+ok(renderer.get('locale_host-native') === null, '渲染层后端不读回宿主遗留机器偏好')
+ok(throwsLocalUnavailable(() => renderer.put({ _id: 'locale_host-native', locale: 'zh-CN' })),
   '渲染层后端拒绝把机器偏好写入同步库')
 let rendererDenied = false
 try { renderer.put({ _id: SUB_ID, items: [] }) } catch (e) { rendererDenied = true }
@@ -146,14 +146,14 @@ console.log('3. 订阅保存受保护')
 const subs = require('../public/preload/services/subscriptions')
 resetHostCalls()
 let consentErr = null
-globalThis.__AGENTDECK_NATIVE_CONFIRM__ = () => true
+globalThis.__CAPYPARA_NATIVE_CONFIRM__ = () => true
 const consentPromise = (async () => {
   try { await subs.requestSubscriptionConsent() } catch (e) { consentErr = e }
 })()
 let docErr = null
 try { subs._internal.writeDoc([{ id: 'x', provider: 'open-design', cookie: 'v3:secret' }]) } catch (e) { docErr = e }
 ok(docErr && docErr.code === 'local_unavailable', '订阅凭证保存失败返回 local_unavailable')
-ok(!hostStore.has(`agentdeck_subscription_consent_host-native`), '授权状态不落宿主同步库')
+ok(!hostStore.has(`subscription_consent_host-native`), '授权状态不落宿主同步库')
 ok(hostCalls.put === 0, '订阅保存失败时不写宿主同步库')
 
 // ==================== 4. DSH 缓存 / 用量重放跳过同步库 ====================
@@ -174,8 +174,8 @@ fs.writeFileSync(
 const dshUsage = require('../public/preload/services/dsh-usage')
 const dshResult = dshUsage.readDshUsage(true)
 ok(dshResult.summary.totalTokens === 10, '回退态下 DSH 统计仍可计算')
-ok(!hostStore.has(`agentdeck_dsh_usage_cache_host-native`), '回退态下 DSH 缓存跳过写入，不落宿主库')
-ok(!hostStore.has(`agentdeck_agent_usage_dsh_host-native`), '回退态下 DSH 用量落库跳过，不落宿主库')
+ok(!hostStore.has(`dsh_usage_cache_host-native`), '回退态下 DSH 缓存跳过写入，不落宿主库')
+ok(!hostStore.has(`agent_usage_dsh_host-native`), '回退态下 DSH 用量落库跳过，不落宿主库')
 
 // 构造一条最简 Claude 会话，让 usage worker 产生写队列并在主线程重放
 const claudeDir = path.join(HOME_DIR, '.claude', 'projects', '-tmp-proj')
@@ -195,9 +195,9 @@ const usageAsync = require('../public/preload/services/usage-async')
   const hostKeysBeforeWorker = new Set(hostStore.keys())
   const hostPutsBeforeWorker = hostCalls.put
   await usageAsync.readClaudeUsageAsync()
-  ok(!hostStore.has('agentdeck_agent_usage_claude_host-native'), 'worker 重放不把 Claude 用量写入宿主库')
-  ok(!hostStore.has('agentdeck_heatmap_host-native'), 'worker 重放不把热力图写入宿主库')
-  ok(!hostStore.has('agentdeck_usage_cache_host-native'), 'worker 重放不把 usage 缓存写入宿主库')
+  ok(!hostStore.has('agent_usage_claude_host-native'), 'worker 重放不把 Claude 用量写入宿主库')
+  ok(!hostStore.has('heatmap_host-native'), 'worker 重放不把热力图写入宿主库')
+  ok(!hostStore.has('usage_cache_host-native'), 'worker 重放不把 usage 缓存写入宿主库')
   const savedLocalAfter = localDocIds()
   ok(
     [...savedLocalAfter].every((id) => savedLocalBefore.has(id)),

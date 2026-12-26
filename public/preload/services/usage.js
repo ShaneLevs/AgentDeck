@@ -122,7 +122,7 @@ const calculateStats = (messageRecords, sessionMap, options = {}) => {
 // ==================== 跨 agent 统一落库（「通用」统计页数据源） ====================
 // 设计：各 agent 统计页计算完成后按 agent 落库（读源文件由 agent 自己的统计页负责，
 // 本层只负责存 + 纯 DB 读取聚合，「通用」统计页不重新解析任何源文件）。
-// 文档 ID 按机器隔离：agentdeck_agent_usage_<agent>_<nativeId>（同 heatmap/usage_cache 先例，
+// 文档 ID 按机器隔离：agent_usage_<agent>_<nativeId>（同 heatmap/usage_cache 先例，
 // 统计派生自本机文件，跨设备同步互相覆盖无意义）。
 // days 形状与 heatmap 一致：{ 'YYYY-MM-DD': { tokens, inputTokens, outputTokens, models } }
 // 各 agent 统计页打开时在「计算完成」处落库（Claude 另有自己的热力图历史档）。
@@ -133,7 +133,7 @@ const calculateStats = (messageRecords, sessionMap, options = {}) => {
 // 「通用」统计页合并这些 agent 的落库文档；落库本身的按天 / 按模型合并对所有 agent 生效
 const AGENT_USAGE_IDS = ['claude', 'opencode', 'pi', 'codex', 'omp', 'dsh', 'zcode', 'grok', 'cline', 'commandcode', 'minimax', 'kimi']
 
-const agentUsageDocId = (agent) => `agentdeck_agent_usage_${agent}_${getNativeId()}`
+const agentUsageDocId = (agent) => `agent_usage_${agent}_${getNativeId()}`
 
 // 单个模型条目的用量总量（与统计页「模型分布」同口径：输入 + 输出 + 缓存读写）。
 // 合并时用它判断同一模型的两份数据哪一份更完整。

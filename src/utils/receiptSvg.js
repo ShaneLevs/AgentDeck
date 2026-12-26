@@ -618,7 +618,7 @@ const buildPaper = (data, theme) => {
 
   // 最底部：GitHub 图标 + 项目地址（灰色小字）
   y += 21;
-  const ghLabel = "ShaneLevs/AgentDeck";
+  const ghLabel = "ShaneLevs/Capypara";
   const ghFontSize = 10.5;
   const ghLetterSpacing = 0.4;
   const ghIconSize = 11;
@@ -782,7 +782,7 @@ export function buildGatewayReceiptSvg(data, opts = {}) {
     `<rect x="${px - 16}" y="${py + 19}" width="${W + 32}" height="10" fill="#000" opacity=".14"/>` +
     `<rect x="${px - 16}" y="${py + 29}" width="${W + 32}" height="8" fill="#000" opacity=".08"/>` +
     // 型号与副标题
-    `<text x="${bx + 22}" y="${my + 38}" font-family="${FONT}" font-size="13" font-weight="700" letter-spacing="1.2" fill="${PRINTER.ink}">AgentDeck Printer</text>` +
+    `<text x="${bx + 22}" y="${my + 38}" font-family="${FONT}" font-size="13" font-weight="700" letter-spacing="1.2" fill="${PRINTER.ink}">Capypara Printer</text>` +
     `<text x="${bx + 22}" y="${my + 52}" font-family="${FONT}" font-size="7.5" letter-spacing="1.6" fill="${PRINTER.subInk}">THERMAL RECEIPT PRINTER</text>` +
     // LED 指示灯：工作中（打印时蓝灯闪烁）与已完成（完成后绿灯常亮）
     led(ledY, PRINTER.work, PRINTER.workGlow, "gr-led-work", "0.18") + label(lx + 14, ledY + 8, "WORK") +
@@ -895,7 +895,7 @@ export function buildReceiptMachineSvg(opts = {}) {
     // 机身上盖的像素散热槽
     Array.from({ length: 14 }, (_, i) => `<rect x="${bx + 150 + i * 10}" y="14" width="6" height="3" fill="${PRINTER.bodyRight}"/>`).join("") +
     // 顶部型号
-    `<text x="${bx + 22}" y="34" font-family="${FONT}" font-size="13" font-weight="700" letter-spacing="1.2" fill="${PRINTER.ink}">AgentDeck Printer</text>` +
+    `<text x="${bx + 22}" y="34" font-family="${FONT}" font-size="13" font-weight="700" letter-spacing="1.2" fill="${PRINTER.ink}">Capypara Printer</text>` +
     `<text x="${bx + 22}" y="48" font-family="${FONT}" font-size="7.5" letter-spacing="1.6" fill="${PRINTER.subInk}">THERMAL RECEIPT PRINTER</text>` +
     // LED 指示灯：工作中（打印时蓝灯闪烁）与已完成（完成后绿灯常亮）
     led(ledY, PRINTER.work, PRINTER.workGlow, "gr-led-work", "0.18") + label(lx + 14, ledY + 8, "WORK") +

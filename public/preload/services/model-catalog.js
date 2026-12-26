@@ -2,7 +2,7 @@
 //
 // 唯一数据源是 models.dev：启动/每日检查一次时从 models.dev 拉原始目录，
 // 经 shared/modelBrands/catalogBuild.cjs 本地加工（与 scripts/update-model-presets.mjs 同一份逻辑），
-// 结果缓存到 ~/.agentdeck/cache/model-catalog/catalog.json，原子替换写入。
+// 结果缓存到 ~/.capypara/cache/model-catalog/catalog.json，原子替换写入。
 // 拉取失败保留上一份缓存；从未拉到过时返回空数据（界面退回无图标/无预设填充，
 // 设置页「关于」可手动拉取）。不登记到 local-db 文档库：它不是用户数据，
 // 也不参与 uTools 跨设备同步。
@@ -90,7 +90,7 @@ const defaultFetchText = async (url) => {
   const res = await guardedRequest(url, {
     timeout: 20000,
     maxBytes: url === CATALOG_URL ? CATALOG_MAX_BYTES : TEXT_MAX_BYTES,
-    headers: { "user-agent": "AgentDeck model-catalog" },
+    headers: { "user-agent": "Capypara model-catalog" },
   });
   if (res.status < 200 || res.status >= 300) {
     throw new Error(t("service.modelCatalog.requestFailed", { status: res.status }));
@@ -191,7 +191,7 @@ const refreshModelCatalog = (opts = {}) => {
 const maybeRefreshModelCatalog = () => {
   // 测试进程（tests/ 下的冒烟脚本）禁止真实出站：手动拉取在测试里走注入 fetcher。
   const underTests = /(?:^|\/)tests?\//.test(String(process.argv[1] || "").replace(/\\/g, "/"));
-  if (process.env.AGENTDECK_NO_MODEL_CATALOG_REFRESH || underTests) return Promise.resolve(null);
+  if (process.env.CAPYPARA_NO_MODEL_CATALOG_REFRESH || underTests) return Promise.resolve(null);
   return refreshModelCatalog().catch((e) => {
     console.error("[model-catalog] 自动刷新失败:", e && e.message ? e.message : e);
     return null;

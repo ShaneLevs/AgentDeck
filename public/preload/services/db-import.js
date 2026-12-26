@@ -1,4 +1,4 @@
-// 一次性把 uTools 宿主 DB 搬到共享本地库（`~/.agentdeck/db`）。
+// 一次性把 uTools 宿主 DB 搬到共享本地库（`~/.capypara/db`）。
 //
 // 新版开始 uTools 与桌面版共用本地库，宿主 DB 只作为旧数据来源保留（不删除，
 // 方便回退到旧版插件时仍有数据）。迁移只在 uTools 里执行；桌面 sidecar 的
@@ -28,17 +28,17 @@ const {
   hasSyncCiphertext,
 } = require('./portable-sanitize')
 
-const MARKER_ID = 'agentdeck_utools_import_v1'
-// 合并逻辑版本：统计按天合并上线后 +1，旧版本写下的标记会再跑一次（幂等）
-const IMPORT_VERSION = 2
-const SYNC_STATE_ID = 'agentdeck_utools_sync_state'
+const MARKER_ID = 'utools_import_v3'
+// 合并逻辑版本：4.0.0 文档 ID 去掉产品前缀，旧版本写下的标记会再跑一次（幂等）
+const IMPORT_VERSION = 3
+const SYNC_STATE_ID = 'utools_sync_state'
 
 // 这些文档的 days 是「日期 → 当日用量」，整份按 updatedAt 取舍会丢历史天数
-const DAY_MERGE_PREFIXES = ['agentdeck_agent_usage_', 'agentdeck_heatmap_']
+const DAY_MERGE_PREFIXES = ['agent_usage_', 'heatmap_']
 
-// 3.0.0 之前云端可移植文档的前缀；只读不写、不改动云端原档
-const LEGACY_CLOUD_PREFIX = legacy.CCCONFIG_DOC_ID_PREFIX
-const LEGACY_CLOUD_MARKER_ID = 'agentdeck_utools_import_v2'
+// 4.0.0 之前云端可移植文档的旧前缀（agentdeck_ / ccconfig_ / ccswitch_）
+const LEGACY_CLOUD_PREFIXES = legacy.LEGACY_DOC_ID_PREFIXES
+const LEGACY_CLOUD_MARKER_ID = 'utools_legacy_import_v3'
 
 const isDesktop = () => legacy.readGlobal('desktop') === true
 
@@ -49,6 +49,47 @@ const newer = (incoming, existing) => {
   const b = Number(existing && existing.updatedAt)
   if (Number.isFinite(a) && Number.isFinite(b)) return a > b
   return Number.isFinite(a)
+}
+
+const stripLegacyPrefix = (id) => {
+  if (typeof id !== 'string') return null
+  for (const prefix of legacy.LEGACY_DOC_ID_PREFIXES) {
+    if (id.startsWith(prefix)) return id.slice(prefix.length)
+  }
+  return null
+}
+
+// 兼容读旧宿主文档：当前 ID 优先，回退带旧前缀的名字
+const hostGetCompat = (db, id) => {
+  try {
+    const cur = db.get(id)
+    if (cur) return cur
+    for (const prefix of legacy.LEGACY_DOC_ID_PREFIXES) {
+      const legacyDoc = db.get(prefix + id)
+      if (legacyDoc) return legacyDoc
+    }
+  } catch (e) { /* ignore */ }
+  return null
+}
+
+// 清理宿主库里旧产品前缀的文档（迁移成功 / 新写入生效后调用，幂等）
+const cleanupLegacyHostDocs = (db) => {
+  let removed = 0
+  for (const doc of hostDocs(db)) {
+    if (!doc || typeof doc._id !== 'string') continue
+    if (!legacy.LEGACY_DOC_ID_PREFIXES.some((p) => doc._id.startsWith(p))) continue
+    try {
+      let res = db.remove(doc._id, doc._rev)
+      if (res && res.error && res.name === 'conflict') {
+        const cur = db.get(doc._id)
+        if (cur && cur._rev) res = db.remove(doc._id, cur._rev)
+      }
+      if (!res || !res.error) removed += 1
+    } catch (e) {
+      console.error(`[db-import] 删除旧宿主文档 ${doc._id} 失败: ${e.message || e}`)
+    }
+  }
+  return removed
 }
 
 const rewriteId = (id, hostIds, sharedId) => {
@@ -160,6 +201,7 @@ const importUtoolsData = (force = false) => {
 
   const marker = localDb.get(MARKER_ID)
   if (!force && marker && marker.sourceNativeId === hostId && marker.version === IMPORT_VERSION) {
+    cleanupLegacyHostDocs(hostDb)
     return { imported: 0, skipped: true, reason: 'done', cloudPending: pending }
   }
 
@@ -171,10 +213,9 @@ const importUtoolsData = (force = false) => {
   // 统一按新前缀收拢后再走下面的合并逻辑，避免旧档被当作无关文档忽略。
   docs = docs.map((doc) => {
     if (!doc || typeof doc._id !== 'string') return doc
-    const legacyPrefixes = [legacy.CCCONFIG_DOC_ID_PREFIX, legacy.DOC_ID_PREFIX]
-    const prefix = legacyPrefixes.find((p) => doc._id.startsWith(p))
-    if (!prefix) return doc
-    return { ...doc, _id: 'agentdeck_' + doc._id.slice(prefix.length) }
+    const stripped = stripLegacyPrefix(doc._id)
+    if (stripped === null) return doc
+    return { ...doc, _id: stripped }
   })
 
   const sharedId = localDb.getNativeId()
@@ -183,7 +224,7 @@ const importUtoolsData = (force = false) => {
   const hostIds = [...new Set([hostId, marker && marker.sourceNativeId].filter(Boolean))]
   let hostSyncKey = null
   try {
-    const keyDoc = hostDb.get(SYNC_KEY_ID)
+    const keyDoc = hostGetCompat(hostDb, SYNC_KEY_ID)
     hostSyncKey = keyDoc ? syncKeyStore.normalizeKey(keyDoc.key) : null
   } catch (e) {
     hostSyncKey = null
@@ -299,6 +340,11 @@ const importUtoolsData = (force = false) => {
       })
     }
   })
+  let cleanedLegacy = 0
+  if (failed === 0) {
+    cleanedLegacy = cleanupLegacyHostDocs(hostDb)
+    if (cleanedLegacy) console.log(`[db-import] 已删除旧前缀宿主文档 ${cleanedLegacy} 个`)
+  }
   if (hadManifest && portableChanged) localDb.advanceSyncManifest()
   if (portableChanged) {
     // 云端/旧宿主库导入替换了可移植配置：MCP 本地命令需重新确认
@@ -306,7 +352,7 @@ const importUtoolsData = (force = false) => {
   }
 
   console.log(
-    `[db-import] 已从 uTools 旧库迁移到 ~/.agentdeck：导入 ${imported} 个、` +
+    `[db-import] 已从 uTools 旧库迁移到 ~/.capypara：导入 ${imported} 个、` +
       `按天合并 ${merged} 个、保留本地 ${kept} 个、忽略 ${ignored} 个、失败 ${failed} 个文档`,
   )
   return {
@@ -322,14 +368,15 @@ const importUtoolsData = (force = false) => {
   }
 }
 
-// ==================== 3.0.0：云端旧前缀可移植文档单向导入 ====================
+// ==================== 4.0.0：云端旧前缀可移植文档单向导入 ====================
 
 /**
- * 把云端残留的 2.x 前缀可移植文档以新 ID 一次性写进本地库。
+ * 把云端残留的旧前缀可移植文档（agentdeck_ / ccconfig_ / ccswitch_）以无前缀 ID
+ * 一次性写进本地库，并清理宿主库里的旧前缀文档。
  *
  * - 只认可移植白名单（供应商、MCP、Claude 配置、group_order、extra_field_keys）：
  *   机器档（统计、外观、语言、显隐…）不属于别的设备可覆盖的数据。
- * - 本地已有对应 `agentdeck_*` 时不动（本地更可信），也不删除 / 不改写云端旧档。
+ * - 本地已有对应无前缀文档时不动（本地更可信）。
  * - 只跑一次，用 LEGACY_CLOUD_MARKER_ID 守住；失败不写标记，下次启动重试。
  */
 const importLegacyCloudDocs = (force = false) => {
@@ -347,14 +394,18 @@ const importLegacyCloudDocs = (force = false) => {
     return { imported: 0, skipped: true, reason: 'done' }
   }
 
-  let candidates = []
+  let allDocs = []
   try {
-    const all = hostDb.allDocs(LEGACY_CLOUD_PREFIX)
-    candidates = Array.isArray(all) ? all : (all && Array.isArray(all.docs) ? all.docs : [])
+    const all = hostDb.allDocs()
+    allDocs = Array.isArray(all) ? all : (all && Array.isArray(all.docs) ? all.docs : [])
   } catch (e) {
     console.error('[db-import] 读取云端旧文档失败:', e)
     return { imported: 0, skipped: true, reason: 'read-failed' }
   }
+  let candidates = allDocs.filter((doc) => {
+    if (!doc || typeof doc._id !== 'string') return false
+    return LEGACY_CLOUD_PREFIXES.some((p) => doc._id.startsWith(p))
+  })
 
   let imported = 0
   let kept = 0
@@ -363,9 +414,10 @@ const importLegacyCloudDocs = (force = false) => {
   const hadManifest = !!localDb.readSyncManifest()
   localDb.withSyncApplying(() => {
     for (const doc of candidates) {
-      if (!doc || typeof doc._id !== 'string' || !doc._id.startsWith(LEGACY_CLOUD_PREFIX)) continue
-      const nextId = 'agentdeck_' + doc._id.slice(LEGACY_CLOUD_PREFIX.length)
-      // 只处理当前版本的便携白名单：白名单本身就是按新前缀写的
+      if (!doc || typeof doc._id !== 'string') continue
+      const nextId = stripLegacyPrefix(doc._id)
+      if (nextId === null) continue
+      // 只处理当前版本的便携白名单：白名单本身就是按无前缀写的
       if (!isPortableDoc(nextId)) {
         ignored += 1
         continue
@@ -390,17 +442,19 @@ const importLegacyCloudDocs = (force = false) => {
       })
     }
   })
+  let cleanedLegacy = 0
+  if (failed === 0) cleanedLegacy = cleanupLegacyHostDocs(hostDb)
   if (hadManifest && imported > 0) localDb.advanceSyncManifest()
   if (imported > 0) {
     try { mcpAuth.revokeAll() } catch (e) { console.error('[db-import] 撤销 MCP 执行授权失败:', e && e.message ? e.message : e) }
   }
-  if (imported || failed) {
+  if (imported || failed || cleanedLegacy) {
     console.log(
       `[db-import] 云端旧前缀文档导入 ${imported} 个、保留本地 ${kept} 个、` +
-        `忽略机器档 ${ignored} 个、失败 ${failed} 个`,
+        `忽略机器档 ${ignored} 个、失败 ${failed} 个、清理宿主旧档 ${cleanedLegacy} 个`,
     )
   }
-  return { imported, kept, ignored, failed, skipped: false }
+  return { imported, kept, ignored, failed, cleanedLegacy, skipped: false }
 }
 
 module.exports = {

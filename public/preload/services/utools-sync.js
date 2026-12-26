@@ -1,9 +1,9 @@
 // uTools 跨设备同步（全局版本清单 + 整份快照覆盖）。
 //
-// 本地共享库 `~/.agentdeck/db` 不参与 uTools 云同步：可移植文档（见 ./portable-docs.js）
+// 本地共享库 `~/.capypara/db` 不参与 uTools 云同步：可移植文档（见 ./portable-docs.js）
 // 额外镜像到 `window.utools.db`，由 uTools 的「数据同步」在设备间流转。
 //
-// 协议核心：本地库和宿主库各存一份 `agentdeck_sync_manifest` 清单，清单带全局单调
+// 协议核心：本地库和宿主库各存一份 `sync_manifest` 清单，清单带全局单调
 // 版本号与完整快照索引（entries: id -> 镜像内容哈希）。版本新的一方用整份快照覆盖
 // 另一端的可移植文档集合；删除用「清单里没有该文档」表达，不依赖单文档删除传播。
 //
@@ -57,7 +57,7 @@ const CLOUD_MAX_TRIES = 120
 const DEBOUNCE_MS = 300
 const POLL_MS = 2000
 const BACKUP_KEEP = 5
-const STATUS_EVENT = 'agentdeck:utools-sync-status'
+const STATUS_EVENT = 'capypara:utools-sync-status'
 
 let options = {}
 let running = false
@@ -126,7 +126,13 @@ const hostPortableDocs = (db) => {
 const readHostManifest = (db) => normalizeManifest(safeHostGet(db, SYNC_MANIFEST_ID))
 
 const readHostSyncKey = (db) => {
-  const doc = safeHostGet(db, SYNC_KEY_ID)
+  let doc = safeHostGet(db, SYNC_KEY_ID)
+  if (!doc) {
+    for (const prefix of legacy.LEGACY_DOC_ID_PREFIXES) {
+      doc = safeHostGet(db, prefix + SYNC_KEY_ID)
+      if (doc) break
+    }
+  }
   return doc ? syncKeyStore.normalizeKey(doc.key) : null
 }
 
@@ -220,12 +226,17 @@ const hostPutManifest = (db, manifest) => {
   return 'ok'
 }
 
-// 清理宿主中不在 entries 的可移植文档（尽力而为，不作为正确性前提）。
+// 清理宿主中不在 entries 的可移植文档与旧产品前缀文档（尽力而为，不作为正确性前提）。
 const cleanHostExtras = (db, entries) => {
   let removed = 0
   for (const id of hostPortableDocs(db).keys()) {
     if (Object.prototype.hasOwnProperty.call(entries, id)) continue
     if (hostRemoveDoc(db, id)) removed += 1
+  }
+  for (const doc of hostAllDocs(db)) {
+    if (!doc || typeof doc._id !== 'string') continue
+    if (!legacy.LEGACY_DOC_ID_PREFIXES.some((p) => doc._id.startsWith(p))) continue
+    if (hostRemoveDoc(db, doc._id)) removed += 1
   }
   return removed
 }

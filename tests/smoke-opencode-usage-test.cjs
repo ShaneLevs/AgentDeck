@@ -74,7 +74,7 @@ db.close()
 
 const opencode = require('../public/preload/services/opencode')
 const usage = require('../public/preload/services/usage')
-const DOC_ID = 'agentdeck_agent_usage_opencode_test-native'
+const DOC_ID = 'agent_usage_opencode_test-native'
 const dayKey1 = usage.localDayKey(new Date(DAY1).toISOString())
 const dayKey2 = usage.localDayKey(new Date(DAY2).toISOString())
 

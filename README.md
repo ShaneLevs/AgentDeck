@@ -1,9 +1,9 @@
-# AgentDeck
+# Capypara
 
 **简体中文** | [English](README.en.md)
 
 <p align="center">
-  <img src="docs/assets/banner-zh.png" alt="AgentDeck 头图：一个窗口，改完十四种 AI 编程 CLI 的配置" width="100%">
+  <img src="docs/assets/banner-zh.png" alt="Capypara 头图：一个窗口，改完十四种 AI 编程 CLI 的配置" width="100%">
 </p>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -11,18 +11,18 @@
 [![uTools](https://img.shields.io/badge/uTools-plugin-1a73e8)](https://u.tools/)
 [![Tauri](https://img.shields.io/badge/Tauri-v2-24C8D8)](https://tauri.app/)
 [![Vue](https://img.shields.io/badge/Vue-3-42b883)](https://vuejs.org/)
-[![GitHub stars](https://img.shields.io/github/stars/ShaneLevs/AgentDeck?style=social)](https://github.com/ShaneLevs/AgentDeck/stargazers)
+[![GitHub stars](https://img.shields.io/github/stars/ShaneLevs/Capypara?style=social)](https://github.com/ShaneLevs/Capypara/stargazers)
 
 多应用 AI 配置管理工具，同时提供 [uTools](https://u.tools/) 插件与独立桌面应用（macOS / Windows）两种形态。
 
 把十四个 AI 编程 CLI 的供应商、模型、MCP、Skill、插件与 Token 用量收进一个界面，一键切换供应商，不必再手改 TOML/YAML/JSON。
 
-产品介绍、安装步骤与完整使用文档：**<https://shanelevs.github.io/AgentDeck/>**
+产品介绍、安装步骤与完整使用文档：**<https://shanelevs.github.io/Capypara/>**
 
 <p align="center">
   <picture>
     <source srcset="website/public/shots/hero-shared-config.zh.webp" type="image/webp">
-    <img src="website/public/shots/hero-shared-config.zh.png" alt="AgentDeck 桌面版：通用配置界面" width="100%">
+    <img src="website/public/shots/hero-shared-config.zh.png" alt="Capypara 桌面版：通用配置界面" width="100%">
   </picture>
   <br>
   <sub>桌面版 · 通用配置：供应商与模型主数据，可一键下发到各个 Agent</sub>
@@ -47,7 +47,7 @@
 
 ### 订阅用量隐私说明
 
-订阅用量功能仅在你启用并添加订阅后，读取本机浏览器（Chrome、Edge、Brave、ego lite、Quark 等 Chromium 系应用，以及 Firefox、Safari）的 Cookie，或使用你粘贴的 API Key（以及本机 Cline 客户端的登录态）。macOS 读取浏览器 Cookie 时会通过系统 Keychain 解密对应的 Safe Storage 密钥。Cookie、API Key 与其它凭证仅保存在本机并以 AES-256-CBC 加密（密钥文件 `~/.agentdeck/crypto.key`，仅本人可读写，不进入 uTools 同步），只会发送到对应服务的官方域名（如 `open-design.ai`、`platform.stepfun.com`、`opencode.ai`、`api.commandcode.ai`、`api.cline.bot`、`api.kimi.com`、`api.z.ai`、`api.minimax.io`、`ollama.com`、`open.volcengineapi.com`、`bailian.console.aliyun.com`、`bailian-cs.console.aliyun.com`、`modelstudio.console.alibabacloud.com`、`bailian-singapore-cs.alibabacloud.com` 等）。这些凭据不会上传到 AgentDeck 服务器，也不会提供给任何模型供应商。通用配置的自动关联只记录供应商名，每次刷新实时读取那里的 Key，不复制凭证。用户可在「通用配置 → 订阅」删除订阅，或在设置中关闭订阅用量；关闭后不再读取浏览器 Cookie 或调用订阅用量接口。
+订阅用量功能仅在你启用并添加订阅后，读取本机浏览器（Chrome、Edge、Brave、ego lite、Quark 等 Chromium 系应用，以及 Firefox、Safari）的 Cookie，或使用你粘贴的 API Key（以及本机 Cline 客户端的登录态）。macOS 读取浏览器 Cookie 时会通过系统 Keychain 解密对应的 Safe Storage 密钥。Cookie、API Key 与其它凭证仅保存在本机并以 AES-256-CBC 加密（密钥文件 `~/.capypara/crypto.key`，仅本人可读写，不进入 uTools 同步），只会发送到对应服务的官方域名（如 `open-design.ai`、`platform.stepfun.com`、`opencode.ai`、`api.commandcode.ai`、`api.cline.bot`、`api.kimi.com`、`api.z.ai`、`api.minimax.io`、`ollama.com`、`open.volcengineapi.com`、`bailian.console.aliyun.com`、`bailian-cs.console.aliyun.com`、`modelstudio.console.alibabacloud.com`、`bailian-singapore-cs.alibabacloud.com` 等）。这些凭据不会上传到 Capypara 服务器，也不会提供给任何模型供应商。通用配置的自动关联只记录供应商名，每次刷新实时读取那里的 Key，不复制凭证。用户可在「通用配置 → 订阅」删除订阅，或在设置中关闭订阅用量；关闭后不再读取浏览器 Cookie 或调用订阅用量接口。
 
 ### 致谢
 
@@ -76,36 +76,36 @@
 
 ## 安装
 
-**uTools 插件** — 在 uTools 插件商店搜索 **AgentDeck** 安装。
+**uTools 插件** — 在 uTools 插件商店搜索 **Capypara** 安装。
 
-**桌面应用（macOS / Windows）** — 从 [Releases](https://github.com/ShaneLevs/AgentDeck/releases) 下载 `.dmg`（macOS）或 `*-setup.exe`（Windows）。发布 Release 时 GitHub Actions 会自动构建并挂上这两个安装包；都需要本机已安装 Node.js ≥ 18（应用刻意不内置运行时）。
+**桌面应用（macOS / Windows）** — 从 [Releases](https://github.com/ShaneLevs/Capypara/releases) 下载 `.dmg`（macOS）或 `*-setup.exe`（Windows）。发布 Release 时 GitHub Actions 会自动构建并挂上这两个安装包；都需要本机已安装 Node.js ≥ 18（应用刻意不内置运行时）。
 
 本地构建（当前平台）：
 
 ```bash
 npm install
 npm run tauri:build
-# macOS → release/AgentDeck_<版本>_<arch>.dmg
-# Windows → release/AgentDeck_<版本>_x64-setup.exe
+# macOS → release/Capypara_<版本>_<arch>.dmg
+# Windows → release/Capypara_<版本>_x64-setup.exe
 # Tauri 原始产物仍在 src-tauri/target/release/bundle/ 下，
 # scripts/collect-release.mjs 在构建末尾复制一份到仓库根的 release/
 ```
 
-应用数据存放于 `~/.agentdeck/`（Windows 为 `%USERPROFILE%\.agentdeck`）。关闭窗口只是隐藏到托盘，本地网关继续运行：左键单击托盘图标打开状态面板（网关统计、订阅用量、快捷动作），右键单击显示窗口。
+应用数据存放于 `~/.capypara/`（Windows 为 `%USERPROFILE%\.capypara`）。关闭窗口只是隐藏到托盘，本地网关继续运行：左键单击托盘图标打开状态面板（网关统计、订阅用量、快捷动作），右键单击显示窗口。
 
 如果 Node 是通过 nvm/fnm/volta 安装的、从 Finder / 开始菜单启动后应用找不到它，可显式指定：
 
 ```bash
 # macOS
-AGENTDECK_NODE=$(which node) open -a AgentDeck
+CAPYPARA_NODE=$(which node) open -a Capypara
 # Windows（PowerShell，先设置变量再启动应用）
-$env:AGENTDECK_NODE = (Get-Command node).Source
-& "C:\Path\To\AgentDeck.exe"
+$env:CAPYPARA_NODE = (Get-Command node).Source
+& "C:\Path\To\Capypara.exe"
 ```
 
 ## 使用方式
 
-uTools 中输入关键词唤起对应应用：`AgentDeck` / `通用配置`（指向通用配置）、`Claude Code配置`、`OpenCode配置`、`Pi Agents配置`、`omp配置`、`Codex配置`、`Kimi Code配置`、`MiniMax Code配置`、`Qoder配置`、`ZCode配置`、`Hermes配置`、`dsh配置`、`Grok Build配置`、`Cline配置`、`Command Code配置`。粘贴 SkillHub / 魔搭链接、skills.sh 详情页链接或 `npx skills add` 命令进入 Skill 安装；`pi install <包名>` 进入 Pi Extension 安装。
+uTools 中输入关键词唤起对应应用：`Capypara` / `通用配置`（指向通用配置）、`Claude Code配置`、`OpenCode配置`、`Pi Agents配置`、`omp配置`、`Codex配置`、`Kimi Code配置`、`MiniMax Code配置`、`Qoder配置`、`ZCode配置`、`Hermes配置`、`dsh配置`、`Grok Build配置`、`Cline配置`、`Command Code配置`。粘贴 SkillHub / 魔搭链接、skills.sh 详情页链接或 `npx skills add` 命令进入 Skill 安装；`pi install <包名>` 进入 Pi Extension 安装。
 
 独立桌面应用没有搜索框：启动后进入「通用配置」，通过左侧栏切换应用。
 
@@ -143,7 +143,7 @@ gh release create vX.Y.Z --generate-notes
 - tag 必须等于 `v` + `package.json` 版本；发布正式 Release（非 draft / prerelease），才会触发桌面版构建并进入 `releases/latest`。
 - 桌面版自动更新依赖 Actions Secret `TAURI_SIGNING_PRIVATE_KEY`，私钥必须与 `src-tauri/tauri.conf.json` 的 `plugins.updater.pubkey` 成对；私钥有密码时再加 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。Secret 缺失时只发布普通安装包，不会生成更新包。
 - CI 的 `updater-manifest` job 会合并各平台 `.sig` 并上传 `latest.json`。发布后确认 Release 包含 dmg / exe / `.app.tar.gz` / `.sig` / `latest.json`。
-- 更新源：`https://github.com/ShaneLevs/AgentDeck/releases/latest/download/latest.json`。版本号只增不减，不要复用或覆盖同一版本的 tag / 资产；发坏了升补丁版本重发。
+- 更新源：`https://github.com/ShaneLevs/Capypara/releases/latest/download/latest.json`。版本号只增不减，不要复用或覆盖同一版本的 tag / 资产；发坏了升补丁版本重发。
 - macOS 更新包需要 `app` 构建目标（workflow 已用 `--bundles app,dmg`）；uTools 插件仍需手动上传 `dist/`。
 
 ## 技术栈

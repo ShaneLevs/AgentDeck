@@ -6,13 +6,13 @@ title: 快速开始
 
 第一次打开时，目标是把一个供应商的模型写进一个 agent 的配置，然后回到终端确认它真的生效。大约需要三分钟。
 
-## 1. 打开 AgentDeck
+## 1. 打开 Capypara
 
 **uTools 版**：在 uTools 输入框里输入关键词进入对应应用。
 
 | 关键词 | 打开 |
 |---|---|
-| `AgentDeck` / `通用配置` | 通用配置 |
+| `Capypara` / `通用配置` | 通用配置 |
 | `Claude Code配置` | Claude Code |
 | `Codex配置` | Codex |
 | `Grok Build配置` | Grok Build |

@@ -18,7 +18,7 @@ const check = async (name, fn) => {
   catch (e) { results.push(['FAIL', name + ' — ' + e.message]) }
 }
 
-const MISSING = 'agentdeck-no-such-command-xyz'
+const MISSING = 'capypara-no-such-command-xyz'
 const env = process.env
 
 const main = async () => {
@@ -32,7 +32,7 @@ const main = async () => {
 
   await check('双形态 Agent：CLI 在、桌面版不在 → forms 两段且各自状态正确', async () => {
     const r = await probeAgent(
-      { id: 'x', cli: ['node'], desktop: ['AgentDeckNoSuchApp'] },
+      { id: 'x', cli: ['node'], desktop: ['CapyparaNoSuchApp'] },
       env,
     )
     assert.strictEqual(r.installed, true)
@@ -44,7 +44,7 @@ const main = async () => {
 
   await check('双形态 Agent：两者都不在 → installed=false，forms 仍带两段（都是未安装）', async () => {
     const r = await probeAgent(
-      { id: 'x', cli: [MISSING], desktop: ['AgentDeckNoSuchApp'] },
+      { id: 'x', cli: [MISSING], desktop: ['CapyparaNoSuchApp'] },
       env,
     )
     assert.strictEqual(r.installed, false)
@@ -55,7 +55,7 @@ const main = async () => {
 
   await check('CLI 探测与桌面版探测并行：二者耗时接近单个超时，而不是相加', async () => {
     const started = Date.now()
-    await probeAgent({ id: 'x', cli: [MISSING], desktop: ['AgentDeckNoSuchApp'] }, env)
+    await probeAgent({ id: 'x', cli: [MISSING], desktop: ['CapyparaNoSuchApp'] }, env)
     const ms = Date.now() - started
     // 串行时至少两次 ENOENT 查找 + 一次 plutil 调用；并行下应远低于单次 3s 超时
     assert.ok(ms < 3000, `耗时 ${ms}ms 超过单次探测超时`)
@@ -72,7 +72,7 @@ const main = async () => {
     tempRoots.push(dir)
     return dir
   }
-  const fakeRoot = makeRoot('agentdeck-oc-apps-')
+  const fakeRoot = makeRoot('capypara-oc-apps-')
   const fakeApp = path.join(fakeRoot, 'OpenCode.app')
   const makeFakeApp = (version) => {
     fs.rmSync(fakeApp, { recursive: true, force: true })
@@ -96,7 +96,7 @@ const main = async () => {
 
   await check('OpenCode：CLI 在、桌面版不在 → 已安装，仅 CLI 一段有版本', async () => {
     // 空目录：伪造 app 不存在，真实 /Applications 也不参与
-    const emptyRoot = makeRoot('agentdeck-oc-empty-')
+    const emptyRoot = makeRoot('capypara-oc-empty-')
     const r = await probeOpenCode(['node'], [emptyRoot])
     assert.strictEqual(r.installed, true)
     assert.strictEqual(r.forms.cli.installed, true)
@@ -127,7 +127,7 @@ const main = async () => {
   })
 
   await check('OpenCode：两者都不在 → 未安装，forms 带两段且都是 false', async () => {
-    const emptyRoot = makeRoot('agentdeck-oc-none-')
+    const emptyRoot = makeRoot('capypara-oc-none-')
     const r = await probeOpenCode([MISSING], [emptyRoot])
     assert.strictEqual(r.installed, false)
     assert.strictEqual(r.version, '')
@@ -136,7 +136,7 @@ const main = async () => {
   })
 
   await check('OpenCode 桌面版只认完整 App Bundle：空壳目录不算安装', async () => {
-    const shellRoot = makeRoot('agentdeck-oc-shell-')
+    const shellRoot = makeRoot('capypara-oc-shell-')
     fs.mkdirSync(path.join(shellRoot, 'OpenCode.app', 'Contents'), { recursive: true })
     const r = await probeOpenCode([MISSING], [shellRoot])
     assert.strictEqual(r.forms.desktop.installed, false)
@@ -146,7 +146,7 @@ const main = async () => {
   await check('OpenCode 配置目录与 CLI/桌面版来源无关：始终是 HOME 下的同一份', () => {
     // 配置读取用 window.utools.getPath('home')，与探测到哪种形态无关（两种形态共用一份配置）
     global.window = global.window || {}
-    const fakeHome = makeRoot('agentdeck-oc-home-')
+    const fakeHome = makeRoot('capypara-oc-home-')
     window.utools = { getPath: () => fakeHome }
     const opencode = require('../public/preload/services/opencode.js')
     assert.strictEqual(

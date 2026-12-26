@@ -24,15 +24,15 @@
 
   // 端口/token 由 Rust 侧 webview.eval 注入（与前端同一份产物，不存在旧全局名混用）
   function sidecarPort() {
-    const port = window.__AGENTDECK_PORT__;
+    const port = window.__CAPYPARA_PORT__;
     if (!port) {
-      throw new Error("AgentDeck: sidecar port is not injected (window.__AGENTDECK_PORT__ missing)");
+      throw new Error("Capypara: sidecar port is not injected (window.__CAPYPARA_PORT__ missing)");
     }
     return port;
   }
 
   function sidecarToken() {
-    return window.__AGENTDECK_TOKEN__ || "";
+    return window.__CAPYPARA_TOKEN__ || "";
   }
 
   function rpcSync(path, body) {
@@ -41,16 +41,16 @@
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `http://127.0.0.1:${port}${path}`, false); // 同步，保持既有调用语义
     xhr.setRequestHeader("Content-Type", "application/json");
-    if (token) xhr.setRequestHeader("X-AgentDeck-Token", token);
+    if (token) xhr.setRequestHeader("X-Capypara-Token", token);
     xhr.send(JSON.stringify(body));
 
     if (xhr.status !== 200) {
-      throw new Error(`AgentDeck: ${path} HTTP ${xhr.status}`);
+      throw new Error(`Capypara: ${path} HTTP ${xhr.status}`);
     }
     try {
       return JSON.parse(xhr.responseText);
     } catch (e) {
-      throw new Error(`AgentDeck: ${path} returned invalid JSON: ${xhr.responseText.slice(0, 120)}`);
+      throw new Error(`Capypara: ${path} returned invalid JSON: ${xhr.responseText.slice(0, 120)}`);
     }
   }
 
@@ -60,7 +60,7 @@
       return pollAsyncTask(method, payload.taskId);
     }
     if (!payload.ok) {
-      const err = new Error(`AgentDeck: ${method} failed: ${payload.error}`);
+      const err = new Error(`Capypara: ${method} failed: ${payload.error}`);
       // 服务层的结构化错误码有两套历史命名（code / svcCode）：两个都挂上，
       // 渲染层才能按 e.code 选文案（订阅用量），旧调用方继续看 e.svcCode。
       err.code = payload.code || "";
@@ -74,37 +74,37 @@
   // 服务端长轮询上限 25s（到点回 pending），客户端收到 pending 立即重连；
   // 35s 网络超时兜底 sidecar 无响应的情况。
   function pollAsyncTask(method, taskId) {
-    const port = window.__AGENTDECK_PORT__;
-    const token = window.__AGENTDECK_TOKEN__ || "";
+    const port = window.__CAPYPARA_PORT__;
+    const token = window.__CAPYPARA_TOKEN__ || "";
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", `http://127.0.0.1:${port}/rpc-poll`, true); // 异步
       xhr.timeout = 35000;
       xhr.setRequestHeader("Content-Type", "application/json");
-      if (token) xhr.setRequestHeader("X-AgentDeck-Token", token);
+      if (token) xhr.setRequestHeader("X-Capypara-Token", token);
       xhr.onload = () => {
         if (xhr.status !== 200) {
-          reject(new Error(`AgentDeck: ${method} poll HTTP ${xhr.status}`));
+          reject(new Error(`Capypara: ${method} poll HTTP ${xhr.status}`));
           return;
         }
         let payload;
         try {
           payload = JSON.parse(xhr.responseText);
         } catch (e) {
-          reject(new Error(`AgentDeck: ${method} poll returned invalid JSON`));
+          reject(new Error(`Capypara: ${method} poll returned invalid JSON`));
           return;
         }
         if (payload.status === "done") resolve(payload.value);
         else if (payload.status === "pending") resolve(pollAsyncTask(method, taskId));
         else if (payload.status === "error") {
-          const err = new Error(`AgentDeck: ${method} failed: ${payload.error}`);
+          const err = new Error(`Capypara: ${method} failed: ${payload.error}`);
           err.code = payload.code || "";
           err.svcCode = payload.svcCode || "";
           reject(err);
-        } else reject(new Error(`AgentDeck: ${method} task result lost (${payload.status})`));
+        } else reject(new Error(`Capypara: ${method} task result lost (${payload.status})`));
       };
-      xhr.onerror = () => reject(new Error(`AgentDeck: ${method} poll network error (sidecar unreachable?)`));
-      xhr.ontimeout = () => reject(new Error(`AgentDeck: ${method} poll timed out`));
+      xhr.onerror = () => reject(new Error(`Capypara: ${method} poll network error (sidecar unreachable?)`));
+      xhr.ontimeout = () => reject(new Error(`Capypara: ${method} poll timed out`));
       xhr.send(JSON.stringify({ taskId }));
     });
   }
@@ -116,7 +116,7 @@
     } catch (e) {
       if (!broken) {
         broken = true;
-        console.error("[agentdeck-shim] sidecar 调用失败，后续错误不再重复打印:", e);
+        console.error("[capypara-shim] sidecar 调用失败，后续错误不再重复打印:", e);
       }
       return fallback;
     }
@@ -139,13 +139,13 @@
   // 把 WebView 侧的异常与调用失败集中到 sidecar 日志，因为桌面版没有方便可用的 devtools 通道。
   function reportDiag(kind, text) {
     try {
-      const port = window.__AGENTDECK_PORT__;
+      const port = window.__CAPYPARA_PORT__;
       if (!port) return;
       const xhr = new XMLHttpRequest();
       xhr.open("POST", `http://127.0.0.1:${port}/rpc`, false);
       xhr.setRequestHeader("Content-Type", "application/json");
-      const token = window.__AGENTDECK_TOKEN__ || "";
-      if (token) xhr.setRequestHeader("X-AgentDeck-Token", token);
+      const token = window.__CAPYPARA_TOKEN__ || "";
+      if (token) xhr.setRequestHeader("X-Capypara-Token", token);
       xhr.send(JSON.stringify({ method: "__utools.diag.log", args: [kind, String(text).slice(0, 2000)] }));
     } catch (e) {
       /* 诊断本身失败只能静默，不能递归 */
@@ -196,7 +196,7 @@
     serviceConstants = desc.constants || {};
   } catch (e) {
     // sidecar 异常时兵败如山倒，重新抛出便于在日志里直接看到
-    console.error("[agentdeck-shim] 拉取 services 属性清单失败:", e);
+    console.error("[capypara-shim] 拉取 services 属性清单失败:", e);
   }
 
   window.services = new Proxy(serviceConstants, {
@@ -227,7 +227,7 @@
       try {
         cb(action);
       } catch (e) {
-        console.error("[agentdeck-shim] onPluginEnter 回调异常:", e);
+        console.error("[capypara-shim] onPluginEnter 回调异常:", e);
       }
     }
   }
@@ -309,11 +309,11 @@
     isLinux: () => /Linux/i.test(navigator.userAgent),
   };
 
-  // 前端统一通过 window.agentdeckDb 访问共享本地库（uTools 版由 preload 注入同一对象）
-  window.agentdeckDb = window.utools.db;
+  // 前端统一通过 window.capyparaDb 访问共享本地库（uTools 版由 preload 注入同一对象）
+  window.capyparaDb = window.utools.db;
 
   // 供调试：在控制台查看 sidecar 是否可达
-  window.__agentdeckDiag = () => {
+  window.__capyparaDiag = () => {
     try {
       return call("__utools.getPath", ["home"]);
     } catch (e) {

@@ -12,7 +12,7 @@
 //   3. 清单外的应用（自动发现出来的）也能当作 preferredBrowser 优先尝试。
 const path = require('node:path')
 
-process.env.AGENTDECK_LOCALE = process.env.AGENTDECK_LOCALE || 'zh-CN'
+process.env.CAPYPARA_LOCALE = process.env.CAPYPARA_LOCALE || 'zh-CN'
 
 const { findCookies } = require('../public/preload/services/browser-cookies')
 

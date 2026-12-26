@@ -1,11 +1,11 @@
 // 文档文件名与 _id 一致性冒烟测试：node tests/smoke-doc-filename-test.cjs
 //
-// 3.0.0 的迁移必须把「目录 + 文档 ID + 文件名」三者一起搬：
+// 4.0.0 的迁移必须把「目录 + 文档 ID + 文件名」三者一起搬：
 // 只改 JSON 里的 _id、把旧前缀的 *.json 留在磁盘上，allDocs() 会按文件枚举，
 // 把旧文件当成第二份文档读回来（或让旧 ID 从 allDocs 里"复活"）。
 //
 // 覆盖：
-//   1. _id 改名后文件也搬到 agentdeck_*-<sha1(新ID)前12位>.json，旧文件消失
+//   1. _id 改名后文件也搬到 *-<sha1(新ID)前12位>.json，旧文件消失
 //   2. 历史遗留的「文件名与 _id 不匹配」文件被归一到规范名（幂等）
 //   3. remove() 能删掉名字不规范的历史文件，不让它从 allDocs 里复活
 //   4. 目标 ID 已存在时保留目标、删掉旧 ID 的文档与文件
@@ -15,8 +15,8 @@ const os = require('node:os')
 const path = require('node:path')
 const nodeCrypto = require('node:crypto')
 
-const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-docname-data-'))
-process.env.AGENTDECK_DATA_DIR = DATA
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-docname-data-'))
+process.env.CAPYPARA_DATA_DIR = DATA
 
 const ROOT = path.resolve(__dirname, '..')
 const legacy = require(path.join(ROOT, 'public/preload/services/legacy.js'))
@@ -47,8 +47,8 @@ global.window = {
 }
 
 const localDb = require(path.join(ROOT, 'public/preload/services/local-db.js'))
-// 与 services.js 一致：标记走本机库，db-migrate 才会读到 ~/.agentdeck/db 而不是宿主 DB
-globalThis.__AGENTDECK_USE_LOCAL_DB__ = true
+// 与 services.js 一致：标记走本机库，db-migrate 才会读到 ~/.capypara/db 而不是宿主 DB
+globalThis.__CAPYPARA_USE_LOCAL_DB__ = true
 const dbMigrate = require(path.join(ROOT, 'public/preload/services/db-migrate.js'))
 
 let passed = 0
@@ -100,13 +100,14 @@ cleanDbDir()
 
   const afterFiles = filesIn()
   ok(!afterFiles.some((f) => f.startsWith(OLD)), `迁移后没有旧前缀文件名：${JSON.stringify(afterFiles)}`)
+  ok(!afterFiles.some((f) => /capypara|agentdeck|ccconfig|ccswitch/i.test(f)), `文件名不含任何产品名：${JSON.stringify(afterFiles)}`)
   for (const id of [OLD + 'common_providers', OLD + 'runtime_id']) {
-    const nextId = 'agentdeck_' + id.slice(OLD.length)
+    const nextId = '' + id.slice(OLD.length)
     ok(afterFiles.includes(canonicalName(nextId)), `文件按新 ID 命名：${canonicalName(nextId)}`)
   }
   ok(afterFiles.includes(canonicalName('extra_field_keys')), '无前缀文档文件名保持不变')
-  // 可移植文档写入会自动维护同步清单（agentdeck_sync_manifest），文件数 = 业务文档 + 清单
-  ok(afterFiles.includes(canonicalName('agentdeck_sync_manifest')), '可移植写入自动生成同步清单文件')
+  // 可移植文档写入会自动维护同步清单（sync_manifest），文件数 = 业务文档 + 清单
+  ok(afterFiles.includes(canonicalName('sync_manifest')), '可移植写入自动生成同步清单文件')
   ok(afterFiles.length === 4, `文件数量与文档数一致（含同步清单，got=${afterFiles.length}）`)
 
   // 每份文件的 _id 与文件名都自洽
@@ -116,7 +117,7 @@ cleanDbDir()
   })
   ok(mismatched.length === 0, `每份文件名都等于 canonical(name)：不匹配 ${JSON.stringify(mismatched)}`)
   ok(
-    localDb.allDocs().filter((d) => d._id !== 'agentdeck_sync_manifest').length === 3,
+    localDb.allDocs().filter((d) => d._id !== 'sync_manifest').length === 3,
     'allDocs 看到 3 份业务文档（旧文件不会复活；另有同步清单）',
   )
   ok(!localDb.allDocs().some((d) => String(d._id).startsWith(OLD)), 'allDocs 里没有旧前缀文档')
@@ -126,15 +127,15 @@ cleanDbDir()
 {
   cleanDbDir()
   // 内容里的 _id 是规范名，但文件名是早前按别的规则算出来的
-  writeRaw('custom-legacy-name.json', { _id: 'agentdeck_locale_deadbeef', locale: 'en-US' })
-  writeRaw(canonicalName('agentdeck_runtime_id'), { _id: 'agentdeck_runtime_id', value: 'a'.repeat(32) })
+  writeRaw('custom-legacy-name.json', { _id: 'locale_deadbeef', locale: 'en-US' })
+  writeRaw(canonicalName('runtime_id'), { _id: 'runtime_id', value: 'a'.repeat(32) })
   const before = filesIn()
   ok(before.includes('custom-legacy-name.json'), '先造一个文件名不规范的历史文件')
 
   const first = localDb.repairDocFileNames()
   const after = filesIn()
   ok(first.renamed === 1, `第一次归一重命名 1 个（got=${first.renamed}）`)
-  ok(after.includes(canonicalName('agentdeck_locale_deadbeef')), '历史文件被搬到规范名')
+  ok(after.includes(canonicalName('locale_deadbeef')), '历史文件被搬到规范名')
   ok(!after.includes('custom-legacy-name.json'), '旧文件名已删除')
   ok(after.length === 2, `文件数不变（got=${after.length}）`)
 
@@ -147,23 +148,23 @@ cleanDbDir()
 // ==================== 3. remove 能删掉名字不规范的历史文件 ====================
 {
   cleanDbDir()
-  writeRaw('oddly-named.json', { _id: 'agentdeck_visible_agents', agents: ['claude'] })
-  ok(localDb.allDocs().some((d) => d._id === 'agentdeck_visible_agents'), '先确认 allDocs 能读到它')
+  writeRaw('oddly-named.json', { _id: 'visible_agents', agents: ['claude'] })
+  ok(localDb.allDocs().some((d) => d._id === 'visible_agents'), '先确认 allDocs 能读到它')
   // 刻意不先跑 repairDocFileNames：remove 自己也要能找到并删掉不规范文件
   delete require.cache[require.resolve(path.join(ROOT, 'public/preload/services/local-db.js'))]
   delete require.cache[require.resolve(path.join(ROOT, 'public/preload/services/db.js'))]
   const localDb2 = require(path.join(ROOT, 'public/preload/services/local-db.js'))
-  const res = localDb2.remove('agentdeck_visible_agents')
+  const res = localDb2.remove('visible_agents')
   ok(res.ok === true, `remove 成功（got=${JSON.stringify(res)}）`)
   ok(!filesIn().includes('oddly-named.json'), '不规范文件名被删掉')
-  ok(!localDb2.allDocs().some((d) => d._id === 'agentdeck_visible_agents'), 'allDocs 里不再复活')
+  ok(!localDb2.allDocs().some((d) => d._id === 'visible_agents'), 'allDocs 里不再复活')
 }
 
 // ==================== 4. 目标 ID 已存在：保留目标，删掉旧档与旧文件 ====================
 {
   cleanDbDir()
-  writeRaw(canonicalName('agentdeck_common_mcp'), {
-    _id: 'agentdeck_common_mcp', mcpServers: { fresh: {} },
+  writeRaw(canonicalName('common_mcp'), {
+    _id: 'common_mcp', mcpServers: { fresh: {} },
   })
   writeRaw(canonicalName(OLD + 'common_mcp'), {
     _id: OLD + 'common_mcp', mcpServers: { old: {} },
@@ -171,11 +172,11 @@ cleanDbDir()
   freshMigrate().migrateLegacyData()
   localDb.repairDocFileNames()
   const docs = localDb.allDocs()
-  const target = docs.find((d) => d._id === 'agentdeck_common_mcp')
+  const target = docs.find((d) => d._id === 'common_mcp')
   ok(target?.mcpServers?.fresh && !target?.mcpServers?.old, '保留目标文档、不被旧档覆盖')
   ok(!docs.some((d) => String(d._id).startsWith(OLD)), '旧档已删除')
   ok(!filesIn().some((f) => f.startsWith(OLD)), '旧文件名也删掉了')
-  ok(filesIn().includes(canonicalName('agentdeck_common_mcp')), '目标文件仍在规范名下')
+  ok(filesIn().includes(canonicalName('common_mcp')), '目标文件仍在规范名下')
 }
 
 // ==================== 5. 连续两次迁移：文件树稳定 ====================

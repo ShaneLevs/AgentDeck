@@ -2,9 +2,9 @@
 title: Overview
 ---
 
-# AgentDeck documentation
+# Capypara documentation
 
-AgentDeck edits the config for fourteen AI coding CLIs in one window: providers, models, MCP servers, skills, plugins, and token usage. Change a provider with a click instead of hand-editing TOML, YAML or JSON.
+Capypara edits the config for fourteen AI coding CLIs in one window: providers, models, MCP servers, skills, plugins, and token usage. Change a provider with a click instead of hand-editing TOML, YAML or JSON.
 
 It ships as a [uTools](https://u.tools/) plugin and as a desktop app for macOS and Windows. Both share the same code and the same data directory.
 
@@ -12,7 +12,7 @@ It ships as a [uTools](https://u.tools/) plugin and as a desktop app for macOS a
 
 Every CLI keeps its config in its own directory, with its own format, field names and auth. Changing a provider usually means editing three or four files and remembering which field must not be lost.
 
-AgentDeck does three things:
+Capypara does three things:
 
 - Keeps one shared provider and model list, filled in once and dispatched to any supported agent.
 - Reads and writes the real config files per app, changing only the fields it understands and writing the rest back as they were.
@@ -38,10 +38,10 @@ Each supports some subset of config, MCP, skills, plugins and usage. The full ta
 
 ## Two installs
 
-- **uTools plugin** — search for **AgentDeck** in the uTools plugin store, then open it with a keyword.
-- **Desktop app** — download the dmg or setup exe from [Releases](https://github.com/ShaneLevs/AgentDeck/releases). It opens on Shared config; switch apps from the left rail.
+- **uTools plugin** — search for **Capypara** in the uTools plugin store, then open it with a keyword.
+- **Desktop app** — download the dmg or setup exe from [Releases](https://github.com/ShaneLevs/Capypara/releases). It opens on Shared config; switch apps from the left rail.
 
-Both can sit on the same machine and share the data in `~/.agentdeck/`. See [Install](./install) for details.
+Both can sit on the same machine and share the data in `~/.capypara/`. See [Install](./install) for details.
 
 ## Privacy
 

@@ -1,5 +1,5 @@
-// 跨设备同步密钥：`~/.agentdeck/sync.key`（0600），由 uTools 宿主库的
-// `agentdeck_sync_key` 文档在设备之间传递。本地库凭据仍用本机 `crypto.key` 加密，
+// 跨设备同步密钥：`~/.capypara/sync.key`（0600），由 uTools 宿主库的
+// `sync_key` 文档在设备之间传递。本地库凭据仍用本机 `crypto.key` 加密，
 // 镜像到 `utools.db` 的敏感字段则用这把共享密钥加密成 `s1:<keyId>:<iv>:<ct>`；
 // 新设备拉取时读出宿主密钥，把远端密文解密后按本机格式落库。
 //

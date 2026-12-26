@@ -1,6 +1,6 @@
 [package]
-name = "agentdeck"
-version = "3.2.2"
+name = "capypara"
+version = "4.0.0"
 edition = "2021"
 description = "Multi-app AI configuration manager for Claude Code, OpenCode, Pi, Codex and more"
 

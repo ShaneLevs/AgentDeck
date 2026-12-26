@@ -5,7 +5,7 @@
 const crypto = require('node:crypto')
 const db = require('./db')
 
-const DOC_PREFIX = 'agentdeck_mcp_exec_auth_'
+const DOC_PREFIX = 'mcp_exec_auth_'
 
 const docId = () => `${DOC_PREFIX}${db.getNativeId() || ''}`
 

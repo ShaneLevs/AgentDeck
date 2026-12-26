@@ -124,7 +124,7 @@ const openClaudeMcpFile = () => {
   }
 }
 
-const EXPORT_APP_FIELD = 'agentdeck'
+const EXPORT_APP_FIELD = 'capypara'
 
 const exportConfigsToFile = (filePath, configs) => {
   const data = { version: '1.0', exportedAt: Date.now(), app: EXPORT_APP_FIELD, configs }
@@ -161,7 +161,7 @@ const decompressConfigs = (compressedStr) => {
 
 const saveOverriddenEnv = (envData) => {
   try {
-    const docId = `agentdeck_overridden_env_${getNativeId()}`
+    const docId = `overridden_env_${getNativeId()}`
     const doc = { _id: docId, env: envData, updatedAt: Date.now() }
     const existing = db.get(docId)
     if (existing) doc._rev = existing._rev
@@ -175,7 +175,7 @@ const saveOverriddenEnv = (envData) => {
 
 const getOverriddenEnv = () => {
   try {
-    const docId = `agentdeck_overridden_env_${getNativeId()}`
+    const docId = `overridden_env_${getNativeId()}`
     const doc = db.get(docId)
     return doc?.env || null
   } catch (error) {
@@ -188,7 +188,7 @@ const saveHeatmapHistory = (contributions) => {
   if (!db.canWriteLocalOnly()) return
   try {
     const nativeId = getNativeId()
-    const docId = `agentdeck_heatmap_${nativeId}`
+    const docId = `heatmap_${nativeId}`
     const days = {}
     for (const day of contributions) {
       if (day.tokens > 0) {
@@ -207,7 +207,7 @@ const saveHeatmapHistory = (contributions) => {
 const getHeatmapHistory = () => {
   if (!db.canWriteLocalOnly()) return {}
   try {
-    const docId = `agentdeck_heatmap_${getNativeId()}`
+    const docId = `heatmap_${getNativeId()}`
     const doc = db.get(docId)
     return doc?.days || {}
   } catch (error) {
@@ -226,7 +226,7 @@ const saveUsageCache = (signature, stats) => {
   if (!db.canWriteLocalOnly()) return
   try {
     const nativeId = getNativeId()
-    const docId = `agentdeck_usage_cache_${nativeId}`
+    const docId = `usage_cache_${nativeId}`
     const doc = {
       _id: docId,
       nativeId,
@@ -249,7 +249,7 @@ const saveUsageCache = (signature, stats) => {
 const getUsageCache = () => {
   if (!db.canWriteLocalOnly()) return null
   try {
-    const docId = `agentdeck_usage_cache_${getNativeId()}`
+    const docId = `usage_cache_${getNativeId()}`
     const doc = db.get(docId)
     return doc ? { signature: doc.signature, stats: doc.stats, updatedAt: doc.updatedAt } : null
   } catch (error) {

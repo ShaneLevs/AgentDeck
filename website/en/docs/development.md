@@ -64,8 +64,8 @@ Beyond user docs, two files describe the internals:
 
 | File | Contents |
 |---|---|
-| [`AGENTS.md`](https://github.com/ShaneLevs/AgentDeck/blob/main/AGENTS.md) | Directory ownership, dual-distribution constraints, per-app write rules, release flow |
-| [`docs/architecture.md`](https://github.com/ShaneLevs/AgentDeck/blob/main/docs/architecture.md) | Per-app data flow, field semantics, gateway and subscription internals |
+| [`AGENTS.md`](https://github.com/ShaneLevs/Capypara/blob/main/AGENTS.md) | Directory ownership, dual-distribution constraints, per-app write rules, release flow |
+| [`docs/architecture.md`](https://github.com/ShaneLevs/Capypara/blob/main/docs/architecture.md) | Per-app data flow, field semantics, gateway and subscription internals |
 
 Read the relevant section before changing an agent's write logic. It records the field-level compatibility requirements and the failures that shaped them.
 
@@ -86,7 +86,7 @@ The tag must equal `v` plus the version in `package.json`. Publishing a normal r
 
 ## Contributing
 
-- Bugs and feature requests go to [Issues](https://github.com/ShaneLevs/AgentDeck/issues).
+- Bugs and feature requests go to [Issues](https://github.com/ShaneLevs/Capypara/issues).
 - Run `npm test` and `npm run build` before opening a pull request.
 - Prefix commit messages with `feat:`, `fix:`, `docs:` or `refactor:` and a short description.
 

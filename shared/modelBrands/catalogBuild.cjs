@@ -4,7 +4,7 @@
 // 同一份实现供两处调用，禁止改回两套逻辑：
 //   - scripts/update-model-presets.mjs：维护者手动/CI 重建仓库里的两份 JSON fixture；
 //   - public/preload/services/model-catalog.js：应用启动/每日刷新时从 models.dev
-//     拉原始数据，在本机生成后缓存到 ~/.agentdeck/cache/model-catalog/。
+//     拉原始数据，在本机生成后缓存到 ~/.capypara/cache/model-catalog/。
 // 运行时不打包生成产物；fetchText / readLocalLogo 由调用方注入（脚本走本地缓存文件，
 // preload 走 net-guard 出站请求），本模块只做纯加工与 SVG 清洗。
 const crypto = require("node:crypto");

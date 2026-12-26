@@ -1,8 +1,8 @@
 // db-migrate.js 第二阶段冒烟测试：node tests/smoke-db-migrate-rename-test.cjs
-// 专项验证 2.x → 3.0.0 的文档 ID 改名（上一代前缀 → agentdeck_*）：
+// 专项验证 2.x → 3.0.0 的文档 ID 改名（上一代前缀 → *）：
 //   1. 内容原样保留（只改 _id，_rev 由库重新生成），旧档删除
 //   2. 目标档已存在时不覆盖，只删旧档
-//   3. 二级链式迁移（一代前缀 → 二代前缀 → agentdeck_*）一次跑通
+//   3. 二级链式迁移（一代前缀 → 二代前缀 → *）一次跑通
 //   4. 幂等：第二次执行零改动
 //   5. `_<nativeId>` 后缀的机器档也一起改名
 // 放在 tests/ 而非 public/：public 下文件会被 Vite 原样复制进 dist 随插件打包。
@@ -19,7 +19,7 @@ const OLDEST = legacy.DOC_ID_PREFIX // 1.x
 const store = new Map()
 let rev = 0
 const nextRev = () => `${++rev}-fake`
-const keyHome = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-rename-home-'))
+const keyHome = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-rename-home-'))
 
 global.window = {
   utools: {
@@ -108,52 +108,52 @@ const seedCcconfig = () => {
   for (const [id, doc] of store) before.set(id, payload(doc))
 
   const first = freshMigrate().migrateLegacyData()
-  ok(first.docIds === 6, `迁移 6 个文档（got=${first.docIds}）`)
+  ok(first.docIds === 12, `迁移 6 个文档 × 2 段（got=${first.docIds}）`)
   for (const id of [...before.keys()]) {
     if (!id.startsWith(OLD + '')) continue // 无前缀文档本就不该动
     ok(!store.has(id), `旧档已删除：${id}`)
   }
   for (const [id, body] of before) {
-    const nextId = id.replace(new RegExp(`^${OLD}`), 'agentdeck_')
+    const nextId = id.replace(new RegExp(`^${OLD}`), '')
     const doc = store.get(nextId)
     ok(!!doc, `新档存在：${nextId}`)
     ok(doc && payload(doc) === body, `内容完整保留（忽略 _id/_rev）：${nextId}`)
   }
-  ok(store.get('agentdeck_active_config_id')?.configId === 'abc', 'active_config_id 内容可读')
+  ok(store.get('active_config_id')?.configId === 'abc', 'active_config_id 内容可读')
   ok(
-    store.get('agentdeck_agent_usage_claude_0123456789abcdef0123456789abcdef')?.days?.['2026-01-01']?.tokens === 42,
+    store.get('agent_usage_claude_0123456789abcdef0123456789abcdef')?.days?.['2026-01-01']?.tokens === 42,
     '`_<nativeId>` 统计档一起改名',
   )
   ok(store.get('extra_field_keys')?.keys?.[0] === 'FOO', '无前缀文档不动')
-  ok(store.get('agentdeck_config_1_x')?._rev !== 'r1', '迁移后的文档是新建的（新 _rev）')
+  ok(store.get('config_1_x')?._rev !== 'r1', '迁移后的文档是新建的（新 _rev）')
 
   // ==================== 2. 目标已存在时不覆盖 ====================
   store.clear()
   store.set(OLD + 'common_mcp', { _id: OLD + 'common_mcp', _rev: 'r1', mcpServers: { old: {} } })
-  store.set('agentdeck_common_mcp', { _id: 'agentdeck_common_mcp', _rev: 'r1', mcpServers: { fresh: {} } })
+  store.set('common_mcp', { _id: 'common_mcp', _rev: 'r1', mcpServers: { fresh: {} } })
   freshMigrate().migrateLegacyData()
   ok(!store.has(OLD + 'common_mcp'), '目标已存在时旧档也删除')
   ok(
-    !!store.get('agentdeck_common_mcp')?.mcpServers?.fresh && !store.get('agentdeck_common_mcp')?.mcpServers?.old,
+    !!store.get('common_mcp')?.mcpServers?.fresh && !store.get('common_mcp')?.mcpServers?.old,
     '目标档已存在时保留新档、不覆盖',
   )
 
-  // ==================== 3. 二级链式迁移：ccswitch_* 一次跑到 agentdeck_* ====================
+  // ==================== 3. 二级链式迁移：ccswitch_* 一次跑到 * ====================
   store.clear()
   store.set(OLDEST + 'config_a', { _id: OLDEST + 'config_a', _rev: 'r1', name: '一代配置' })
   store.set(OLDEST + 'locale_0123456789abcdef0123456789abcdef', {
     _id: OLDEST + 'locale_0123456789abcdef0123456789abcdef', _rev: 'r1', locale: 'zh-CN',
   })
   store.set(OLD + 'config_b', { _id: OLD + 'config_b', _rev: 'r1', name: '二代配置' })
-  store.set('agentdeck_config_c', { _id: 'agentdeck_config_c', _rev: 'r1', name: '当前配置' })
+  store.set('config_c', { _id: 'config_c', _rev: 'r1', name: '当前配置' })
   freshMigrate().migrateLegacyData()
-  ok(store.get('agentdeck_config_a')?.name === '一代配置', OLDEST + '* 一次迁到 agentdeck_*')
+  ok(store.get('config_a')?.name === '一代配置', OLDEST + '* 一次迁到 *')
   ok(
-    store.get('agentdeck_locale_0123456789abcdef0123456789abcdef')?.locale === 'zh-CN',
+    store.get('locale_0123456789abcdef0123456789abcdef')?.locale === 'zh-CN',
     '一代机器档也走完整条链',
   )
-  ok(store.get('agentdeck_config_b')?.name === '二代配置', OLD + '* 迁到 agentdeck_*')
-  ok(store.get('agentdeck_config_c')?.name === '当前配置', '已经是新前缀的文档不动')
+  ok(store.get('config_b')?.name === '二代配置', OLD + '* 迁到 *')
+  ok(store.get('config_c')?.name === '当前配置', '已经是新前缀的文档不动')
   ok(
     ![...store.keys()].some((id) => id.startsWith(OLDEST + '') || id.startsWith(OLD + '')),
     '迁移后不再有旧前缀文档',
@@ -171,15 +171,15 @@ const seedCcconfig = () => {
   store.set(OLD + 'small', { _id: OLD + 'small', _rev: 'r1', payload: 'ok' })
   const realPut = global.window.utools.db.put
   global.window.utools.db.put = (doc) => (
-    doc && doc._id === 'agentdeck_big'
+    doc && /big$/.test(doc._id)
       ? { error: true, message: 'too_large' }
       : realPut(doc)
   )
   freshMigrate().migrateLegacyData()
   global.window.utools.db.put = realPut
   ok(store.has(OLD + 'big'), '单条写失败时旧档保留（下次启动重试）')
-  ok(!store.has('agentdeck_big'), '写失败的那条不会凭空出现新档')
-  ok(store.get('agentdeck_small')?.payload === 'ok', '其余文档照常迁移（失败不阻断）')
+  ok(!store.has('big'), '写失败的那条不会凭空出现新档')
+  ok(store.get('small')?.payload === 'ok', '其余文档照常迁移（失败不阻断）')
 
   console.log(`\n${passed} passed, ${failed} failed`)
   fs.rmSync(keyHome, { recursive: true, force: true })

@@ -13,7 +13,7 @@ const os = require('node:os')
 const path = require('node:path')
 
 // ==================== 最小 uTools 环境（临时 home + 内存 DB + 功能注册表） ====================
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-skill-category-'))
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-skill-category-'))
 const skillsDir = path.join(home, '.agents', 'skills')
 const disabledDir = path.join(home, '.agents', '.disabled')
 
@@ -208,7 +208,7 @@ console.log('\n12. 旧版「场景」文档迁移成「选中该分类」')
     fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\n---\n`, 'utf-8')
   }
-  const legacyDocId = 'agentdeck_skill_scenes_test-native'
+  const legacyDocId = 'skill_scenes_test-native'
   store.set(legacyDocId, {
     _id: legacyDocId,
     _rev: '1-legacy',
@@ -224,7 +224,7 @@ console.log('\n12. 旧版「场景」文档迁移成「选中该分类」')
   ok(migrated.categories[0].name === '旧场景', '分类名沿用旧场景名')
   ok(migrated.enabled === true, '原本生效的场景迁移后仍是启用状态')
   ok(migrated.activeIds.includes('scene_old_1'), '旧场景的 id 进入 activeIds')
-  ok(!!store.get('agentdeck_skill_scenes_test-native'), '旧场景文档保留不删')
+  ok(!!store.get('skill_scenes_test-native'), '旧场景文档保留不删')
 
   const applied = common.setActiveSkillCategories(['scene_old_1'])
   ok(applied.applied && applied.applied.enabled.includes('alpha'), '迁移后按旧场景绑定生效')
@@ -235,8 +235,8 @@ console.log('\n12. 旧版「场景」文档迁移成「选中该分类」')
   const afterClear = common.getSkillCategories()
   ok(afterClear.activeIds.length === 0, '取消全部后不回退到旧场景')
   ok(afterClear.enabled === false, '取消全部后保持不限制模式')
-  ok(!!store.get('agentdeck_skill_categories_test-native'), '迁移结果已写入新文档')
-  ok(!!store.get('agentdeck_skill_scenes_test-native'), '旧场景文档仍然保留')
+  ok(!!store.get('skill_categories_test-native'), '迁移结果已写入新文档')
+  ok(!!store.get('skill_scenes_test-native'), '旧场景文档仍然保留')
 }
 
 console.log(`\n结果: ${passed} 通过, ${failed} 失败`)

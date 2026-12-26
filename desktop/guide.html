@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
-<title data-i18n="title">AgentDeck · 需要 Node.js</title>
+<title data-i18n="title">Capypara · 需要 Node.js</title>
 <script>
   // 在首帧前决定展示 macOS 还是 Windows 的安装说明
   if (/Windows/i.test(navigator.userAgent)) document.documentElement.classList.add("is-win");
@@ -96,9 +96,9 @@
 </head>
 <body>
   <h1 data-i18n="heading">需要 Node.js 才能启动</h1>
-  <p class="sub" data-i18n="subtitle">AgentDeck 桌面版直接复用你已安装的 Node.js 运行本地服务，不内置运行时。</p>
+  <p class="sub" data-i18n="subtitle">Capypara 桌面版直接复用你已安装的 Node.js 运行本地服务，不内置运行时。</p>
   <div class="actions">
-    <button id="restart-app" class="btn primary" type="button" data-i18n="restartApp">重启 AgentDeck</button>
+    <button id="restart-app" class="btn primary" type="button" data-i18n="restartApp">重启 Capypara</button>
   </div>
 
   <div class="card" id="fail-card" style="display:none">
@@ -117,7 +117,7 @@
       <li class="win-only"><span data-i18n="installWingetPrefix">或用 winget：</span><code>winget install OpenJS.NodeJS.LTS</code></li>
       <li><span data-i18n="installDownloadPrefix">或从官网下载安装包：</span><a id="node-download" href="https://nodejs.org/zh-cn/download" target="_blank" rel="noreferrer">nodejs.org/download</a></li>
     </ol>
-    <p style="margin:10px 0 0;color:var(--muted)" data-i18n="installRequirement">版本要求 <code>&gt;= 18</code>。装好后请<b>完全退出并重新打开</b> AgentDeck。</p>
+    <p style="margin:10px 0 0;color:var(--muted)" data-i18n="installRequirement">版本要求 <code>&gt;= 18</code>。装好后请<b>完全退出并重新打开</b> Capypara。</p>
   </div>
 
   <div class="card">
@@ -127,25 +127,25 @@
 which node
 
 <span data-i18n="pathComment2"># 2. 用环境变量指定后重启应用</span>
-AGENTDECK_NODE=$(which node) open -a AgentDeck</pre>
+CAPYPARA_NODE=$(which node) open -a Capypara</pre>
     <p class="mac-only" style="margin:10px 0 0;color:var(--muted)" data-i18n="pathLaunchctlDesc">也可以设置一次全局 launchctl 变量，让 Dock 启动时也生效：</p>
-    <pre class="mac-only">launchctl setenv AGENTDECK_NODE $(which node)</pre>
+    <pre class="mac-only">launchctl setenv CAPYPARA_NODE $(which node)</pre>
 
     <p class="win-only" style="margin:0" data-i18n="pathDescWin">Windows 版会自动检查 Program Files、nvm-windows、fnm、volta 与 PATH。若仍然找不到，可在 PowerShell 里指定 node.exe 的位置：</p>
     <pre class="win-only"><span data-i18n="pathComment1Win"># 1. 在 PowerShell 确认 node 位置</span>
 where.exe node
 
-<span data-i18n="pathComment2Win"># 2. 写入用户环境变量后，完全退出并重新打开 AgentDeck</span>
-setx AGENTDECK_NODE "C:\Program Files\nodejs\node.exe"</pre>
+<span data-i18n="pathComment2Win"># 2. 写入用户环境变量后，完全退出并重新打开 Capypara</span>
+setx CAPYPARA_NODE "C:\Program Files\nodejs\node.exe"</pre>
   </div>
 
   <div class="card">
     <h2 data-i18n="troubleshootTitle">排查</h2>
-    <p class="mac-only" style="margin:0" data-i18n="troubleshootDesc">启动日志写在 <code>~/.agentdeck/logs/sidecar.log</code>，其中会列出所有尝试过的 Node 路径。</p>
-    <p class="win-only" style="margin:0" data-i18n="troubleshootDescWin">启动日志写在 <code>%USERPROFILE%\.agentdeck\logs\sidecar.log</code>，其中会列出所有尝试过的 Node 路径。</p>
+    <p class="mac-only" style="margin:0" data-i18n="troubleshootDesc">启动日志写在 <code>~/.capypara/logs/sidecar.log</code>，其中会列出所有尝试过的 Node 路径。</p>
+    <p class="win-only" style="margin:0" data-i18n="troubleshootDescWin">启动日志写在 <code>%USERPROFILE%\.capypara\logs\sidecar.log</code>，其中会列出所有尝试过的 Node 路径。</p>
   </div>
 
-  <p class="foot" data-i18n="footer">AgentDeck · 跨 agent 配置管理</p>
+  <p class="foot" data-i18n="footer">Capypara · 跨 agent 配置管理</p>
 
 <script>
   // 文案由 Rust 通过 initialization_script 注入（shared/i18n/<locale>/native.json 的 guide 块）；

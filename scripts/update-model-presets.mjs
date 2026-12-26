@@ -6,7 +6,7 @@
 // 产物（不进仓库、只供维护者检查生成结果）：
 //   .cache/models-dev/output/modelPresets.json  模型预设
 //   .cache/models-dev/output/brandData.json   lab / 供应商品牌名与单色 SVG 图标
-// 运行时数据由 preload 每日拉取后在本机生成缓存（~/.agentdeck/cache/model-catalog/），不分发整表；
+// 运行时数据由 preload 每日拉取后在本机生成缓存（~/.capypara/cache/model-catalog/），不分发整表；
 // 测试用的是 tests/fixtures/model-catalog.json 蒸馏样本，与本脚本产物不是同一份文件。
 //
 // 加工逻辑不在本脚本维护：统一在 shared/modelBrands/catalogBuild.cjs，

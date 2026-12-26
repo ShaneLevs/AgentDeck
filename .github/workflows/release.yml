@@ -23,7 +23,7 @@ jobs:
   macos-dmg:
     name: macOS dmg
     # 使用 Intel runner 交叉编译 arm64，避开 macOS arm64 托管 runner 的排队瓶颈；
-    # 产物名仍为 AgentDeck_<version>_aarch64.dmg
+    # 产物名仍为 Capypara_<version>_aarch64.dmg
     runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
@@ -116,7 +116,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.tag == ''
         uses: actions/upload-artifact@v4
         with:
-          name: agentdeck-macos-dmg
+          name: capypara-macos-dmg
           path: src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
           if-no-files-found: error
 
@@ -207,7 +207,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.tag == ''
         uses: actions/upload-artifact@v4
         with:
-          name: agentdeck-windows-exe
+          name: capypara-windows-exe
           path: src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
 

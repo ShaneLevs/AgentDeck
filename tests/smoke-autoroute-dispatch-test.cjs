@@ -10,10 +10,10 @@ const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-dispatch-'))
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-dispatch-'))
 process.env.HOME = tmp
 process.env.USERPROFILE = tmp
-process.env.AGENTDECK_LOCALE = 'zh-CN'
+process.env.CAPYPARA_LOCALE = 'zh-CN'
 // 统计/技能等无关域不参与本次测试，清掉外部覆盖变量避免读到真实目录
 for (const key of ['CLINE_DIR', 'CLINE_DATA_DIR', 'DSH_HOME', 'KIMI_HOME', 'MINIMAX_HOME', 'CODEX_HOME', 'ZCODE_HOME', 'GROK_HOME', 'HERMES_HOME', 'PI_HOME', 'OMP_HOME', 'PI_CONFIG_DIR', 'PI_CODING_AGENT_DIR', 'PI_PROFILE', 'OMP_PROFILE']) {
   delete process.env[key]
@@ -74,13 +74,13 @@ const makeProvider = (models, extra = {}) => ({
 })
 
 const writeCommonProviders = (providers) => {
-  window.utools.db.put({ _id: 'agentdeck_common_providers', data: { providers } })
+  window.utools.db.put({ _id: 'common_providers', data: { providers } })
 }
 
 const setGatewayModels = (modelIds, api = 'openai-completions') => {
   writeCommonProviders([makeProvider(modelIds, { api })])
   window.utools.db.put({
-    _id: 'agentdeck_autoroute_config_test-native_utools',
+    _id: 'autoroute_config_test-native_utools',
     data: {
       enabled: true,
       port: 17877,
@@ -120,7 +120,7 @@ ok(!!freshCodex.catalogPath && fs.existsSync(freshCodex.catalogPath), 'codex：�
 const freshClaudeSettings = JSON.parse(fs.readFileSync(path.join(tmp, '.claude', 'settings.json'), 'utf-8'))
 eq(freshClaudeSettings.env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:17877', 'claude：首次下发自动写 settings.json 启用 router')
 eq(freshClaudeSettings.env.ANTHROPIC_MODEL, 'm-a', 'claude：首次下发自动启用并选默认模型')
-eq(window.utools.db.get('agentdeck_active_config_id').configId, 'agentdeck_config_dispatch_router', 'claude：首次下发设置激活指针')
+eq(window.utools.db.get('active_config_id').configId, 'config_dispatch_router', 'claude：首次下发设置激活指针')
 const freshClaudeJson = JSON.parse(fs.readFileSync(path.join(tmp, '.claude.json'), 'utf-8'))
 eq(freshClaudeJson.hasCompletedOnboarding, true, 'claude：首次下发自动开启跳过登录验证')
 // 其余 agent 首次下发（无旧 router 条目）也要直接设为使用 gateway 模型
@@ -200,7 +200,7 @@ eq(opencode.readOpencodeConfig().model, 'router/m-b', 'opencode：原生效模�
 
 // ==================== 3. Claude：配置文档槽位重建 + 激活状态继承 ====================
 console.log('3. Claude 覆盖式重建')
-const claudeDocId = 'agentdeck_config_dispatch_router'
+const claudeDocId = 'config_dispatch_router'
 window.utools.db.put({
   _id: claudeDocId,
   name: 'router',
@@ -216,7 +216,7 @@ window.utools.db.put({
   extraFields: [{ key: 'FOO', value: 'bar' }],
   updatedAt: Date.now(),
 })
-window.utools.db.put({ _id: 'agentdeck_active_config_id', configId: claudeDocId })
+window.utools.db.put({ _id: 'active_config_id', configId: claudeDocId })
 dispatchTo(['claude'])
 const claudeDoc = window.utools.db.get(claudeDocId)
 eq(claudeDoc.model, 'm-a', 'claude：默认槽位 = 新清单第一个')
@@ -251,7 +251,7 @@ fs.writeFileSync(codexConfigFile, [
   'experimental_bearer_token = "old"',
   '',
 ].join('\n'))
-window.utools.db.put({ _id: 'agentdeck_codex_provider_models', models: { router: ['stale-1', 'stale-2'] } })
+window.utools.db.put({ _id: 'codex_provider_models', models: { router: ['stale-1', 'stale-2'] } })
 dispatchTo(['codex'])
 const codexCurrent = codex.getCodexCurrent()
 eq(codexCurrent.provider, 'router', 'codex：原本生效，重建后仍生效')
@@ -276,7 +276,7 @@ fs.writeFileSync(codexConfigFile, [
   'wire_api = "responses"',
   '',
 ].join('\n'))
-window.utools.db.put({ _id: 'agentdeck_codex_provider_models', models: { router: ['stale-1'], other: ['other-model'] } })
+window.utools.db.put({ _id: 'codex_provider_models', models: { router: ['stale-1'], other: ['other-model'] } })
 dispatchTo(['codex'])
 const codexSwitched = codex.getCodexCurrent()
 eq(codexSwitched.provider, 'router', 'codex：原先生效的是其它供应商 → 下发后切到 router')
@@ -592,9 +592,9 @@ eq(Object.keys(cline.readModelsDoc().providers.router.models), ['m-a', 'm-b'], '
 
 // Claude：网关下发后无条件自动启用 router 配置（即使之前生效的是另一份配置），
 // 并开启「跳过登录验证」（~/.claude.json 的 hasCompletedOnboarding）
-const otherClaudeId = 'agentdeck_config_other'
+const otherClaudeId = 'config_other'
 window.utools.db.put({ _id: otherClaudeId, name: 'other', key: crypto.encrypt('sk-other'), authVar: 'ANTHROPIC_AUTH_TOKEN', baseUrl: 'https://other.example.com', model: 'o-1', extraFields: [], updatedAt: Date.now() })
-window.utools.db.put({ _id: 'agentdeck_active_config_id', configId: otherClaudeId })
+window.utools.db.put({ _id: 'active_config_id', configId: otherClaudeId })
 window.utools.db.put({ _id: claudeDocId, name: 'router', key: crypto.encrypt('sk-ccr-testkey'), authVar: 'ANTHROPIC_AUTH_TOKEN', baseUrl: 'http://127.0.0.1:17877', model: 'stale-1', defaultHaikuModel: 'stale-2', defaultSonnetModel: '', defaultOpusModel: '', defaultFableModel: '', subagentModel: '', extraFields: [{ key: 'FOO', value: 'bar' }], updatedAt: Date.now() })
 fs.writeFileSync(path.join(tmp, '.claude', 'settings.json'), JSON.stringify({ env: { ANTHROPIC_AUTH_TOKEN: 'sk-other', ANTHROPIC_BASE_URL: 'https://other.example.com', ANTHROPIC_MODEL: 'o-1', OLD_EXTRA: 'x' } }, null, 2))
 fs.writeFileSync(path.join(tmp, '.claude.json'), JSON.stringify({ theme: 'dark' }))
@@ -604,7 +604,7 @@ eq(settingsAfter.env.ANTHROPIC_MODEL, 'm-a', 'claude：网关下发自动启用 
 eq(settingsAfter.env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:17877', 'claude：settings.json 的 baseUrl 改为网关地址')
 eq(settingsAfter.env.ANTHROPIC_AUTH_TOKEN, 'sk-ccr-testkey', 'claude：settings.json 的 token 改为 router 配置的 key')
 eq(settingsAfter.env.FOO, 'bar', 'claude：自动启用合并配置的 extraFields')
-eq(window.utools.db.get('agentdeck_active_config_id').configId, claudeDocId, 'claude：激活指针改指 router 配置')
+eq(window.utools.db.get('active_config_id').configId, claudeDocId, 'claude：激活指针改指 router 配置')
 const claudeJsonAfter = JSON.parse(fs.readFileSync(path.join(tmp, '.claude.json'), 'utf-8'))
 eq(claudeJsonAfter.hasCompletedOnboarding, true, 'claude：未开启跳过登录验证 → 下发时自动开启 hasCompletedOnboarding')
 eq(claudeJsonAfter.theme, 'dark', 'claude：.claude.json 其它字段保留')
@@ -626,7 +626,7 @@ console.log('19. 映射顺序即下发顺序')
 // 验证 resolveAutoRouteModels 与 dispatchAutoRoute 都严格按它写 agent（数组型存储）
 writeCommonProviders([makeProvider(['m-a', 'm-b', 'm-c'])])
 window.utools.db.put({
-  _id: 'agentdeck_autoroute_config_test-native_utools',
+  _id: 'autoroute_config_test-native_utools',
   data: {
     enabled: true,
     port: 17877,
@@ -658,9 +658,9 @@ const zcodeDocOrder = (() => {
 eq(zcodeDocOrder, ['pro', 'plus', 'flash'], 'zcode：modelOrder 顺序 = 映射行顺序')
 // 再换一个顺序（模拟用户又把 pro 拖到最底下）：agent 侧清单跟着变
 window.utools.db.put({
-  ...window.utools.db.get('agentdeck_autoroute_config_test-native_utools'),
+  ...window.utools.db.get('autoroute_config_test-native_utools'),
   data: {
-    ...window.utools.db.get('agentdeck_autoroute_config_test-native_utools').data,
+    ...window.utools.db.get('autoroute_config_test-native_utools').data,
     mappings: [
       { alias: 'plus', models: [{ provider: 'gw-upstream', modelId: 'm-b' }], strategy: 'failover' },
       { alias: 'flash', models: [{ provider: 'gw-upstream', modelId: 'm-a' }], strategy: 'failover' },

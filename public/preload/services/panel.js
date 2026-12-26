@@ -21,12 +21,12 @@ const MINI_MIN_HEIGHT = 48
 const MINI_MAX_HEIGHT = 240
 const PANEL_MARGIN = 8
 const PANEL_CODE = 'quickPanel'
-const PANEL_CMD = 'AgentDeck 面板'
+const PANEL_CMD = 'Capypara 面板'
 // 中文「快捷面板」与英文名也认：搜索习惯与历史全局快捷键不必重设
-const PANEL_CMDS = new Set([PANEL_CMD, '快捷面板', 'AgentDeck Panel'])
-const IPC_REQUEST = 'agentdeck-panel:rpc'
-const IPC_RESULT = 'agentdeck-panel:result'
-const IPC_ACTION = 'agentdeck-panel:action'
+const PANEL_CMDS = new Set([PANEL_CMD, '快捷面板', 'Capypara Panel'])
+const IPC_REQUEST = 'capypara-panel:rpc'
+const IPC_RESULT = 'capypara-panel:result'
+const IPC_ACTION = 'capypara-panel:action'
 
 const SERVICE_METHODS = new Set([
   'getPanelContext',
@@ -139,8 +139,8 @@ function machineDocId(base) {
 
 function localePreference() {
   try {
-    const id = machineDocId('agentdeck_locale')
-    const doc = db.get(id) || db.get('agentdeck_locale')
+    const id = machineDocId('locale')
+    const doc = db.get(id) || db.get('locale')
     if (doc && doc.locale === 'en-US') return 'en-US'
     if (doc && doc.locale === 'zh-CN') return 'zh-CN'
   } catch (e) {
@@ -157,8 +157,8 @@ function localePreference() {
 
 function statsUnitPreference() {
   try {
-    const id = machineDocId('agentdeck_stats_unit')
-    const doc = db.get(id) || db.get('agentdeck_stats_unit')
+    const id = machineDocId('stats_unit')
+    const doc = db.get(id) || db.get('stats_unit')
     return doc && doc.unit === 'cn' ? 'cn' : 'compact'
   } catch (e) {
     return 'compact'
@@ -247,7 +247,7 @@ function openPanel(options) {
       pageUrl(),
       {
         show: false,
-        title: 'AgentDeck',
+        title: 'Capypara',
         width: PANEL_WIDTH,
         height: panelHeight,
         minHeight: PANEL_MIN_HEIGHT,
@@ -362,7 +362,7 @@ async function handleAction(win, payload) {
     if (action === 'show-main') {
       closePanel()
       try { window.utools.showMainWindow() } catch (e) { /* 主窗口可能已隐藏 */ }
-      window.utools.redirect(['AgentDeck', '通用配置'])
+      window.utools.redirect(['Capypara', '通用配置'])
     } else if (action === 'show-hotkey-setting') {
       window.utools.redirectHotKeySetting(PANEL_CMD)
     } else if (action === 'restart-gateway') {

@@ -2,9 +2,9 @@
 title: 概览
 ---
 
-# AgentDeck 文档
+# Capypara 文档
 
-AgentDeck 在一个窗口里改十四个 AI 编程 CLI 的配置：供应商、模型、MCP 服务器、Skill、插件，也能看 Token 用量。换供应商点一下，不用翻 TOML、YAML 或 JSON。
+Capypara 在一个窗口里改十四个 AI 编程 CLI 的配置：供应商、模型、MCP 服务器、Skill、插件，也能看 Token 用量。换供应商点一下，不用翻 TOML、YAML 或 JSON。
 
 两种发行形态：uTools 插件，以及 macOS / Windows 桌面应用。共用同一套代码和数据目录，装哪一个都能用。
 
@@ -12,7 +12,7 @@ AgentDeck 在一个窗口里改十四个 AI 编程 CLI 的配置：供应商、�
 
 这些 CLI 各自把配置写在各自目录里，格式、字段和认证方式都不同。换个供应商通常要改三四个文件，还得记住哪个字段不能丢。
 
-AgentDeck 做三件事：
+Capypara 做三件事：
 
 - 供应商和模型存一份共享主数据，填一次就能下发到任意受支持的 agent。
 - 按应用读写真实配置文件，只改自己认识的字段，其余原样写回。
@@ -38,10 +38,10 @@ AgentDeck 做三件事：
 
 ## 两种发行形态
 
-- **uTools 插件**：在 uTools 插件商店搜索 **AgentDeck**，装好后用关键词唤起。
-- **桌面应用**：从 [Releases](https://github.com/ShaneLevs/AgentDeck/releases) 下载 dmg 或 setup exe，启动后进入「通用配置」，用左侧栏切换应用。
+- **uTools 插件**：在 uTools 插件商店搜索 **Capypara**，装好后用关键词唤起。
+- **桌面应用**：从 [Releases](https://github.com/ShaneLevs/Capypara/releases) 下载 dmg 或 setup exe，启动后进入「通用配置」，用左侧栏切换应用。
 
-两种可以同时装在同一台机器上，共用 `~/.agentdeck/` 里的数据。安装细节见[安装](./install)。
+两种可以同时装在同一台机器上，共用 `~/.capypara/` 里的数据。安装细节见[安装](./install)。
 
 ## 隐私
 

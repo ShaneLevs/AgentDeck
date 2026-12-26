@@ -1,8 +1,8 @@
 {
-  "name": "agentdeck-website",
+  "name": "capypara-website",
   "private": true,
   "type": "module",
-  "description": "AgentDeck product landing page and documentation site (GitHub Pages).",
+  "description": "Capypara product landing page and documentation site (GitHub Pages).",
   "scripts": {
     "dev": "vitepress dev --port 5174",
     "build": "vitepress build",

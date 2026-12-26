@@ -65,10 +65,10 @@ export function useConfigSwitch(currentConfig, loadCurrentConfig) {
     if (window.services.writeClaudeSettings(settings)) {
       // 保存当前启用的配置 ID，供全局弹窗读取
       if (config.id) {
-        const activeDoc = { _id: 'agentdeck_active_config_id', configId: config.id };
-        const existing = window.agentdeckDb.get('agentdeck_active_config_id');
+        const activeDoc = { _id: 'active_config_id', configId: config.id };
+        const existing = window.capyparaDb.get('active_config_id');
         if (existing) activeDoc._rev = existing._rev;
-        window.agentdeckDb.put(activeDoc);
+        window.capyparaDb.put(activeDoc);
       }
       MessagePlugin.success(t("claude.config.switched"));
       loadCurrentConfig();

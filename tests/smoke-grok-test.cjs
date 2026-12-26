@@ -6,7 +6,7 @@ const os = require('node:os')
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'grok-test-'))
 process.env.GROK_HOME = tmp
-process.env.AGENTDECK_LOCALE = process.env.AGENTDECK_LOCALE || 'zh-CN'
+process.env.CAPYPARA_LOCALE = process.env.CAPYPARA_LOCALE || 'zh-CN'
 
 // 最小 uTools stub：grok.js 只在 shellOpenPath / db（统计落库）上用到
 const dbDocs = new Map()
@@ -436,8 +436,8 @@ eq(patchedRows[0].tokens.output, 300, '模型行缺输出时用 turn 的输出�
 eq(patchedRows[0].tokens.input, 500, '补输出不影响输入')
 
 // 落库：通用统计页文档
-const saved = JSON.parse(JSON.stringify(dbDocs.get('agentdeck_agent_usage_grok_test-native')))
-ok(!!saved && !!saved.days, '落库 agentdeck_agent_usage_grok_<nativeId>')
+const saved = JSON.parse(JSON.stringify(dbDocs.get('agent_usage_grok_test-native')))
+ok(!!saved && !!saved.days, '落库 agent_usage_grok_<nativeId>')
 // session 被清理 → 回放历史（两棵树都删掉）
 // 落库是「按天 / 按模型合并」而不是整份覆盖：中途读到的旧日期（3 天前那次的 770）
 // 也会留在历史档里，所以回放的是历次统计的并集，以清理前的历史档总量为准。

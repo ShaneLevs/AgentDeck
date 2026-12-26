@@ -1,4 +1,4 @@
-// AgentDeck 桌面版主进程。
+// Capypara 桌面版主进程。
 //
 // 职责：
 //   1. 探测系统 Node（不内置运行时）
@@ -16,7 +16,6 @@ mod sidecar;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -34,7 +33,7 @@ use sidecar::Sidecar;
 const MAIN_WINDOW: &str = "main";
 const GUIDE_WINDOW: &str = "guide";
 /// 托盘图标 id
-const TRAY_ID: &str = "agentdeck-tray";
+const TRAY_ID: &str = "capypara-tray";
 /// 托盘图标：水豚 + 头顶橘子，橘子颜色区分网关状态
 const TRAY_ICON_OFF: &[u8] = include_bytes!("../icons/tray.png");
 const TRAY_ICON_ON: &[u8] = include_bytes!("../icons/tray-on.png");
@@ -69,27 +68,29 @@ const AUTOSTART_ARG: &str = "--autostart";
 
 // ==================== 命名迁移遗留常量 ====================
 // 这些字面量已经在用户磁盘上存在，**不能跟着改名**，否则老数据读不到 / 不迁移。
-// 仅用于迁移与只读回退，新写入一律用 agentdeck 命名
+// 仅用于迁移与只读回退，新写入一律用 capypara 命名
 // （JS 侧同类清单见 public/preload/services/legacy.js）。
 
 /// 当前数据目录名（与 .claude / .dsh / .codex 等 agent 配置同层，便于备份与排查）
-const DATA_DIR_NAME: &str = ".agentdeck";
-/// 2.x 的数据目录名：启动时整体搬到 DATA_DIR_NAME
-const LEGACY_DATA_DIR_NAME: &str = ".ccconfig";
+const DATA_DIR_NAME: &str = ".capypara";
+/// 上一代 / 更早一代的数据目录名（按新到旧）：3.x 用 .agentdeck，2.x 用 .ccconfig
+const LEGACY_DATA_DIR_NAMES: &[&str] = &[".agentdeck", ".ccconfig"];
+/// 兼容旧测试与引用：最近上一代目录名
+const LEGACY_DATA_DIR_NAME: &str = ".agentdeck";
 /// 更早一代的「应用数据」目录名（只迁移其中的 runtime.json 与日志）
 const LEGACY_APP_SUPPORT_DIR: &str = "Library/Application Support/CCSwitch";
 /// 更早一代的日志目录名
 const LEGACY_LOG_DIR: &str = "Library/Logs/CCSwitch";
-/// 2.x 的语言 / 单位文档前缀（本机档与旧共享档），仅在库迁移尚未跑完时作只读回退
-const LEGACY_LOCALE_DOC_PREFIX: &str = "ccconfig_locale";
-const LEGACY_STATS_UNIT_DOC_PREFIX: &str = "ccconfig_stats_unit";
+/// 3.x / 2.x 的语言 / 单位文档前缀（本机档与旧共享档），仅在库迁移尚未跑完时作只读回退
+const LEGACY_LOCALE_DOC_PREFIXES: &[&str] = &["agentdeck_locale", "ccconfig_locale"];
+const LEGACY_STATS_UNIT_DOC_PREFIXES: &[&str] = &["agentdeck_stats_unit", "ccconfig_stats_unit"];
 /// 1.x 的语言文档（只读回退）
 const LEGACY_SWITCH_LOCALE_DOC: &str = "ccswitch_locale";
 /// 当前产品名：开机自启项按它登记（macOS 的 LaunchAgent 文件名 / Windows 的 Run 值名）
-const PRODUCT_NAME: &str = "AgentDeck";
-/// 历史自启项名。2.x 的 LaunchAgent 沿用 crate 名 ccconfig，更早的用产品名 CCConfig；
+const PRODUCT_NAME: &str = "Capypara";
+/// 历史自启项名。3.x 用产品名 AgentDeck / crate 名 agentdeck；2.x 用 CCConfig / ccconfig。
 /// 它们都可能指向旧安装路径，启动时校验后清掉，再按当前名字重新登记。
-const LEGACY_AUTOSTART_NAMES: &[&str] = &["CCConfig", "ccconfig"];
+const LEGACY_AUTOSTART_NAMES: &[&str] = &["AgentDeck", "agentdeck", "CCConfig", "ccconfig"];
 
 struct AppState {
     sidecar: Mutex<Option<Sidecar>>,
@@ -233,11 +234,11 @@ fn theme_of(dark: bool) -> tauri::Theme {
     }
 }
 
-/// 目标数据目录只剩残壳、又挪不开时置位：表示「本次启动不能用新目录」。
+/// 目标数据目录只剩残壳、又挪不开时记录回退目录：表示「本次启动不能用新目录」。
 ///
-/// 置位后 `data_dir()` 回退到旧目录，进程内所有读写（sidecar、日志、runtime.json 缓存）
+/// 设置后 `data_dir()` 回退到该旧目录，进程内所有读写（sidecar、日志、runtime.json 缓存）
 /// 都落在同一处，不会出现 Rust 读旧目录、JS 落到新空壳的割裂。下次启动会重试迁移。
-static DATA_DIR_LEGACY_FALLBACK: AtomicBool = AtomicBool::new(false);
+static DATA_DIR_FALLBACK: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// 用户主目录。Windows 默认没有 HOME，只有 USERPROFILE / HOMEDRIVE+HOMEPATH。
 pub(crate) fn home_dir() -> PathBuf {
@@ -267,20 +268,21 @@ pub(crate) fn home_dir() -> PathBuf {
         })
 }
 
-/// 数据目录：~/.agentdeck（与 .claude / .dsh / .codex 等 agent 配置同层，便于备份与排查）。
-/// 环境变量给测试与特殊部署用；AGENTDECK_DATA_DIR 优先，回退 2.x / 1.x 的旧变量名。
+/// 数据目录：~/.capypara（与 .claude / .dsh / .codex 等 agent 配置同层，便于备份与排查）。
+/// 环境变量给测试与特殊部署用；CAPYPARA_DATA_DIR 优先，回退 2.x / 1.x 的旧变量名。
 ///
 /// 本函数只做解析、无副作用，所以启动顺序不敏感：`migrate_data_dir()` 判定目标只剩残壳
-/// 又挪不开时会置位 `DATA_DIR_LEGACY_FALLBACK`，此后的调用（interior 的 log/sidecar/缓存）
+/// 又挪不开时会置位 `DATA_DIR_FALLBACK`，此后的调用（interior 的 log/sidecar/缓存）
 /// 一律落在旧目录，不会一半进程读新空壳、一半读旧数据。
 pub(crate) fn data_dir() -> PathBuf {
     if let Some(dir) = data_dir_env() {
         return dir;
     }
-    if DATA_DIR_LEGACY_FALLBACK.load(Ordering::Relaxed) {
-        let legacy = home_dir().join(LEGACY_DATA_DIR_NAME);
-        if legacy.is_dir() {
-            return legacy;
+    if let Ok(guard) = DATA_DIR_FALLBACK.lock() {
+        if let Some(legacy) = guard.clone() {
+            if legacy.is_dir() {
+                return legacy;
+            }
         }
     }
     home_dir().join(DATA_DIR_NAME)
@@ -288,7 +290,12 @@ pub(crate) fn data_dir() -> PathBuf {
 
 /// 显式指定的数据目录（测试与特殊部署）。返回 `Some` 时调用方不应再做目录搬迁。
 fn data_dir_env() -> Option<PathBuf> {
-    for name in ["AGENTDECK_DATA_DIR", "CCCONFIG_DATA_DIR", "CCSWITCH_DATA_DIR"] {
+    for name in [
+        "CAPYPARA_DATA_DIR",
+        "AGENTDECK_DATA_DIR",
+        "CCCONFIG_DATA_DIR",
+        "CCSWITCH_DATA_DIR",
+    ] {
         if let Some(dir) = std::env::var_os(name).filter(|s| !s.is_empty()) {
             return Some(PathBuf::from(dir));
         }
@@ -364,12 +371,18 @@ fn copy_dir_verified(src: &std::path::Path, dst: &std::path::Path) -> std::io::R
                     format!("复制后大小不一致: {} ({} != {})", from.display(), a, b),
                 ));
             }
+            if std::fs::read(&from)? != std::fs::read(&to)? {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::Other,
+                    format!("复制后校验不一致: {}", from.display()),
+                ));
+            }
         }
     }
     Ok(())
 }
 
-/// 上一代数据目录（`~/.ccconfig`）→ 当前数据目录（`~/.agentdeck`）的结果。
+/// 上一代数据目录（`~/.ccconfig`）→ 当前数据目录（`~/.capypara`）的结果。
 ///
 /// 与 `public/preload/services/local-db.js` 的 `migrateLegacyDataDir()` 返回值语义一一对应：
 /// `PartialBlocked` / `CopyFailed` 都表示「本次不能用新目录」。
@@ -414,7 +427,7 @@ fn move_shell_aside(target: &std::path::Path) -> std::io::Result<PathBuf> {
     let name = target
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "agentdeck".to_string());
+        .unwrap_or_else(|| "capypara".to_string());
     for n in 0..100 {
         let suffix = if n == 0 {
             format!(".pre-migrate-{stamp}")
@@ -492,11 +505,20 @@ fn migrate_data_dir_in(
         }
     }
 
-    match copy_dir_verified(legacy, target) {
+    let temp = target.with_file_name(format!(
+        ".capypara.migrating-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+    ));
+    let _ = std::fs::remove_dir_all(&temp);
+    match copy_dir_verified(legacy, &temp).and_then(|()| std::fs::rename(&temp, target)) {
         Ok(()) => match std::fs::remove_dir_all(legacy) {
             Ok(()) => {
                 log(&format!(
-                    "已迁移数据目录 {} → {}（复制后删除旧目录）",
+                    "已迁移并校验数据目录 {} → {}（复制后删除旧目录）",
                     legacy.display(),
                     target.display()
                 ));
@@ -504,7 +526,7 @@ fn migrate_data_dir_in(
             }
             Err(e) => {
                 log(&format!(
-                    "已复制到 {}，但删除旧目录 {} 失败：{e}；旧目录保留，可手动清理",
+                    "已复制校验到 {}，但删除旧目录 {} 失败：{e}；旧目录保留，可手动清理",
                     target.display(),
                     legacy.display()
                 ));
@@ -517,15 +539,17 @@ fn migrate_data_dir_in(
                 "复制数据目录失败：{e}；旧目录 {} 保留，本次继续使用旧目录",
                 legacy.display()
             ));
-            // 半截副本里已经有 db/，留着会让下次启动误判「目标已有数据」而跳过迁移。
-            // 目标目录是本函数自己建的（走到这里时它原本不存在或是被挪走的残壳），删掉是安全的。
-            let _ = std::fs::remove_dir_all(target);
+            let _ = std::fs::remove_dir_all(&temp);
+            // 半截副本里可能已经有 db/，留着会让下次启动误判「目标已有数据」而跳过迁移。
+            if !data_dir_has_data(target) {
+                let _ = std::fs::remove_dir_all(target);
+            }
             DataDirMigrate::CopyFailed
         }
     }
 }
 
-/// 启动期的数据目录搬迁：读环境变量与全局标记，把结果写进 `DATA_DIR_LEGACY_FALLBACK`。
+/// 启动期的数据目录搬迁：读环境变量与全局标记，把结果写进 `DATA_DIR_FALLBACK`。
 ///
 /// 时序上必须先于 `migrate_legacy_data()`：后者要从新目录里判断是否已有数据。
 /// 也必须在任何 `data_dir()` 消费者之前跑（`main()` 的 `setup()` 第一件事），
@@ -534,20 +558,75 @@ fn migrate_data_dir() {
     if data_dir_env().is_some() {
         return;
     }
-    let legacy = home_dir().join(LEGACY_DATA_DIR_NAME);
-    let target = home_dir().join(DATA_DIR_NAME);
+    let home = home_dir();
+    let target = home.join(DATA_DIR_NAME);
+    let sources: Vec<PathBuf> = LEGACY_DATA_DIR_NAMES
+        .iter()
+        .map(|name| home.join(name))
+        .filter(|dir| dir.is_dir())
+        .collect();
+    if sources.is_empty() {
+        return;
+    }
+    let legacy = sources[0].clone();
+    let _lock = acquire_migration_lock(&home);
+    if _lock.is_none() && !data_dir_has_data(&target) {
+        // 另一进程正在迁移：本次不迁移，继续使用旧目录
+        if let Ok(mut guard) = DATA_DIR_FALLBACK.lock() {
+            *guard = Some(legacy);
+        }
+        return;
+    }
     let mut lines: Vec<String> = Vec::new();
     let outcome = migrate_data_dir_in(&legacy, &target, &mut |line| lines.push(line.to_string()));
     // 全局标记与日志分开写：log_event 自己也走 data_dir()，不能在搬迁结果落定前调用
-    DATA_DIR_LEGACY_FALLBACK.store(outcome.keeps_legacy(), Ordering::Relaxed);
+    if let Ok(mut guard) = DATA_DIR_FALLBACK.lock() {
+        *guard = if outcome.keeps_legacy() { Some(legacy) } else { None };
+    }
     for line in lines {
         log_event(&line);
     }
 }
 
+struct MigrationLock(PathBuf);
+impl Drop for MigrationLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// 与 JS 侧 local-db 共用同一个迁移锁文件，避免桌面版与 uTools 同时搬目录。
+fn acquire_migration_lock(home: &std::path::Path) -> Option<MigrationLock> {
+    let file = home.join(".capypara.migrate.lock");
+    let started = std::time::Instant::now();
+    loop {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&file) {
+            Ok(_) => return Some(MigrationLock(file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if let Ok(meta) = std::fs::metadata(&file) {
+                    if let Ok(modified) = meta.modified() {
+                        if modified.elapsed().map(|d| d.as_secs() > 30).unwrap_or(false) {
+                            let _ = std::fs::remove_file(&file);
+                            continue;
+                        }
+                    }
+                }
+                if started.elapsed() > std::time::Duration::from_millis(2500) {
+                    return None;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(e) => {
+                log_event(&format!("创建迁移锁失败：{e}"));
+                return None;
+            }
+        }
+    }
+}
+
 /// 把改名/改位置之前的数据一次性搬到新目录（新位置已有数据时跳过，不覆盖）。
 ///
-/// DB 已改为 `~/.agentdeck/db/` 下每文档一个 JSON 文件，旧的 `db.json` 不再读取也不再搬运；
+/// DB 已改为 `~/.capypara/db/` 下每文档一个 JSON 文件，旧的 `db.json` 不再读取也不再搬运；
 /// 这里只迁移更早一代（CCSwitch）的 Node 路径缓存与日志。
 fn migrate_legacy_data() {
     let home = home_dir();
@@ -640,7 +719,7 @@ fn system_is_dark() -> bool {
 /// 注入 sidecar 端口/token（bridge 每次调用时动态读取这两个全局，重启 sidecar 后用 eval 刷新）
 fn port_script(port: u16, token: &str) -> String {
     format!(
-        "window.__AGENTDECK_PORT__ = {}; window.__AGENTDECK_TOKEN__ = {};",
+        "window.__CAPYPARA_PORT__ = {}; window.__CAPYPARA_TOKEN__ = {};",
         port,
         serde_json::to_string(token).unwrap_or_else(|_| "\"\"".into())
     )
@@ -649,7 +728,7 @@ fn port_script(port: u16, token: &str) -> String {
 /// WebView 没有可靠的跨平台 Tauri window show 事件；所有「打开主窗口」最终都走 show_main。
 /// 每次真正显示后通知前端检查更新；页面尚未完成后端会重复派发，由前端合并并发检查。
 const MAIN_SHOWN_SCRIPT: &str =
-    "window.dispatchEvent(new Event('agentdeck-main-shown'));";
+    "window.dispatchEvent(new Event('capypara-main-shown'));";
 
 fn notify_main_shown(win: &WebviewWindow) {
     let _ = win.eval(MAIN_SHOWN_SCRIPT);
@@ -674,7 +753,7 @@ fn build_main_window(
     // 首帧外观跟随系统：显式设 theme，否则 WKWebView 停在 Aqua 外观（prefers-color-scheme 永远 light）。
     let dark = system_is_dark();
     let builder = WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
-        .title("AgentDeck")
+        .title("Capypara")
         // 默认尺寸 = 左侧 agent 切换栏刚好出现的宽度：前端 src/Switch/index.vue 的
         // updateAgentRail 要求 (innerWidth - 800) / 2 >= 100，即 1000（800 内容 + 两侧各 100）；
         // 再宽就只是两侧留白变大，故 1000 是能“看见侧栏”的最小窗口。高度取宽度的 80%。
@@ -746,8 +825,8 @@ fn apply_glass(
 ) {
     use window_vibrancy::{apply_vibrancy, NSVisualEffectState};
     match apply_vibrancy(win, material, Some(NSVisualEffectState::Active), radius) {
-        Ok(_) => eprintln!("[agentdeck] 已应用原生毛玻璃背景（{label}）"),
-        Err(e) => eprintln!("[agentdeck] 应用毛玻璃失败（{label}，退化为透明窗口）: {e}"),
+        Ok(_) => eprintln!("[capypara] 已应用原生毛玻璃背景（{label}）"),
+        Err(e) => eprintln!("[capypara] 应用毛玻璃失败（{label}，退化为透明窗口）: {e}"),
     }
 }
 
@@ -757,10 +836,10 @@ fn apply_glass(
 fn apply_windows_background(win: &WebviewWindow, dark: bool, label: &str) {
     match window_vibrancy::apply_mica(win, Some(dark)) {
         Ok(_) => {
-            eprintln!("[agentdeck] 已应用 Mica 背景（{label}）");
+            eprintln!("[capypara] 已应用 Mica 背景（{label}）");
             return;
         }
-        Err(e) => eprintln!("[agentdeck] Mica 不可用（{label}）: {e}"),
+        Err(e) => eprintln!("[capypara] Mica 不可用（{label}）: {e}"),
     }
     apply_windows_acrylic(win, dark, label);
 }
@@ -774,9 +853,9 @@ fn apply_windows_acrylic(win: &WebviewWindow, dark: bool, label: &str) {
         (250u8, 250u8, 252u8, 130u8)
     };
     match window_vibrancy::apply_acrylic(win, Some(tint)) {
-        Ok(_) => eprintln!("[agentdeck] 已应用亚克力背景（{label}）"),
+        Ok(_) => eprintln!("[capypara] 已应用亚克力背景（{label}）"),
         Err(e) => {
-            eprintln!("[agentdeck] 亚克力失败（{label}），退化为模糊: {e}");
+            eprintln!("[capypara] 亚克力失败（{label}），退化为模糊: {e}");
             let _ = window_vibrancy::apply_blur(win, Some(tint));
         }
     }
@@ -862,7 +941,7 @@ fn build_tray_popup(app: &tauri::AppHandle, port: u16, token: &str) -> tauri::Re
     );
 
     let win = WebviewWindowBuilder::new(app, TRAY_POPUP, WebviewUrl::App("tray.html".into()))
-        .title("AgentDeck")
+        .title("Capypara")
         .inner_size(POPUP_WIDTH, 420.0)
         .resizable(false)
         .maximizable(false)
@@ -920,7 +999,7 @@ fn build_mini_popup(app: &tauri::AppHandle, port: u16, token: &str) -> tauri::Re
     );
 
     let win = WebviewWindowBuilder::new(app, MINI_POPUP, WebviewUrl::App("tray.html".into()))
-        .title("AgentDeck")
+        .title("Capypara")
         .inner_size(MINI_WIDTH, MINI_HEIGHT)
         .resizable(false)
         .maximizable(false)
@@ -1303,7 +1382,7 @@ fn toggle_tray_popup(app: &tauri::AppHandle, position: PhysicalPosition<f64>, re
 
 // ==================== 弹窗 → Rust 的命令 ====================
 
-/// 弹窗动作：底部「打开 AgentDeck / 退出」，顶部「重启网关」。
+/// 弹窗动作：底部「打开 Capypara / 退出」，顶部「重启网关」。
 /// 重启会阻塞几百毫秒（sidecar RPC），放后台线程避免卡住页面；弹窗保持打开，
 /// 页面轮询 getAutoRouteStatus 把状态从「重启中」刷回「运行中」。
 #[tauri::command]
@@ -1545,8 +1624,9 @@ fn bootout_launch_agent(label: &str) {
 
 /// 开机自启项按产品名登记（macOS 的 `LaunchAgents/<名字>.plist`、Windows 的 `Run` 值名）。
 /// 历史上换过两次名字，旧项仍指向已经不存在的安装路径：
-///   1. `AgentDeck.plist` → `/Applications/AgentDeck.app`（1.x / 2.x 早中期）
-///   2. `agentdeck.plist` → 打包用 crate 名（2.x）
+///   1. `AgentDeck.plist` / `agentdeck.plist` → 3.x
+///   2. `CCConfig.plist` / `ccconfig.plist` → 2.x，`Capypara.plist` → 旧产品名（1.x / 2.x 早中期）
+///   3. `capypara.plist` → 当前 crate 名
 /// 启动时逐个校验 `ProgramArguments[0]` 是否还指向存在的路径；失效就 `launchctl bootout`、
 /// 删除 plist；只要用户此前确实开过自启（任一旧 plist 存在或 autolaunch 已启用），
 /// 再按当前名字重新 `enable()` 一次。Windows 侧保留 `HKCU\...\Run` 的同款处理。
@@ -1791,10 +1871,10 @@ fn build_guide_window(
 /// 启动期事件：同时写 stderr 与 sidecar.log。
 ///
 /// Finder 启动时用户看不到 stderr，引导页又指向 sidecar.log，所以关键步骤（数据目录搬迁、
-/// 自启迁移、Node 探测、sidecar 就绪）都要落盘。前缀统一 `[agentdeck]`，与 sidecar 进程
+/// 自启迁移、Node 探测、sidecar 就绪）都要落盘。前缀统一 `[capypara]`，与 sidecar 进程
 /// 自己写的 `[sidecar]` 行并列，排查时能分清是谁说的。
 fn log_event(line: &str) {
-    eprintln!("[agentdeck] {line}");
+    eprintln!("[capypara] {line}");
     let dir = log_dir();
     let _ = std::fs::create_dir_all(&dir);
     if let Ok(mut f) = std::fs::OpenOptions::new()
@@ -1803,7 +1883,7 @@ fn log_event(line: &str) {
         .open(dir.join("sidecar.log"))
     {
         use std::io::Write;
-        let _ = writeln!(f, "[agentdeck] {line}");
+        let _ = writeln!(f, "[capypara] {line}");
     }
 }
 
@@ -1812,15 +1892,15 @@ fn log_startup_failure(line: &str) {
     log_event(line);
 }
 
-/// 当前界面语言：优先读本机文档 agentdeck_locale_<nativeId>，再回退旧共享档 / 系统语言。
+/// 当前界面语言：优先读本机文档 locale_<nativeId>，再回退旧共享档 / 系统语言。
 /// 走 /rpc 而不是直接读 db/ 下的文档文件：由 sidecar 统一解析文档语义（含旧档回退）。
 fn current_locale(app: &tauri::AppHandle) -> i18n::Locale {
     let native_id = sidecar_rpc(app, "__utools.getNativeId")
         .and_then(|v| v.get("value").and_then(|x| x.as_str()).map(str::to_string))
         .filter(|id| !id.is_empty());
     let doc_id = match &native_id {
-        Some(id) => format!("agentdeck_locale_{id}"),
-        None => "agentdeck_locale".to_string(),
+        Some(id) => format!("locale_{id}"),
+        None => "locale".to_string(),
     };
 
     if let Some(locale) = read_locale_doc(app, &doc_id) {
@@ -1829,17 +1909,23 @@ fn current_locale(app: &tauri::AppHandle) -> i18n::Locale {
 
     // 本机尚无记录：回退迁移前 / 更早一代的本机档与旧共享档（只作迁移种子）
     if let Some(id) = &native_id {
-        for prefix in [LEGACY_LOCALE_DOC_PREFIX, LEGACY_SWITCH_LOCALE_DOC] {
+        for prefix in LEGACY_LOCALE_DOC_PREFIXES {
             if let Some(locale) = read_locale_doc(app, &format!("{prefix}_{id}")) {
                 return locale;
             }
         }
+        if let Some(locale) = read_locale_doc(app, &format!("{LEGACY_SWITCH_LOCALE_DOC}_{id}")) {
+            return locale;
+        }
     }
-    if doc_id != "agentdeck_locale" {
-        for id in [LEGACY_LOCALE_DOC_PREFIX, LEGACY_SWITCH_LOCALE_DOC] {
+    if doc_id != "locale" {
+        for id in LEGACY_LOCALE_DOC_PREFIXES {
             if let Some(locale) = read_locale_doc(app, id) {
                 return locale;
             }
+        }
+        if let Some(locale) = read_locale_doc(app, LEGACY_SWITCH_LOCALE_DOC) {
+            return locale;
         }
     }
 
@@ -1853,37 +1939,44 @@ fn read_locale_doc(app: &tauri::AppHandle, doc_id: &str) -> Option<i18n::Locale>
     i18n::from_preference(preference)
 }
 
-/// 托盘统计单位：优先读本机文档 agentdeck_stats_unit_<nativeId>；缺省 K/M/B。
+/// 托盘统计单位：优先读本机文档 stats_unit_<nativeId>；缺省 K/M/B。
 /// 与主窗口 useUnitFormat 写的是同一份文档，切换后下次展开托盘即生效。
 fn current_stats_unit(app: &tauri::AppHandle) -> &'static str {
     let native_id = sidecar_rpc(app, "__utools.getNativeId")
         .and_then(|v| v.get("value").and_then(|x| x.as_str()).map(str::to_string))
         .filter(|id| !id.is_empty());
     let doc_id = match &native_id {
-        Some(id) => format!("agentdeck_stats_unit_{id}"),
-        None => "agentdeck_stats_unit".to_string(),
+        Some(id) => format!("stats_unit_{id}"),
+        None => "stats_unit".to_string(),
     };
     let doc = sidecar_rpc_args(app, "__utools.db.get", serde_json::json!([doc_id]));
     if json_at(&doc, &["unit"]).is_some() {
         return unit_of(&doc);
     }
-    // 库迁移尚未跑完时（引导页先于 sidecar），回退 2.x 的文档
+    // 库迁移尚未跑完时（引导页先于 sidecar），回退 3.x / 2.x 的文档
     if let Some(id) = &native_id {
-        let legacy = sidecar_rpc_args(
-            app,
-            "__utools.db.get",
-            serde_json::json!([format!("{LEGACY_STATS_UNIT_DOC_PREFIX}_{id}")]),
-        );
-        if json_at(&legacy, &["unit"]).is_some() {
-            return unit_of(&legacy);
+        for prefix in LEGACY_STATS_UNIT_DOC_PREFIXES {
+            let legacy = sidecar_rpc_args(
+                app,
+                "__utools.db.get",
+                serde_json::json!([format!("{prefix}_{id}")]),
+            );
+            if json_at(&legacy, &["unit"]).is_some() {
+                return unit_of(&legacy);
+            }
         }
     }
-    let shared = sidecar_rpc_args(
-        app,
-        "__utools.db.get",
-        serde_json::json!([LEGACY_STATS_UNIT_DOC_PREFIX]),
-    );
-    unit_of(&shared)
+    for prefix in LEGACY_STATS_UNIT_DOC_PREFIXES {
+        let shared = sidecar_rpc_args(
+            app,
+            "__utools.db.get",
+            serde_json::json!([prefix]),
+        );
+        if json_at(&shared, &["unit"]).is_some() {
+            return unit_of(&shared);
+        }
+    }
+    unit_of(&None)
 }
 
 /// 从 stats_unit 文档取口径；缺省 K/M/B。
@@ -1915,7 +2008,7 @@ fn sidecar_rpc_args(
     };
     let body = serde_json::json!({ "method": method, "args": args }).to_string();
     let req = format!(
-        "POST /rpc HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-AgentDeck-Token: {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "POST /rpc HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Capypara-Token: {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
 
@@ -2017,7 +2110,7 @@ fn restart_sidecar(app: &tauri::AppHandle) {
         return;
     };
     let Some(node) = state.node.clone() else {
-        eprintln!("[agentdeck] Node 未就绪，无法重启 sidecar");
+        eprintln!("[capypara] Node 未就绪，无法重启 sidecar");
         return;
     };
     let dir = state.sidecar_dir.clone();
@@ -2049,16 +2142,16 @@ fn restart_sidecar(app: &tauri::AppHandle) {
             if let Some(popup) = app.get_webview_window(TRAY_POPUP) {
                 let _ = popup.eval(&port_script(port, &token));
             } else if let Err(e) = build_tray_popup(app, port, &token) {
-                eprintln!("[agentdeck] 托盘弹窗创建失败: {e}");
+                eprintln!("[capypara] 托盘弹窗创建失败: {e}");
             }
             if let Some(mini) = app.get_webview_window(MINI_POPUP) {
                 let _ = mini.eval(&port_script(port, &token));
             } else if let Err(e) = build_mini_popup(app, port, &token) {
-                eprintln!("[agentdeck] 小浮窗创建失败: {e}");
+                eprintln!("[capypara] 小浮窗创建失败: {e}");
             }
-            eprintln!("[agentdeck] sidecar 已重启，端口 {port}");
+            eprintln!("[capypara] sidecar 已重启，端口 {port}");
         }
-        Err(e) => eprintln!("[agentdeck] 重启 sidecar 失败: {e}"),
+        Err(e) => eprintln!("[capypara] 重启 sidecar 失败: {e}"),
     }
 }
 
@@ -2076,7 +2169,7 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         .build(app)?;
 
     eprintln!(
-        "[agentdeck] 托盘交互已配置：左键切换自定义弹窗（网关统计 + 订阅用量 + 动作），右键直接打开主窗口"
+        "[capypara] 托盘交互已配置：左键切换自定义弹窗（网关统计 + 订阅用量 + 动作），右键直接打开主窗口"
     );
 
     Ok(())
@@ -2090,10 +2183,10 @@ fn set_tray_icon(app: &tauri::AppHandle, bytes: &'static [u8]) {
     match tauri::image::Image::from_bytes(bytes) {
         Ok(icon) => {
             if let Err(e) = tray.set_icon(Some(icon)) {
-                eprintln!("[agentdeck] 切换托盘图标失败: {e}");
+                eprintln!("[capypara] 切换托盘图标失败: {e}");
             }
         }
-        Err(e) => eprintln!("[agentdeck] 托盘图标解码失败: {e}"),
+        Err(e) => eprintln!("[capypara] 托盘图标解码失败: {e}"),
     }
 }
 
@@ -2193,10 +2286,10 @@ fn spawn_watchdog(app: tauri::AppHandle) {
                 Some(port) if sidecar::health_ok(port) => failures = 0,
                 Some(_) => {
                     failures += 1;
-                    eprintln!("[agentdeck] sidecar 健康检查失败 {failures}/3");
+                    eprintln!("[capypara] sidecar 健康检查失败 {failures}/3");
                     if failures >= 3 {
                         failures = 0;
-                        eprintln!("[agentdeck] 触发自动重启 sidecar");
+                        eprintln!("[capypara] 触发自动重启 sidecar");
                         restart_sidecar(&app);
                     }
                 }
@@ -2242,7 +2335,7 @@ fn main() {
             // 最先搬数据目录：后续所有读写（含下面两处迁移）都依赖新路径
             migrate_data_dir();
             migrate_legacy_data();
-            // 改成 AgentDeck 后，旧产品名登记的开机自启项指向旧路径，迁移到当前名字
+            // 改名后，旧产品名登记的开机自启项指向旧路径，迁移到当前名字
             migrate_legacy_autostart(&handle);
 
             // macOS：按上次的客户端设置隐藏 Dock 图标。放在建窗口之前，
@@ -2252,7 +2345,7 @@ fn main() {
             #[cfg(target_os = "macos")]
             if hide_dock_icon {
                 if let Err(e) = handle.set_dock_visibility(false) {
-                    eprintln!("[agentdeck] 隐藏 Dock 图标失败: {e}");
+                    eprintln!("[capypara] 隐藏 Dock 图标失败: {e}");
                 }
             }
 
@@ -2282,7 +2375,7 @@ fn main() {
 
             // 托盘先建，保证即使 sidecar 起不来用户也有入口
             if let Err(e) = setup_tray(&handle) {
-                eprintln!("[agentdeck] 托盘创建失败: {e}");
+                eprintln!("[capypara] 托盘创建失败: {e}");
             }
 
             let Some(rt) = node else {
@@ -2322,10 +2415,10 @@ fn main() {
                     // 弹窗常驻隐藏：页面在后台加载、量高度，首次点托盘零等待。
                     // 失败不致命：左键回落到直接打开主窗口。
                     if let Err(e) = build_tray_popup(&handle, port, &token) {
-                        eprintln!("[agentdeck] 托盘弹窗创建失败（左键将打开主窗口）: {e}");
+                        eprintln!("[capypara] 托盘弹窗创建失败（左键将打开主窗口）: {e}");
                     }
                     if let Err(e) = build_mini_popup(&handle, port, &token) {
-                        eprintln!("[agentdeck] 小浮窗创建失败: {e}");
+                        eprintln!("[capypara] 小浮窗创建失败: {e}");
                     }
                     spawn_watchdog(handle.clone());
                     spawn_gateway_tray_sync(handle.clone());
@@ -2353,7 +2446,7 @@ fn main() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("AgentDeck 启动失败")
+        .expect("Capypara 启动失败")
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 if let Some(state) = app.try_state::<AppState>() {
@@ -2377,7 +2470,7 @@ mod data_dir_tests {
     impl TempHome {
         fn new(tag: &str) -> Self {
             let dir = std::env::temp_dir().join(format!(
-                "agentdeck-main-rs-{tag}-{}-{}",
+                "capypara-main-rs-{tag}-{}-{}",
                 std::process::id(),
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -2426,7 +2519,7 @@ mod data_dir_tests {
             .unwrap()
             .filter_map(|e| e.ok())
             .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| n.starts_with(".agentdeck.pre-migrate-"))
+            .filter(|n| n.starts_with(".capypara.pre-migrate-"))
             .collect()
     }
 
@@ -2445,7 +2538,7 @@ mod data_dir_tests {
 
     #[test]
     fn shell_with_only_crypto_key_is_moved_aside_then_migrated() {
-        // 真实升级事故：~/.agentdeck 只有早期启动留下的一把 crypto.key
+        // 真实升级事故：~/.capypara 只有早期启动留下的一把 crypto.key
         let home = TempHome::new("shell-key");
         seed_legacy(&home, &["common_providers", "runtime_id"]);
         std::fs::create_dir_all(home.target()).unwrap();
@@ -2498,7 +2591,7 @@ mod data_dir_tests {
         seed_legacy(&home, &["legacy_doc"]);
         let target_db = home.target().join("db");
         std::fs::create_dir_all(&target_db).unwrap();
-        std::fs::write(target_db.join("agentdeck_new.json"), "{\"_id\":\"agentdeck_new\"}").unwrap();
+        std::fs::write(target_db.join("new.json"), "{\"_id\":\"new\"}").unwrap();
 
         let (outcome, _) = run(&home);
         assert_eq!(outcome, DataDirMigrate::AlreadyHasData);
@@ -2550,7 +2643,7 @@ mod data_dir_tests {
             seed_legacy(&home, &["common_providers"]);
             let parent = home.0.join("locked");
             std::fs::create_dir_all(&parent).unwrap();
-            let target = parent.join("agentdeck");
+            let target = parent.join("capypara");
             std::fs::create_dir_all(&target).unwrap();
             std::fs::write(target.join("crypto.key"), "b".repeat(64)).unwrap();
             std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o500)).unwrap();

@@ -7,7 +7,7 @@
 //   - webToken 归一化（Bearer / access_token= / kimi-auth cookie）
 //   - 401 → unauthorized，429 → rate_limited
 const path = require('node:path')
-process.env.AGENTDECK_LOCALE = process.env.AGENTDECK_LOCALE || 'zh-CN'
+process.env.CAPYPARA_LOCALE = process.env.CAPYPARA_LOCALE || 'zh-CN'
 
 const core = require('../public/preload/services/providers/core')
 

@@ -73,8 +73,8 @@ const startUpstream = () =>
 const profile = 'client-ua-smoke'
 const gatewayKey = 'sk-client-ua-smoke'
 const configure = (port, upstreamPort) => {
-  store.set('agentdeck_common_providers', {
-    _id: 'agentdeck_common_providers',
+  store.set('common_providers', {
+    _id: 'common_providers',
     _rev: nextRev(),
     data: {
       providers: [{
@@ -84,8 +84,8 @@ const configure = (port, upstreamPort) => {
       }],
     },
   })
-  store.set(`agentdeck_autoroute_config_${profile}_utools`, {
-    _id: `agentdeck_autoroute_config_${profile}_utools`,
+  store.set(`autoroute_config_${profile}_utools`, {
+    _id: `autoroute_config_${profile}_utools`,
     _rev: nextRev(),
     data: {
       enabled: true, port, key: gatewayKey, mode: 'direct', mappingSeeded: true,

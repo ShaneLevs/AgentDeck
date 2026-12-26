@@ -10,9 +10,9 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-extra-home-'))
-const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-extra-data-'))
-process.env.AGENTDECK_DATA_DIR = DATA
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-extra-home-'))
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-extra-data-'))
+process.env.CAPYPARA_DATA_DIR = DATA
 
 const docs = new Map()
 global.window = {

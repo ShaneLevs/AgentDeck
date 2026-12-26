@@ -1,6 +1,6 @@
 name: Deploy Website
 
-# 产品站（落地页 + 文档）部署到 GitHub Pages：https://shanelevs.github.io/AgentDeck/
+# 产品站（落地页 + 文档）部署到 GitHub Pages：https://shanelevs.github.io/Capypara/
 # 只在 website/ 或本 workflow 变化时构建，不影响插件与桌面版的发版流程。
 on:
   push:

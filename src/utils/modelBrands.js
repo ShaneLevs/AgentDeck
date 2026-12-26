@@ -1,5 +1,5 @@
 // 品牌数据入口：判定在 shared/modelBrands（preload / 托盘面板共用同一份）。
-// 数据本身不随包分发：由 preload 每日从 models.dev 生成缓存到 ~/.agentdeck，
+// 数据本身不随包分发：由 preload 每日从 models.dev 生成缓存到 ~/.capypara，
 // 渲染层经 modelCatalogState 灌入后随时可换（版本号驱动重算，见该模块注释）。
 import shared from "../../shared/modelBrands/resolve.cjs";
 import {

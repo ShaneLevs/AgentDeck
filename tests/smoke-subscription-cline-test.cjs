@@ -9,7 +9,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-process.env.AGENTDECK_LOCALE = process.env.AGENTDECK_LOCALE || 'zh-CN'
+process.env.CAPYPARA_LOCALE = process.env.CAPYPARA_LOCALE || 'zh-CN'
 
 const core = require('../public/preload/services/providers/core')
 
@@ -140,7 +140,7 @@ const main = async () => {
 
   // ---- discover ----
   {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-cline-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-cline-'))
     fs.mkdirSync(path.join(dir, 'settings'), { recursive: true })
     fs.writeFileSync(
       path.join(dir, 'settings', 'providers.json'),
@@ -173,7 +173,7 @@ const main = async () => {
   }
   {
     const prev = process.env.CLINE_DATA_DIR
-    process.env.CLINE_DATA_DIR = path.join(os.tmpdir(), 'agentdeck-cline-missing-' + Date.now())
+    process.env.CLINE_DATA_DIR = path.join(os.tmpdir(), 'capypara-cline-missing-' + Date.now())
     try {
       ok(cline.discover() === null, 'discover 文件缺失返回 null')
     } finally {

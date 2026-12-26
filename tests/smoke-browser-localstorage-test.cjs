@@ -147,7 +147,7 @@ console.log('3. 写前日志（WriteBatch）')
 
 console.log('4. findLocalStorage：模拟 leveldb 目录')
 {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdeck-ls-test-'))
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-ls-test-'))
   const profile = path.join(root, 'Default', 'Local Storage', 'leveldb')
   fs.mkdirSync(profile, { recursive: true })
 

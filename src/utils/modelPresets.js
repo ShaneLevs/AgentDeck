@@ -1,5 +1,5 @@
 // 模型预设入口：Vue 侧统一从这里查表，避免各弹窗重复拉数据。
-// 数据不随包分发（preload 每日从 models.dev 生成缓存到 ~/.agentdeck）；
+// 数据不随包分发（preload 每日从 models.dev 生成缓存到 ~/.capypara）；
 // MODEL_PRESETS / MODEL_PRESET_LABS 保持对象身份、内容原地替换，
 // 版本号变化后 findModelPreset 自动切到新目录的匹配器。
 import { createModelPresetMatcher } from "./modelPresetMatch.js";

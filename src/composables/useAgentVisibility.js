@@ -7,11 +7,11 @@ import AgentIcon from "../components/AgentIcon.vue";
 // 模块级单例，index.vue 设置弹窗（AgentVisibilitySettings）与切换器下拉共用。
 // Agent 顺序与展示名（含图标）见 ./agentMeta.js（纯数据，统计页的 Agent 分组标题也用它）。
 
-// 启停状态按设备区分：主档 agentdeck_visible_agents_<nativeId>，旧共享档作首次迁移种子（只读）
+// 启停状态按设备区分：主档 visible_agents_<nativeId>，旧共享档作首次迁移种子（只读）
 function getNativeId() {
   try { return window.services.getNativeId() || ""; } catch (e) { return ""; }
 }
-const VISIBLE_AGENTS_DB_BASE = "agentdeck_visible_agents";
+const VISIBLE_AGENTS_DB_BASE = "visible_agents";
 const VISIBLE_AGENTS_DB = (() => {
   const id = getNativeId();
   return id ? `${VISIBLE_AGENTS_DB_BASE}_${id}` : VISIBLE_AGENTS_DB_BASE;
@@ -27,23 +27,23 @@ const agentOrder = ref([...AGENT_ORDER]);
 
 const saveVisibleAgents = () => {
   let existing = null;
-  try { existing = window.agentdeckDb.get(VISIBLE_AGENTS_DB); } catch (e) { /* ignore */ }
+  try { existing = window.capyparaDb.get(VISIBLE_AGENTS_DB); } catch (e) { /* ignore */ }
   const doc = { _id: VISIBLE_AGENTS_DB, visible: { ...visibleAgents.value }, order: [...agentOrder.value] };
   if (existing) doc._rev = existing._rev;
   try {
-    const res = window.agentdeckDb.put(doc);
+    const res = window.capyparaDb.put(doc);
     if (!res || !res.ok) console.error("保存可见 agent 失败", res);
   } catch (e) { console.error("保存可见 agent 失败", e); }
 };
 
 const initVisibleAgents = () => {
   let doc = null;
-  try { doc = window.agentdeckDb.get(VISIBLE_AGENTS_DB); } catch (e) { /* ignore */ }
+  try { doc = window.capyparaDb.get(VISIBLE_AGENTS_DB); } catch (e) { /* ignore */ }
   // 本机尚无记录：从旧共享档取种子，并升级写入本机档（避免下次启动又读旧档）
   let seededFromLegacy = false;
   if (!doc && VISIBLE_AGENTS_DB !== LEGACY_VISIBLE_AGENTS_DB) {
     try {
-      doc = window.agentdeckDb.get(LEGACY_VISIBLE_AGENTS_DB);
+      doc = window.capyparaDb.get(LEGACY_VISIBLE_AGENTS_DB);
       if (doc) {
         seededFromLegacy = true;
         doc = { ...doc, _id: VISIBLE_AGENTS_DB };

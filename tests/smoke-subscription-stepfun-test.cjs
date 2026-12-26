@@ -4,7 +4,7 @@
 // Oasis-Token 归一化、以及 access 半段过期时用 refresh 半段换新再重试。
 const assert = require('node:assert')
 
-process.env.AGENTDECK_LOCALE = process.env.AGENTDECK_LOCALE || 'zh-CN'
+process.env.CAPYPARA_LOCALE = process.env.CAPYPARA_LOCALE || 'zh-CN'
 
 const core = require('../public/preload/services/providers/core')
 const adapter = require('../public/preload/services/providers/stepfun')

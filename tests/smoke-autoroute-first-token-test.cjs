@@ -57,8 +57,8 @@ const freePort = () => new Promise((resolve, reject) => {
 const profile = 'first-token-smoke'
 const gatewayKey = 'sk-gateway-first-token'
 const configure = (port, upstreamPort, api) => {
-  store.set('agentdeck_common_providers', {
-    _id: 'agentdeck_common_providers',
+  store.set('common_providers', {
+    _id: 'common_providers',
     _rev: nextRev(),
     data: {
       providers: [{
@@ -68,8 +68,8 @@ const configure = (port, upstreamPort, api) => {
       }],
     },
   })
-  store.set(`agentdeck_autoroute_config_${profile}_utools`, {
-    _id: `agentdeck_autoroute_config_${profile}_utools`,
+  store.set(`autoroute_config_${profile}_utools`, {
+    _id: `autoroute_config_${profile}_utools`,
     _rev: nextRev(),
     data: {
       enabled: true, port, key: gatewayKey, mode: 'direct', mappingSeeded: true,

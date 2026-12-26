@@ -16,14 +16,14 @@ const {
 
 // ==================== 通用配置 ====================
 // 设计约定：
-//   - 模型/供应商主数据：存 uTools DB（agentdeck_common_providers）
-//   - MCP：存 uTools DB（agentdeck_common_mcp，格式与 ~/.mcp.json 一致 { mcpServers: {...} }）
+//   - 模型/供应商主数据：存 uTools DB（common_providers）
+//   - MCP：存 uTools DB（common_mcp，格式与 ~/.mcp.json 一致 { mcpServers: {...} }）
 //   - Skill：只读扫描 ~/.agents/skills 目录下的 SKILL.md
 
 const AGENTS_DIR = () => path.join(window.utools.getPath("home"), ".agents");
 const COMMON_SKILLS_DIR = () => path.join(AGENTS_DIR(), "skills");
 
-const DOC_PROVIDERS = "agentdeck_common_providers";
+const DOC_PROVIDERS = "common_providers";
 
 const readDoc = (docId, fallback) => {
   try {
@@ -277,15 +277,15 @@ const deleteCommonModel = (providerName, modelId) => {
 };
 
 // ==================== MCP（云端主档 + 本地启用开关） ====================
-// 云端（uTools DB 单 doc：agentdeck_common_mcp -> { mcpServers: { name: config } }）是唯一主档，
+// 云端（uTools DB 单 doc：common_mcp -> { mcpServers: { name: config } }）是唯一主档，
 // 所有 MCP 服务器都存一份；本地 = 写入多个 JSON 文件（预置常见路径 + 用户自定义，按机器隔离存
-//   agentdeck_mcp_local_targets_<nativeId>）的镜像，位置设置与多文件镜像逻辑不变。
-// 每台机器一个启用开关（agentdeck_mcp_local_state_<nativeId> 记 disabled 名单，不在名单 = 启用）：
+//   mcp_local_targets_<nativeId>）的镜像，位置设置与多文件镜像逻辑不变。
+// 每台机器一个启用开关（mcp_local_state_<nativeId> 记 disabled 名单，不在名单 = 启用）：
 //   开启 → 写入全部选中文件；关闭 → 从全部文件移除。写文件只替换 mcpServers 字段，
 //   保留其他字段（如 $schema）。首次进入按「本地文件中存在 → 启用」初始化开关状态。
-const DOC_MCP = "agentdeck_common_mcp";
-const DOC_MCP_TARGETS = "agentdeck_mcp_local_targets";
-const DOC_MCP_STATE = "agentdeck_mcp_local_state";
+const DOC_MCP = "common_mcp";
+const DOC_MCP_TARGETS = "mcp_local_targets";
+const DOC_MCP_STATE = "mcp_local_state";
 
 const mcpHomePath = () => window.utools.getPath("home");
 
@@ -676,13 +676,13 @@ const getDisabledSkillsDir = () => disabledSkillsDir(COMMON_SKILLS_DIR());
 // 分类是「用途分组」而不是互斥的场景：用户可以同时勾选多个分类，
 // 生效的是所有已选分类的并集——绑定的 Skill 全部启用，其余移入 ~/.agents/.disabled/
 // （复用上面的物理启停机制）。这样「两个场景只差一两个 Skill」不必再各建一份。
-// 分类与选择状态按机器隔离（agentdeck_skill_categories_<nativeId>）：
+// 分类与选择状态按机器隔离（skill_categories_<nativeId>）：
 // 同一账号不同机器安装的 Skill 不同，绑定关系不应互相覆盖。
 // enabled=false = 未启用任何分类（不限制），此时启停完全由用户逐项控制。
-const DOC_SKILL_CATEGORIES = "agentdeck_skill_categories";
+const DOC_SKILL_CATEGORIES = "skill_categories";
 // 3.0 及以前叫「场景」：一条互斥的 activeId。首次读取时按原场绑定就地转成
 // 「选中该分类」的一条记录，旧文档保留不删，回退旧版时仍可用。
-const LEGACY_DOC_SKILL_SCENES = "agentdeck_skill_scenes";
+const LEGACY_DOC_SKILL_SCENES = "skill_scenes";
 const RESERVED_CATEGORY_NAMES = new Set([
   "关闭", "手动", "off", "manual", "全部", "无", "all", "none",
 ]);

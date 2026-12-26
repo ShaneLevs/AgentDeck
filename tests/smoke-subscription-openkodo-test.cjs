@@ -4,7 +4,7 @@
 // 百分比截断、无套餐不造窗口、请求护栏、oldest_* 兜底与错误码分类。
 const assert = require('node:assert')
 
-process.env.AGENTDECK_LOCALE = process.env.AGENTDECK_LOCALE || 'zh-CN'
+process.env.CAPYPARA_LOCALE = process.env.CAPYPARA_LOCALE || 'zh-CN'
 
 const core = require('../public/preload/services/providers/core')
 const adapter = require('../public/preload/services/providers/openkodo')

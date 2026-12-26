@@ -70,7 +70,7 @@ const LABELS = {
 };
 
 const PANEL_FEATURE_CODE = 'quickPanel'
-const PANEL_FEATURE_CMDS = ['AgentDeck 面板', '快捷面板']
+const PANEL_FEATURE_CMDS = ['Capypara 面板', '快捷面板']
 
 function getFeatureDefinitions() {
   return {
@@ -224,8 +224,8 @@ const AGENT_FEATURES = {
 
 // 启停状态按设备区分同步（_<nativeId> 后缀，同 heatmap/mcp_disabled 先例）：
 // 各机器性能/安装的 agent 不同，启停只对单机有意义；但数据层仍全量同步到其他机器供参考。
-// 旧版共享文档 agentdeck_visible_agents 作为回退只读（首次在新设备上是拷）。
-const VISIBLE_AGENTS_DB_BASE = "agentdeck_visible_agents";
+// 旧版共享文档 visible_agents 作为回退只读（首次在新设备上是拷）。
+const VISIBLE_AGENTS_DB_BASE = "visible_agents";
 
 function getNativeId() {
   try {
@@ -294,14 +294,14 @@ function syncQuickPanelFeature() {
     const locale = i18n.getLocale()
     const dict = locale === 'en-US' ? enUSNative : zhCNNative
     const tray = (dict && dict.native && dict.native.tray) || {}
-    const description = tray.quickPanelExplain || '打开 AgentDeck 快捷面板，支持配置全局快捷键'
+    const description = tray.quickPanelExplain || '打开 Capypara 快捷面板，支持配置全局快捷键'
     window.utools.setFeature({
       code: PANEL_FEATURE_CODE,
       description,
       explain: description,
       icon: 'logo.svg',
       mainHide: true,
-      cmds: locale === 'en-US' ? ['AgentDeck Panel', ...PANEL_FEATURE_CMDS] : PANEL_FEATURE_CMDS,
+      cmds: locale === 'en-US' ? ['Capypara Panel', ...PANEL_FEATURE_CMDS] : PANEL_FEATURE_CMDS,
     })
   } catch (e) {
     console.error('[commands] 同步快捷面板指令失败:', e)

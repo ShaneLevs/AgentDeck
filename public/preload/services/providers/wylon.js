@@ -26,7 +26,7 @@ const BROWSER_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36'
 // 只在 accessToken 已过期或接口返回 401 时刷新：平台 refreshToken 是一次性轮换，
 // 提前刷新会和网页控制台（它会在到期前 60s 自己刷新）抢同一份 refreshToken；过期后
-// 再刷，页面开着时由网页先换新，AgentDeck 回读浏览器最新的那份即可。
+// 再刷，页面开着时由网页先换新，Capypara 回读浏览器最新的那份即可。
 const REFRESH_SKEW_MS = 0
 
 // 凭证里的 token 只允许无空白字符的可见 ASCII；JSON 里的 token 单独校验

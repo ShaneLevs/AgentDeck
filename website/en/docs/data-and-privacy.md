@@ -4,11 +4,11 @@ title: Data and privacy
 
 # Data and privacy
 
-AgentDeck is a local tool. Configs, credentials and usage stay on your machine and are never uploaded to a server.
+Capypara is a local tool. Configs, credentials and usage stay on your machine and are never uploaded to a server.
 
 ## Data directory
 
-Everything lives in `~/.agentdeck/` (`%USERPROFILE%\.agentdeck` on Windows):
+Everything lives in `~/.capypara/` (`%USERPROFILE%\.capypara` on Windows):
 
 | Path | Contents |
 |---|---|
@@ -31,7 +31,7 @@ Uninstalling does not remove it. Delete it by hand for a clean slate, and back u
 The string produced by Export contains plaintext API keys so it can carry configs between machines. Do not share it, upload it, or paste it into any online service. Delete it once imported.
 :::
 
-**Keys written into agent configs** are managed by each CLI from then on. Several apps require plaintext in the file — Codex, Kimi, MiniMax, Hermes, Qoder, ZCode, Grok and Cline. AgentDeck sets those files to owner-only permissions, but that copy does not get AgentDeck's encryption.
+**Keys written into agent configs** are managed by each CLI from then on. Several apps require plaintext in the file — Codex, Kimi, MiniMax, Hermes, Qoder, ZCode, Grok and Cline. Capypara sets those files to owner-only permissions, but that copy does not get Capypara's encryption.
 
 ## What subscription quota reads
 
@@ -69,13 +69,13 @@ Credentials are sent only to each service's official domain:
 | Wylon | `dashboard.wylon.cn` |
 | OpenKodo | `api.openkodo.ai` |
 
-Never to an AgentDeck server, and never to a model provider. Auto-linked providers record only the provider name and read the current key from Shared config on every refresh; the credential is not copied.
+Never to an Capypara server, and never to a model provider. Auto-linked providers record only the provider name and read the current key from Shared config on every refresh; the credential is not copied.
 
 ## Turning it off
 
 - **Disable the feature**: Settings → General → Subscription quota. No more cookie reads, no more quota calls.
 - **Delete one subscription**: Shared config → Subscription; deletion clears the stored credential.
-- **Remove everything**: delete the matching files under `~/.agentdeck/db/`, or the whole data directory (which also drops all configs and usage).
+- **Remove everything**: delete the matching files under `~/.capypara/db/`, or the whole data directory (which also drops all configs and usage).
 
 ## Cross-device sync
 
@@ -94,7 +94,7 @@ The desktop build does not participate in uTools sync.
 
 ## Network activity
 
-Outside subscription quota and skill installs, AgentDeck only goes online when you ask it to:
+Outside subscription quota and skill installs, Capypara only goes online when you ask it to:
 
 | Action | Target |
 |---|---|

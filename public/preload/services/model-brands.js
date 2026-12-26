@@ -1,6 +1,6 @@
 // preload / sidecar 的品牌解析入口：与渲染层共用 shared/modelBrands 的判定。
 //
-// 数据不随包分发：只读 ~/.agentdeck/cache/model-catalog/catalog.json（由
+// 数据不随包分发：只读 ~/.capypara/cache/model-catalog/catalog.json（由
 // model-catalog 服务每日从 models.dev 拉取生成），从未拉到时用空数据建核心
 // （所有查询返回 null，界面退回无图标）。resolve.cjs 本身仍在随包的
 // shared/modelBrands 目录里（dist/preload/shared 或仓库根目录，源码运行回退）。

@@ -117,17 +117,17 @@ const replayWrites = (docs) => {
 const collectSeedDocs = (agent, nativeId) => {
   const ids = [];
   if (agent === "common") {
-    for (const id of AGENT_USAGE_IDS) ids.push(`agentdeck_agent_usage_${id}_${nativeId}`);
+    for (const id of AGENT_USAGE_IDS) ids.push(`agent_usage_${id}_${nativeId}`);
   } else if (agent === "common-collect") {
-    for (const id of AGENT_USAGE_IDS) ids.push(`agentdeck_agent_usage_${id}_${nativeId}`);
-    ids.push(`agentdeck_heatmap_${nativeId}`, `agentdeck_usage_cache_${nativeId}`);
-    ids.push(`agentdeck_dsh_usage_cache_${nativeId}`);
+    for (const id of AGENT_USAGE_IDS) ids.push(`agent_usage_${id}_${nativeId}`);
+    ids.push(`heatmap_${nativeId}`, `usage_cache_${nativeId}`);
+    ids.push(`dsh_usage_cache_${nativeId}`);
   } else {
-    ids.push(`agentdeck_agent_usage_${agent}_${nativeId}`);
+    ids.push(`agent_usage_${agent}_${nativeId}`);
     if (agent === "claude") {
-      ids.push(`agentdeck_heatmap_${nativeId}`, `agentdeck_usage_cache_${nativeId}`);
+      ids.push(`heatmap_${nativeId}`, `usage_cache_${nativeId}`);
     } else if (agent === "dsh") {
-      ids.push(`agentdeck_dsh_usage_cache_${nativeId}`);
+      ids.push(`dsh_usage_cache_${nativeId}`);
     }
   }
   const seeds = {};

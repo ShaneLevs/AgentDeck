@@ -5,7 +5,7 @@
 // Cookie 归一化、控制台 HTTP 200 + 业务错误码、以及 sec_token 获取失败时的兜底。
 const assert = require('node:assert')
 
-process.env.AGENTDECK_LOCALE = process.env.AGENTDECK_LOCALE || 'zh-CN'
+process.env.CAPYPARA_LOCALE = process.env.CAPYPARA_LOCALE || 'zh-CN'
 
 const core = require('../public/preload/services/providers/core')
 const adapter = require('../public/preload/services/providers/alibaba')

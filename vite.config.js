@@ -9,8 +9,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8'))
 
-// 双 target：默认产出 uTools 插件（dist/），AGENTDECK_TARGET=app 产出桌面版（dist-app/）
-const IS_APP = process.env.AGENTDECK_TARGET === 'app'
+// 双 target：默认产出 uTools 插件（dist/），CAPYPARA_TARGET=app 产出桌面版（dist-app/）
+const IS_APP = process.env.CAPYPARA_TARGET === 'app'
 const OUT_DIR = IS_APP ? 'dist-app' : 'dist'
 const PRELOAD_SRC = path.resolve(__dirname, 'public/preload')
 
@@ -33,7 +33,7 @@ const withFsRetry = async (action, retries = 8) => {
 }
 
 // 锁放在 node_modules（已被 .gitignore 忽略），不会被 Vite 清空 dist 时删掉。
-const LOCK_PATH = path.resolve(__dirname, 'node_modules/.cache/agentdeck-dist.lock')
+const LOCK_PATH = path.resolve(__dirname, 'node_modules/.cache/capypara-dist.lock')
 
 const lockHolderAlive = () => {
   let pid
@@ -151,7 +151,7 @@ const copyPreloadSource = async (outDir) => {
   await replaceDir(path.resolve(__dirname, 'shared/i18n'), path.join(outDir, 'shared', 'i18n'))
   // 品牌解析与模型预设匹配同属 preload 运行时依赖（托盘 / 面板的模型图标）：
   // 只复制判定逻辑（*.cjs）与本地覆盖图标（modelLogos/）。
-  // 数据 JSON 不随包分发：preload 每日从 models.dev 生成后缓存到 ~/.agentdeck/cache/model-catalog/。
+  // 数据 JSON 不随包分发：preload 每日从 models.dev 生成后缓存到 ~/.capypara/cache/model-catalog/。
   await replaceDir(path.resolve(__dirname, 'shared/modelBrands'), path.join(outDir, 'shared', 'modelBrands'))
   await pruneSourceMaps(path.join(outDir, 'node_modules'))
 }

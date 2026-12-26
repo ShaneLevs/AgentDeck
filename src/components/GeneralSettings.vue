@@ -10,7 +10,7 @@ import { catalogVersion, pullLatestModelCatalog } from '../utils/modelCatalogSta
 // 设置弹窗「通用」页签：语言 + 主题模式 + 统计单位 + 模型数据 + 订阅 Cookie 授权 + uTools 跨设备同步 + 深色背景特效
 const { t, locale } = useI18n()
 const isDesktop = document.documentElement.classList.contains('is-desktop')
-const SYNC_STATUS_EVENT = 'agentdeck:utools-sync-status'
+const SYNC_STATUS_EVENT = 'capypara:utools-sync-status'
 const { preference, setPreference } = useLocale()
 const { themeMode, setThemeMode, backgroundEffect, setBackgroundEffect } = useAppearance()
 const { unitMode, setUnitMode } = useUnitFormat()
@@ -45,7 +45,7 @@ const acceptSubscriptionConsent = async () => {
     if (requestId === consentRequestId) subscriptionConsent.value = !!state.enabled
     if (requestId === consentRequestId) subscriptionConsentAnswered.value = !!state.answered
     showSubscriptionPrivacy.value = false
-    window.dispatchEvent(new CustomEvent('agentdeck:subscription-consent-changed', { detail: state }))
+    window.dispatchEvent(new CustomEvent('capypara:subscription-consent-changed', { detail: state }))
   } catch (e) {
     if (requestId === consentRequestId) subscriptionConsent.value = false
     MessagePlugin.error(e.message || t('common.saveFailed'))
@@ -62,7 +62,7 @@ const declineSubscriptionConsent = async () => {
     if (requestId === consentRequestId) subscriptionConsent.value = false
     if (requestId === consentRequestId) subscriptionConsentAnswered.value = true
     showSubscriptionPrivacy.value = false
-    window.dispatchEvent(new CustomEvent('agentdeck:subscription-consent-changed', { detail: state }))
+    window.dispatchEvent(new CustomEvent('capypara:subscription-consent-changed', { detail: state }))
   } catch (e) {
     if (requestId === consentRequestId) subscriptionConsent.value = false
     MessagePlugin.error(e.message || t('common.saveFailed'))
@@ -189,14 +189,14 @@ onMounted(() => {
   loadSubscriptionConsent()
   loadCatalogStatus().then(ensureCatalog)
   loadSyncStatus()
-  window.addEventListener('agentdeck:subscription-consent-changed', loadSubscriptionConsent)
+  window.addEventListener('capypara:subscription-consent-changed', loadSubscriptionConsent)
   window.addEventListener('focus', loadSubscriptionConsent)
   window.addEventListener(SYNC_STATUS_EVENT, onSyncStatusEvent)
   window.addEventListener('focus', loadSyncStatus)
 })
 
 onUnmounted(() => {
-  window.removeEventListener('agentdeck:subscription-consent-changed', loadSubscriptionConsent)
+  window.removeEventListener('capypara:subscription-consent-changed', loadSubscriptionConsent)
   window.removeEventListener('focus', loadSubscriptionConsent)
   window.removeEventListener(SYNC_STATUS_EVENT, onSyncStatusEvent)
   window.removeEventListener('focus', loadSyncStatus)

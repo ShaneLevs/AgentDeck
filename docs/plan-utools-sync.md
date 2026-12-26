@@ -2,11 +2,11 @@
 
 ## 1. 背景与结论
 
-uTools 端与桌面端共用本地文档库 `~/.agentdeck/db`，但跨设备唯一的同步通道是
+uTools 端与桌面端共用本地文档库 `~/.capypara/db`，但跨设备唯一的同步通道是
 `window.utools.db` 及其 uTools 云同步。本地共享库不参与 uTools 云同步。
 
 现有实现（`utools-sync.js`）采用「宿主 DB ↔ 本地库 ↔ 本地快照」的三向逐文档合并，
-依赖每份文档自己的 `updatedAt` 与各设备本地的 `agentdeck_utools_sync_state`。
+依赖每份文档自己的 `updatedAt` 与各设备本地的 `utools_sync_state`。
 删除、修改、新增都出现过跨设备不同步：
 
 - 设备 1 删除后只删了本地，云端没有跟着删，设备 2 仍读到旧数据；
@@ -17,7 +17,7 @@ uTools 端与桌面端共用本地文档库 `~/.agentdeck/db`，但跨设备唯�
 本方案改为：
 
 > **在 `utools.db` 和本地库各存一份随云端同步的清单文档
-> `agentdeck_sync_manifest`。清单带全局单调版本号与完整快照索引；谁版本新，
+> `sync_manifest`。清单带全局单调版本号与完整快照索引；谁版本新，
 > 谁就用整份快照覆盖另一端的可移植文档集合。删除用“清单里没有该文档”表达，
 > 不依赖 uTools 云端是否同步单文档删除。**
 
@@ -31,11 +31,11 @@ uTools 端与桌面端共用本地文档库 `~/.agentdeck/db`，但跨设备唯�
 
 沿用 `portable-docs.js` 白名单：
 
-- `agentdeck_common_providers`
-- `agentdeck_common_mcp`
+- `common_providers`
+- `common_mcp`
 - `extra_field_keys`
-- `agentdeck_group_order`
-- 前缀 `agentdeck_config_*`
+- `group_order`
+- 前缀 `config_*`
 
 ### 2.2 机器档（不参与同步）
 
@@ -44,25 +44,25 @@ uTools 端与桌面端共用本地文档库 `~/.agentdeck/db`，但跨设备唯�
 
 ### 2.3 同步记账文档（特殊处理，不进入业务快照）
 
-- `agentdeck_sync_manifest`：新清单文档，本地一份 + 镜像到 `utools.db`。
-- `agentdeck_utools_sync_state`：旧协议快照，迁移完成后废弃。
-- `agentdeck_utools_import_v1` / `v2`、`MARKER_ID`：旧导入标记，不导入、不展示。
+- `sync_manifest`：新清单文档，本地一份 + 镜像到 `utools.db`。
+- `utools_sync_state`：旧协议快照，迁移完成后废弃。
+- `utools_import_v1` / `v2`、`MARKER_ID`：旧导入标记，不导入、不展示。
 
 ---
 
 ## 3. 清单文档设计
 
-文档 ID：`agentdeck_sync_manifest`
+文档 ID：`sync_manifest`
 
 ```json
 {
-  "_id": "agentdeck_sync_manifest",
+  "_id": "sync_manifest",
   "schema": 2,
   "version": { "ts": 1766000000000, "device": "<shared nativeId>" },
   "entries": {
-    "agentdeck_common_providers": "<sha1 of canonical mirror payload>",
-    "agentdeck_common_mcp": "<sha1 of canonical mirror payload>",
-    "agentdeck_config_xxx": "<sha1 of canonical mirror payload>"
+    "common_providers": "<sha1 of canonical mirror payload>",
+    "common_mcp": "<sha1 of canonical mirror payload>",
+    "config_xxx": "<sha1 of canonical mirror payload>"
   },
   "updatedAt": 1766000000000
 }
@@ -137,7 +137,7 @@ nextTs = max(Date.now(), currentManifest.version.ts + 1)
 
 ## 5. 本地清单维护（关键：共享写入层）
 
-桌面端与同机 uTools 端都通过 `local-db.js` 写 `~/.agentdeck/db`。清单推进必须下沉到
+桌面端与同机 uTools 端都通过 `local-db.js` 写 `~/.capypara/db`。清单推进必须下沉到
 `local-db.js` 的成功写入路径，而不是只放在 `utools-sync.js` 的写钩子里
 （桌面端 sidecar 不安装 uTools 写钩子，也拿不到 `utools.db`）。
 
@@ -148,7 +148,7 @@ nextTs = max(Date.now(), currentManifest.version.ts + 1)
 - 在该进程内，若未处于 `applyingHostSnapshot` 静默状态：
   - 重新计算本地全部可移植文档的 `entries`（从磁盘实际扫描，避免增量遗漏）；
   - `version = { ts: max(Date.now(), prev.version.ts + 1), device: getNativeId() }`；
-  - 写本地清单 `agentdeck_sync_manifest`（内部低层写入，不再次触发清单推进）。
+  - 写本地清单 `sync_manifest`（内部低层写入，不再次触发清单推进）。
 - 清单文档自身、机器档、导入/迁移标记都不触发推进。
 - 若写入因 `_rev` 冲突/IO 错误失败，不推进版本。
 - 旧数据初始化/强制导入结束后，在事务性收尾处显式推进一次（见迁移章节）。
@@ -163,7 +163,7 @@ nextTs = max(Date.now(), currentManifest.version.ts + 1)
 ### 5.3 进程间锁
 
 桌面端与 uTools 端可能同时写同一数据目录。需要一个轻量共享锁（如
-`~/.agentdeck/sync.lock`，`open(..., 'wx')`，带超时与陈旧锁清理）：
+`~/.capypara/sync.lock`，`open(..., 'wx')`，带超时与陈旧锁清理）：
 
 - 保护「读当前清单 → 重算 entries/推进 version → 写回清单」整段；
 - 保护 uTools 侧「校验本地清单未被别人改过 → 应用云端快照 → 写本地清单」整段。
@@ -202,7 +202,7 @@ nextTs = max(Date.now(), currentManifest.version.ts + 1)
 1. 若 cloudState == 1：安排等待，结束本次。
 2. 读取本地清单 L（缺失/损坏则先修复：按当前本地可移植文档生成快照并推进版本）。
    校验 L.entries 与磁盘当前可移植文档是否一致；不一致则修复 L 并推进版本。
-3. 读取宿主清单 H（db.get('agentdeck_sync_manifest')）。
+3. 读取宿主清单 H（db.get('sync_manifest')）。
 4. 比较 compareVersion(L.version, H.version)：
    - L 新 / 宿主无清单 → pushLocalSnapshot(L)
    - H 新 → pullHostSnapshot(H)
@@ -267,7 +267,7 @@ nextTs = max(Date.now(), currentManifest.version.ts + 1)
 ### 6.8 备份（建议）
 
 在 pull 覆盖本地前，可把当前本地可移植文档快照备份到
-`~/.agentdeck/sync-backups/<device>-<unix-ms>/`（保留最近 N 份），方便误覆盖恢复。
+`~/.capypara/sync-backups/<device>-<unix-ms>/`（保留最近 N 份），方便误覆盖恢复。
 备份不参与同步。
 
 ---
@@ -276,12 +276,12 @@ nextTs = max(Date.now(), currentManifest.version.ts + 1)
 
 ### 7.1 uTools-only：设备 1 删除配置
 
-1. 设备 1 本地删除 `agentdeck_config_a`；
-2. 本地清单版本 +1，`entries` 不再含 `agentdeck_config_a`；
+1. 设备 1 本地删除 `config_a`；
+2. 本地清单版本 +1，`entries` 不再含 `config_a`；
 3. 设备 1 uTools reconcile：本地较新 → 推剩余文档到 `utools.db` → 删宿主多余文档
    （即使这一步云端没同步删除也无妨）→ 最后写新宿主清单；
 4. 设备 2 云端拉到新清单 → 校验 entries 文档齐全 → 本地快照覆盖：
-   删除本地 `agentdeck_config_a`，其余保持；本地清单同步到新版本。
+   删除本地 `config_a`，其余保持；本地清单同步到新版本。
 5. 结果：两台设备都删除了该配置。
 
 ### 7.2 uTools-only：云端删了、设备 2 本地没删
@@ -301,7 +301,7 @@ nextTs = max(Date.now(), currentManifest.version.ts + 1)
 
 ### 7.5 同机桌面端修改
 
-1. 桌面端通过共享 `local-db.js` 修改 `~/.agentdeck/db` 中可移植文档；
+1. 桌面端通过共享 `local-db.js` 修改 `~/.capypara/db` 中可移植文档；
 2. `local-db.js` 写入成功即推进本地清单版本与 entries（桌面端不碰 `utools.db`）；
 3. 同机 uTools 端下一次 reconcile（触发或轮询/文件变化检测）发现本地清单比云端新
    → pushLocalSnapshot，把桌面端的增删改整份推到云端；

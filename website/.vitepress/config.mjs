@@ -1,14 +1,14 @@
 import { defineConfig } from 'vitepress'
 
-// 站点部署在 GitHub Pages 的项目路径下：https://shanelevs.github.io/AgentDeck/
+// 站点部署在 GitHub Pages 的项目路径下：https://shanelevs.github.io/Capypara/
 // 换自定义域名时把 BASE 改成 '/'（同时加 website/public/CNAME）。
-const BASE = '/AgentDeck/'
-const REPO = 'https://github.com/ShaneLevs/AgentDeck'
+const BASE = '/Capypara/'
+const REPO = 'https://github.com/ShaneLevs/Capypara'
 
 const zh = {
   label: '简体中文',
   lang: 'zh-CN',
-  title: 'AgentDeck',
+  title: 'Capypara',
   description: '一个窗口改完十四个 AI 编程 CLI 的配置：供应商、模型、MCP、Skill 和 Token 用量。',
   themeConfig: {
     nav: [
@@ -51,7 +51,7 @@ const zh = {
     },
     footer: {
       message: 'MIT License · 数据默认保存在本机',
-      copyright: 'Copyright © AgentDeck',
+      copyright: 'Copyright © Capypara',
     },
     docFooter: { prev: '上一页', next: '下一页' },
     outline: { label: '本页目录', level: [2, 3] },
@@ -73,7 +73,7 @@ const en = {
   label: 'English',
   lang: 'en-US',
   link: '/en/',
-  title: 'AgentDeck',
+  title: 'Capypara',
   description:
     'Edit the config for fourteen AI coding CLIs in one window: providers, models, MCP servers, skills and token usage.',
   themeConfig: {
@@ -117,7 +117,7 @@ const en = {
     },
     footer: {
       message: 'MIT License · Your data stays on your machine',
-      copyright: 'Copyright © AgentDeck',
+      copyright: 'Copyright © Capypara',
     },
     docFooter: { prev: 'Previous', next: 'Next' },
     outline: { label: 'On this page', level: [2, 3] },
@@ -137,10 +137,10 @@ const en = {
 
 export default defineConfig({
   base: BASE,
-  title: 'AgentDeck',
+  title: 'Capypara',
   description: zh.description,
   lang: 'zh-CN',
-  titleTemplate: ':title · AgentDeck',
+  titleTemplate: ':title · Capypara',
   cleanUrls: false,
   lastUpdated: true,
   head: [
@@ -158,8 +158,8 @@ export default defineConfig({
     ['meta', { name: 'page-type', content: 'software' }],
     ['meta', { name: 'site-kind', content: 'software' }],
     ['meta', { property: 'og:type', content: 'website' }],
-    ['meta', { property: 'og:site_name', content: 'AgentDeck' }],
-    ['meta', { property: 'og:title', content: 'AgentDeck' }],
+    ['meta', { property: 'og:site_name', content: 'Capypara' }],
+    ['meta', { property: 'og:title', content: 'Capypara' }],
     ['meta', { property: 'og:description', content: zh.description }],
     ['meta', { property: 'og:image', content: `https://shanelevs.github.io${BASE}icons/logo.png` }],
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
@@ -178,5 +178,5 @@ export default defineConfig({
     root: zh,
     en,
   },
-  sitemap: { hostname: 'https://shanelevs.github.io/AgentDeck/' },
+  sitemap: { hostname: 'https://shanelevs.github.io/Capypara/' },
 })

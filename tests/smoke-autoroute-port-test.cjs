@@ -50,7 +50,7 @@ const freePort = () => new Promise((resolve, reject) => {
   })
 })
 
-const LEGACY_MACHINE = 'agentdeck_autoroute_config_port-smoke'
+const LEGACY_MACHINE = 'autoroute_config_port-smoke'
 
 ;(async () => {
   // ---------- 1. 旧机器档迁移：两种运行形态各自独立 ----------
@@ -67,20 +67,20 @@ const LEGACY_MACHINE = 'agentdeck_autoroute_config_port-smoke'
   const utoolsConfig = autoroute.readAutoRouteConfig()
   ok(utoolsConfig.port === 19001, `uTools 首次读取继承旧机器档端口（${utoolsConfig.port}）`)
   ok(utoolsConfig.mappings.length === 0, '不再预置 flash / plus / pro 映射行')
-  ok(store.has('agentdeck_autoroute_config_port-smoke_utools'), 'uTools 写入自己的配置档')
+  ok(store.has('autoroute_config_port-smoke_utools'), 'uTools 写入自己的配置档')
 
-  globalThis.__AGENTDECK_DESKTOP__ = true
+  globalThis.__CAPYPARA_DESKTOP__ = true
   const desktopConfig = autoroute.readAutoRouteConfig()
   ok(desktopConfig.port === 19001, `桌面版首次读取同样继承旧机器档端口（${desktopConfig.port}）`)
   autoroute.writeAutoRouteConfig({ port: 19002 })
-  ok(store.has('agentdeck_autoroute_config_port-smoke_desktop'), '桌面版写入自己的配置档')
+  ok(store.has('autoroute_config_port-smoke_desktop'), '桌面版写入自己的配置档')
 
-  delete globalThis.__AGENTDECK_DESKTOP__
+  delete globalThis.__CAPYPARA_DESKTOP__
   ok(autoroute.readAutoRouteConfig().port === 19001, '桌面版改端口不影响 uTools')
 
-  globalThis.__AGENTDECK_DESKTOP__ = true
+  globalThis.__CAPYPARA_DESKTOP__ = true
   ok(autoroute.readAutoRouteConfig().port === 19002, '桌面版保留自己的端口')
-  delete globalThis.__AGENTDECK_DESKTOP__
+  delete globalThis.__CAPYPARA_DESKTOP__
 
   // ---------- 2. 端口暂时被旧进程占用：等待释放后自动接管 ----------
   console.log('端口占用重试')
