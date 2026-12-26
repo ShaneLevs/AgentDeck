@@ -4,6 +4,7 @@
  *
  * 版式是「排版式连线」而不是发光卡片：只有 1px 细线、mono 端口和一处强调色，
  * 不使用投影、发光或虚线框——那类装饰会让整块看起来像自动生成的示意图。
+ * 连线上的光点只在当前页激活时从 CLI 流向网关、再流向上游。
  */
 import { withBase } from 'vitepress'
 import AgentIcon from './AgentIcon.vue'
@@ -11,6 +12,7 @@ import AgentIcon from './AgentIcon.vue'
 defineProps({
   diagram: { type: Object, required: true },
   icons: { type: Object, default: () => ({}) },
+  active: { type: Boolean, default: false },
 })
 
 const asset = (path) => withBase('/' + path)
@@ -19,6 +21,7 @@ const asset = (path) => withBase('/' + path)
 <template>
   <figure
     class="flow"
+    :class="{ 'is-live': active }"
     role="img"
     :aria-label="`${diagram.label}: ${diagram.clients.join(', ')} → ${diagram.node.name} → ${diagram.upstreams.join(', ')}`"
   >
@@ -41,7 +44,10 @@ const asset = (path) => withBase('/' + path)
         </li>
       </ul>
 
-      <span class="flow__link" aria-hidden="true" />
+      <span class="flow__link" aria-hidden="true">
+        <i class="flow__pulse" />
+        <i class="flow__pulse flow__pulse--b" />
+      </span>
 
       <div class="flow__hub">
         <img
@@ -57,7 +63,10 @@ const asset = (path) => withBase('/' + path)
         <span class="flow__protocols">{{ diagram.protocols.join(' · ') }}</span>
       </div>
 
-      <span class="flow__link" aria-hidden="true" />
+      <span class="flow__link" aria-hidden="true">
+        <i class="flow__pulse" />
+        <i class="flow__pulse flow__pulse--b" />
+      </span>
 
       <ul class="flow__list flow__list--out">
         <li v-for="name in diagram.upstreams" :key="name">{{ name }}</li>
@@ -162,13 +171,56 @@ const asset = (path) => withBase('/' + path)
   transform: rotate(45deg);
 }
 
+.flow__pulse {
+  position: absolute;
+  top: -2px;
+  left: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--flow-accent);
+  box-shadow: 0 0 10px 2px rgba(143, 169, 255, 0.65);
+  opacity: 0;
+}
+
+.flow.is-live .flow__pulse {
+  animation: flowPulse 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.flow.is-live .flow__pulse--b {
+  animation-delay: 1.3s;
+}
+
+@keyframes flowPulse {
+  0% { opacity: 0; transform: translateX(0); }
+  12% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(34px); }
+}
+
 .flow__hub {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
   padding: 0 8px;
   text-align: center;
+}
+
+.flow.is-live .flow__hub::before {
+  content: '';
+  position: absolute;
+  inset: 12% 4%;
+  border-radius: 16px;
+  border: 1px solid rgba(143, 169, 255, 0.24);
+  animation: flowHubPulse 2.6s ease-out infinite;
+  pointer-events: none;
+}
+
+@keyframes flowHubPulse {
+  0% { opacity: 0.7; transform: scale(0.94); }
+  70%, 100% { opacity: 0; transform: scale(1.08); }
 }
 
 .flow__logo {
@@ -192,20 +244,32 @@ const asset = (path) => withBase('/' + path)
 }
 
 @media (max-width: 860px) {
+  .flow__cap {
+    padding-bottom: 8px;
+  }
   .flow__body {
     grid-template-columns: minmax(0, 1fr);
     justify-items: stretch;
     gap: 0;
   }
-  .flow__list li {
+  .flow__list {
+    flex-direction: row;
+    flex-wrap: wrap;
     justify-content: center;
+    gap: 2px 12px;
+  }
+  .flow__list li {
+    gap: 6px;
+    padding: 3px 0;
+    border-bottom: 0;
+    font-size: 12px;
   }
   .flow__list--out li {
     justify-content: center;
   }
   .flow__link {
     width: 1px;
-    height: 28px;
+    height: 20px;
     justify-self: center;
     background: var(--flow-line-2);
   }
@@ -215,8 +279,98 @@ const asset = (path) => withBase('/' + path)
     right: -3px;
     transform: rotate(135deg);
   }
+  .flow__pulse {
+    top: 2px;
+    left: -2px;
+    animation-name: flowPulseV;
+  }
+  .flow.is-live .flow__pulse {
+    animation-name: flowPulseV;
+  }
   .flow__hub {
-    padding: 16px 0;
+    gap: 4px;
+    padding: 6px 0;
+  }
+  .flow__logo {
+    width: 20px;
+    height: 20px;
+  }
+  .flow__name {
+    font-size: 13px;
+  }
+  .flow__protocols {
+    font-size: 10px;
+    line-height: 1.4;
+  }
+}
+
+@media (max-width: 600px) {
+  .flow__cap {
+    padding-bottom: 6px;
+  }
+  .flow__label,
+  .flow__addr {
+    font-size: 10.5px;
+  }
+  .flow__list {
+    gap: 1px 10px;
+  }
+  .flow__list li {
+    gap: 4px;
+    padding: 2px 0;
+    font-size: 10.5px;
+  }
+  .flow__link {
+    height: 12px;
+  }
+  .flow__hub {
+    gap: 2px;
+    padding: 3px 0;
+  }
+  .flow__logo {
+    width: 16px;
+    height: 16px;
+  }
+  .flow__name {
+    font-size: 11.5px;
+  }
+  .flow__protocols {
+    font-size: 9px;
+    line-height: 1.35;
+  }
+}
+
+@media (max-width: 600px) and (max-height: 740px) {
+  .flow__cap {
+    display: none;
+  }
+  .flow__list li {
+    padding: 1px 0;
+    font-size: 9.5px;
+  }
+  .flow__link {
+    height: 8px;
+  }
+  .flow__hub {
+    padding: 2px 0;
+  }
+  .flow__protocols {
+    display: none;
+  }
+}
+
+@keyframes flowPulseV {
+  0% { opacity: 0; transform: translateY(0); }
+  12% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(18px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flow__pulse,
+  .flow__hub::before {
+    animation: none !important;
+    display: none;
   }
 }
 </style>

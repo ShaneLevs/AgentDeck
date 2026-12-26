@@ -49,6 +49,18 @@ const zh = {
     primary: { label: '下载桌面版', href: RELEASES, external: true },
     secondary: { label: '阅读文档', href: '/docs/' },
     facts: ['macOS · Windows · uTools', '数据留在本机'],
+    scrollHint: '向下浏览',
+  },
+  deck: {
+    nav: '页面导航',
+    items: [
+      { id: 'top', label: '概览' },
+      { id: 'agents', label: '应用' },
+      { id: 'install', label: '安装' },
+      { id: 'gateway', label: '网关' },
+      { id: 'privacy', label: '隐私' },
+      { id: 'download', label: '下载' },
+    ],
   },
   app: {
     windowTitle: 'AgentDeck',
@@ -72,7 +84,9 @@ const zh = {
   sections: {
     agents: {
       eyebrow: '支持的应用',
-      title: '十四个 CLI，一个配置入口',
+      titleCount: 14,
+      titleAfter: ' 个 CLI，一个配置入口',
+      title: '14 个 CLI，一个配置入口',
       lead: '每个应用保留自己的配置文件，AgentDeck 只改它认识的字段，其余原样写回。支持 MCP、Skill、插件和统计的，在同一个窗口里一起管。',
       legend: '供应商与模型',
       legendNote: '亮起的圆点 = 还支持 MCP · Skill · 插件 · 统计',
@@ -204,6 +218,18 @@ const en = {
     primary: { label: 'Download for desktop', href: RELEASES, external: true },
     secondary: { label: 'Read the docs', href: '/en/docs/' },
     facts: ['macOS · Windows · uTools', 'Data stays local'],
+    scrollHint: 'Scroll',
+  },
+  deck: {
+    nav: 'Page navigation',
+    items: [
+      { id: 'top', label: 'Overview' },
+      { id: 'agents', label: 'Apps' },
+      { id: 'install', label: 'Install' },
+      { id: 'gateway', label: 'Gateway' },
+      { id: 'privacy', label: 'Privacy' },
+      { id: 'download', label: 'Download' },
+    ],
   },
   app: {
     windowTitle: 'AgentDeck',
@@ -227,7 +253,9 @@ const en = {
   sections: {
     agents: {
       eyebrow: 'Supported apps',
-      title: 'Fourteen CLIs, one place to edit them',
+      titleCount: 14,
+      titleAfter: ' CLIs, one place to edit them',
+      title: '14 CLIs, one place to edit them',
       lead: 'Each app keeps its own config files. AgentDeck only touches the fields it knows and writes the rest back untouched. Where an app supports MCP, skills, plugins or usage, it is managed in the same window.',
       legend: 'Providers and models',
       legendNote: 'A lit dot = it also supports MCP · Skill · Plugin · Usage',

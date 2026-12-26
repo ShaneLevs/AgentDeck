@@ -159,8 +159,48 @@ body:has(.ad-landing) .VPFooter {
 }
 
 body:has(.ad-landing) .VPContent {
-  padding-top: 0;
   padding-bottom: 0;
+}
+
+/* 桌面端让整页容器顶到导航下方，首屏的深色与光束透过顶栏的高斯模糊 */
+@media (min-width: 960px) {
+  body:has(.ad-landing) .VPContent {
+    padding-top: 0;
+  }
+}
+
+/* 顶栏：半透明底 + 高斯模糊 */
+.VPNavBar,
+.VPNavBar:not(.home),
+.VPNavBar:not(.home.top),
+.VPNavBar:not(.has-sidebar):not(.home.top),
+.VPNavBar.screen-open {
+  background-color: rgba(255, 255, 255, 0.62) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  backdrop-filter: blur(18px) saturate(1.6);
+}
+.dark .VPNavBar,
+.dark .VPNavBar:not(.home),
+.dark .VPNavBar:not(.home.top),
+.dark .VPNavBar:not(.has-sidebar):not(.home.top),
+.dark .VPNavBar.screen-open {
+  background-color: rgba(18, 19, 24, 0.58) !important;
+}
+.VPNavBar .title,
+.VPNavBar .content-body {
+  background-color: transparent !important;
+}
+.VPNavBar .divider-line {
+  background-color: rgba(20, 21, 26, 0.08) !important;
+}
+.dark .VPNavBar .divider-line {
+  background-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+/* 落地页整页吸附：窗口本身不滚动，只让 .ad-deck 内部翻页。 */
+html:has(.ad-landing),
+body:has(.ad-landing) {
+  overflow: hidden;
 }
 
 /* VitePress 的文档排版不进入落地页：标题、段落、链接一律交给组件自己的样式。
